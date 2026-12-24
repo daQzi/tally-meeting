@@ -1,0 +1,219 @@
+{
+  "name": "Porcelain Deck",
+  "version": "2.0.0",
+  "source": "https://stringers.io/styles/cards/porcelain-deck.md",
+  "reference": "https://stringers.io/styles/refs/porcelain-deck.jpg",
+  "appearance": {
+    "light": {
+      "plateTop": "#F7F5F0",
+      "plateBottom": "#EFEDE8",
+      "plateMid": "#F7F5F0",
+      "surface": "#FFFFFF",
+      "bubble": "#ECEAE5",
+      "well": "#EFEDE8",
+      "engraveDark": "#DAD7D0",
+      "hairlineSoft": "#E6E3DD",
+      "engraveLight": "#FFFFFF",
+      "strip": "#161513",
+      "stripRaised": "#211F1C",
+      "stripDim": "#3A3733",
+      "readout": "#F4F2ED",
+      "readoutDim": "#9D9992",
+      "ink": "#111111",
+      "label": "#2B2A27",
+      "secondary": "#6E6C67",
+      "tertiary": "#A3A09A",
+      "ledOff": "#3A3733",
+      "signal": "#D9714E",
+      "knobLow": "#EFEDE8",
+      "sleeve": "#CFCBC3",
+      "chipButter": "#F6E1A8",
+      "chipButterInk": "#7A5A12",
+      "chipSage": "#DCE5D4",
+      "chipSageInk": "#3F5A38",
+      "chipMist": "#E1E2EC",
+      "chipMistInk": "#454A6B"
+    },
+    "dark": {
+      "plateTop": "#161513",
+      "plateBottom": "#2E2C29",
+      "plateMid": "#161513",
+      "surface": "#211F1C",
+      "bubble": "#2B2926",
+      "well": "#2E2C29",
+      "engraveDark": "#3A3733",
+      "hairlineSoft": "#302D2A",
+      "engraveLight": "#2B2926",
+      "strip": "#100F0E",
+      "stripRaised": "#211F1C",
+      "stripDim": "#3A3733",
+      "readout": "#F4F2ED",
+      "readoutDim": "#9D9992",
+      "ink": "#F4F2ED",
+      "label": "#E2DFD8",
+      "secondary": "#9D9992",
+      "tertiary": "#6C6964",
+      "ledOff": "#3A3733",
+      "signal": "#D9714E",
+      "knobLow": "#2E2C29",
+      "sleeve": "#4A4640",
+      "chipButter": "#4A3E1E",
+      "chipButterInk": "#F1D58A",
+      "chipSage": "#2F3A2B",
+      "chipSageInk": "#BFD3B5",
+      "chipMist": "#2E3040",
+      "chipMistInk": "#C5C8E0"
+    }
+  },
+  "type": {
+    "timecodeHero": {
+      "fontFamily": "New York",
+      "fontSize": 52,
+      "fontWeight": 400,
+      "lineHeight": 1.0,
+      "letterSpacing": -1.2
+    },
+    "timecode": {
+      "fontFamily": "New York",
+      "fontSize": 32,
+      "fontWeight": 500,
+      "lineHeight": 1.08,
+      "letterSpacing": -0.7
+    },
+    "pageTitle": {
+      "fontFamily": "New York",
+      "fontSize": 34,
+      "fontWeight": 500,
+      "lineHeight": 1.08,
+      "letterSpacing": -0.8
+    },
+    "rowTitle": {
+      "fontFamily": "New York",
+      "fontSize": 18,
+      "fontWeight": 500,
+      "lineHeight": 1.25,
+      "letterSpacing": -0.1
+    },
+    "body": {
+      "fontFamily": "SF Pro",
+      "fontSize": 15,
+      "fontWeight": 400,
+      "lineHeight": 1.4
+    },
+    "stripLabel": {
+      "fontFamily": "SF Pro",
+      "fontSize": 13,
+      "fontWeight": 600,
+      "lineHeight": 1.2,
+      "letterSpacing": 0.2
+    },
+    "engravedLabel": {
+      "fontFamily": "SF Pro",
+      "fontSize": 13,
+      "fontWeight": 500,
+      "lineHeight": 1.2,
+      "letterSpacing": 0.1
+    },
+    "chipDigits": {
+      "fontFamily": "SF Pro",
+      "fontSize": 12,
+      "fontWeight": 500,
+      "lineHeight": 1.0,
+      "letterSpacing": 0.2
+    },
+    "micro": {
+      "fontFamily": "SF Pro",
+      "fontSize": 11,
+      "fontWeight": 500,
+      "lineHeight": 1.0,
+      "letterSpacing": 0.2
+    },
+    "engravedWordmark": {
+      "fontFamily": "New York",
+      "fontSize": 36,
+      "fontWeight": 500,
+      "lineHeight": 1.08,
+      "letterSpacing": -0.9
+    }
+  },
+  "rounded": {
+    "chip": 6,
+    "plate": 20,
+    "strip": 0,
+    "card": 24,
+    "panel": 22,
+    "dock": 32
+  },
+  "spacing": {
+    "margin": 20,
+    "stripPadding": 20,
+    "knob": 44,
+    "knobGap": 24,
+    "rowHeight": 64,
+    "sectionGap": 26,
+    "hairline": 1,
+    "rowGap": 12,
+    "rowPadding": 16,
+    "cardPadding": 20,
+    "searchHeight": 44,
+    "chipHeight": 44,
+    "dockHeight": 64
+  },
+  "control": {
+    "touchTarget": 44,
+    "compactCircle": 44,
+    "pressScale": 0.98
+  },
+  "floating": {
+    "capsule": {
+      "idleWidth": 52,
+      "activeWidth": 74,
+      "height": 22
+    },
+    "companionCard": {
+      "width": 388,
+      "height": 500
+    },
+    "workbench": {
+      "width": 400,
+      "height": 554,
+      "expandedHeight": 680
+    },
+    "snapDistance": 48,
+    "rackCollapseDelayMs": 600
+  },
+  "motion": {
+    "screenMs": 180,
+    "launchMs": 2200,
+    "launchFadeMs": 250,
+    "launchTraceMs": 1150,
+    "launchIgniteMs": 1360,
+    "launchLitMs": 1470,
+    "respectReducedMotion": true,
+    "island": {
+      "spacing": 52,
+      "depth": 66,
+      "idleSeconds": 4,
+      "button": [260, 21],
+      "reveal": [290, 17],
+      "magnet": [320, 26],
+      "sheet": [170, 22],
+      "alert": [380, 26],
+      "contact": [500, 42],
+      "press": [600, 36],
+      "glow": [300, 30],
+      "alertDelayMs": 600,
+      "rippleMs": 550,
+      "rowHeight": 58,
+      "rowGap": 10,
+      "releaseDistance": 150,
+      "stepHz": 240
+    }
+  },
+  "brand": {
+    "appName": "Tally",
+    "artwork": "Tally.png",
+    "taglineKey": "app.tagline",
+    "storyKey": "app.story"
+  }
+}

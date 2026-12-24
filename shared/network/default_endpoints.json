@@ -1,0 +1,15 @@
+{
+  "cloud_url": "",
+  "cloud_entitlement_pubkey": "",
+  "coord_url": "",
+  "relay_url": "",
+  "relay_auth_token": "",
+  "pinned_ca_origins": [],
+  "direct_domains": [],
+  "releases": {
+    "page_url": "https://github.com/daQzi/tally-meeting/releases/",
+    "list_api_url": "https://api.github.com/repos/daQzi/tally-meeting/releases",
+    "latest_api_url": "https://api.github.com/repos/daQzi/tally-meeting/releases/latest",
+    "sparkle_feed_url": "https://github.com/daQzi/tally-meeting/releases/latest/download/appcast.xml"
+  }
+}
