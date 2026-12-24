@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Publish from main after all checks pass (e.g. v2.0.0); leave blank for CI only'
+        description: 'Publish from main after all checks pass (e.g. v0.1.0); leave blank for CI only'
         required: false
         type: string
       build_flavor:
@@ -99,7 +99,7 @@ jobs:
   build-macos:
     name: macOS Meeting (Universal arm64+x64 DMG)
     needs: validate-shared
-    runs-on: macos-15
+    runs-on: macos-15-intel
     env:
       TALLY_IGNORE_LOCAL_ENDPOINTS: "1"
     steps:

@@ -4,6 +4,8 @@ Free native meeting transcription, summaries and live Q&A for macOS and Windows.
 
 Tally Meeting 是免费、独立的桌面会议助手。分别采集麦克风和系统声音，支持本地语音识别、会议纪要和实时问答。与 Tally Agent 共用账号，不占远程电脑名额。录音与本地资料独立存储。启用第三方模型时，相关内容会发送给所选服务，费用由服务商决定。
 
+官方安装包已配置云服务，首次使用请登录 Tally 账号。自行编译时，默认不连接官方云端。
+
 ![Meeting](assets/showcase/zh/04-listen-notes.png)
 
 ## Build and test

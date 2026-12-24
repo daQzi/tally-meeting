@@ -1,5 +1,5 @@
 #define MyAppName "Tally Meeting"
-#define MyAppVersion "2.0.1"
+#define MyAppVersion "0.1.0"
 #define MyAppId "app.tally.meeting"
 #define MyAppExeName "TallyMeeting.exe"
 
