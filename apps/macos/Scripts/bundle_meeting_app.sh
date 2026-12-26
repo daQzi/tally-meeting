@@ -92,7 +92,10 @@ for lproj_dir in "$PROJECT_DIR/Resources/"*.lproj; do
   fi
 done
 # Emit minimal Tally Cloud endpoint bundle (cloud_url + pinned_ca_origins + optional custom-ca.pem)
-python3 "$PROJECT_DIR/../../scripts/sync_endpoints.py" --emit-meeting-bundle "$RESOURCES_DIR"
+# and scope macOS ATS exception in the built Info.plist strictly when a custom CA is bundled.
+python3 "$PROJECT_DIR/../../scripts/sync_endpoints.py" \
+  --emit-meeting-bundle "$RESOURCES_DIR" \
+  --macos-info-plist "$CONTENTS_DIR/Info.plist"
 [[ -f "$RESOURCES_DIR/cloud_endpoints.json" ]] || { echo "ERROR: Missing cloud_endpoints.json in Meeting bundle" >&2; exit 1; }
 
 plutil -lint "$CONTENTS_DIR/Info.plist"

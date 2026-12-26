@@ -352,6 +352,7 @@ def emit_meeting_bundle(
     out_dir: Path,
     repo_root: Path = ROOT_DIR,
     environ: dict[str, str] | None = None,
+    macos_info_plist: Path | None = None,
 ) -> Path:
     cfg, ca_path = resolve_endpoints(repo_root=repo_root, environ=environ)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -374,6 +375,46 @@ def emit_meeting_bundle(
         ca_dst.write_text(pem_text, encoding="utf-8")
     elif ca_dst.exists():
         ca_dst.unlink()
+
+    if macos_info_plist is not None:
+        with macos_info_plist.open("rb") as f:
+            plist_data = plistlib.load(f)
+        if not isinstance(plist_data, dict):
+            raise ValueError(f"Expected dictionary root in {macos_info_plist}")
+
+        # macOS App Transport Security (ATS) rejects delegate-validated custom CAs with
+        # NSURLErrorSecureConnectionFailed (-1200 / -9802) unless the exact pinned host has
+        # a scoped NSExceptionDomains entry. Keep HTTP disabled and TLS >= 1.2 enforced;
+        # PinnedCACloudTransport still validates the server chain against custom-ca.pem.
+        pinned_hosts: list[str] = []
+        if ca_path is not None:
+            for origin in meeting_pinned:
+                host = urlsplit(origin).hostname
+                if host and host not in pinned_hosts:
+                    pinned_hosts.append(host)
+
+        if pinned_hosts:
+            ats = dict(plist_data.get("NSAppTransportSecurity") or {})
+            exception_domains = dict(ats.get("NSExceptionDomains") or {})
+            for host in pinned_hosts:
+                exception_domains[host] = {
+                    "NSExceptionAllowsInsecureHTTPLoads": False,
+                    "NSExceptionMinimumTLSVersion": "TLSv1.2",
+                    "NSExceptionRequiresForwardSecrecy": False,
+                }
+            ats["NSExceptionDomains"] = exception_domains
+            plist_data["NSAppTransportSecurity"] = ats
+        elif "NSAppTransportSecurity" in plist_data:
+            ats = dict(plist_data.get("NSAppTransportSecurity") or {})
+            ats.pop("NSExceptionDomains", None)
+            if ats:
+                plist_data["NSAppTransportSecurity"] = ats
+            else:
+                plist_data.pop("NSAppTransportSecurity", None)
+
+        with macos_info_plist.open("wb") as f:
+            plistlib.dump(plist_data, f, fmt=plistlib.FMT_XML, sort_keys=True)
+
     return json_path
 
 
@@ -381,6 +422,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="Verify open-source endpoint defaults and repo hygiene")
     parser.add_argument("--emit-meeting-bundle", type=Path, metavar="OUT_DIR", help="Emit minimal cloud_endpoints.json and optional custom-ca.pem for Tally Meeting")
+    parser.add_argument("--macos-info-plist", type=Path, metavar="INFO_PLIST", help="Update built macOS bundle Info.plist with host-scoped ATS settings for bundled custom CA")
     parser.add_argument("--print-resolved", action="store_true", help="Print resolved endpoints JSON (redacting relay token)")
     args = parser.parse_args(argv)
 
@@ -396,7 +438,11 @@ def main(argv: list[str] | None = None) -> int:
         print("OK: endpoint defaults and repo hygiene passed.")
 
     if args.emit_meeting_bundle is not None:
-        out_json = emit_meeting_bundle(args.emit_meeting_bundle, ROOT_DIR)
+        out_json = emit_meeting_bundle(
+            args.emit_meeting_bundle,
+            ROOT_DIR,
+            macos_info_plist=args.macos_info_plist,
+        )
         print(f"OK: wrote {out_json}")
 
     if args.print_resolved:

@@ -1,4 +1,5 @@
 import json
+import plistlib
 import sys
 import tempfile
 import unittest
@@ -112,6 +113,55 @@ class SyncEndpointsTests(unittest.TestCase):
             # Re-emitting without a custom CA must remove stale custom-ca.pem
             sync_endpoints.emit_meeting_bundle(out, repo, environ={"TALLY_IGNORE_LOCAL_ENDPOINTS": "1"})
             self.assertFalse((out / "custom-ca.pem").exists())
+
+    def test_emit_meeting_bundle_scopes_macos_ats_only_for_custom_ca(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            repo = self._make_repo(Path(td))
+            out = repo / "bundle"
+            plist_path = repo / "Info.plist"
+            with plist_path.open("wb") as f:
+                plistlib.dump({"CFBundleIdentifier": "app.tally.meeting"}, f)
+            ca_file = repo / "ca.pem"
+            ca_file.write_text("-----BEGIN CERTIFICATE-----\nTEST\n-----END CERTIFICATE-----\n", encoding="utf-8")
+
+            sync_endpoints.emit_meeting_bundle(
+                out,
+                repo,
+                environ={
+                    "TALLY_CLOUD_URL": "https://203.0.113.20:8443",
+                    "TALLY_CUSTOM_CA_PEM": str(ca_file),
+                },
+                macos_info_plist=plist_path,
+            )
+            with plist_path.open("rb") as f:
+                plist_data = plistlib.load(f)
+            ats = plist_data.get("NSAppTransportSecurity")
+            self.assertIsInstance(ats, dict)
+            self.assertNotIn("NSAllowsArbitraryLoads", ats)
+            domains = ats.get("NSExceptionDomains", {})
+            self.assertEqual(list(domains.keys()), ["203.0.113.20"])
+            self.assertEqual(
+                domains["203.0.113.20"],
+                {
+                    "NSExceptionAllowsInsecureHTTPLoads": False,
+                    "NSExceptionMinimumTLSVersion": "TLSv1.2",
+                    "NSExceptionRequiresForwardSecrecy": False,
+                },
+            )
+
+            # Public-CA cloud URL without custom CA must not keep ATS exceptions
+            sync_endpoints.emit_meeting_bundle(
+                out,
+                repo,
+                environ={
+                    "TALLY_IGNORE_LOCAL_ENDPOINTS": "1",
+                    "TALLY_CLOUD_URL": "https://cloud.example.org",
+                },
+                macos_info_plist=plist_path,
+            )
+            with plist_path.open("rb") as f:
+                cleared = plistlib.load(f)
+            self.assertNotIn("NSAppTransportSecurity", cleared)
 
     def test_check_repo_catches_forbidden_literals_and_non_empty_defaults(self) -> None:
         with tempfile.TemporaryDirectory() as td:
