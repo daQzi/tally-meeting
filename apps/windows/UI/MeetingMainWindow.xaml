@@ -18,7 +18,7 @@
                 BorderBrush="{DynamicResource DpBorderBrush}" BorderThickness="0,0,1,0">
             <StackPanel Margin="14,22,12,18">
                 <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                    <ctrl:PrismBrandMark Height="32" Width="32" />
+                    <Image Source="pack://application:,,,/Resources/TallyMeeting.png" Height="32" Width="32" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="Tally Meeting" />
                     <TextBlock Text="Tally Meeting" FontSize="17" FontWeight="SemiBold" Margin="8,0,0,0" VerticalAlignment="Center" />
                 </StackPanel>
                 <TextBlock Text="会议总结 · 实时解答（免费版）" FontSize="11.5" Foreground="{DynamicResource DpMutedBrush}" Margin="0,0,0,22" />
@@ -200,7 +200,10 @@
                     Background="{DynamicResource DpElevatedBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
                     BorderThickness="1" CornerRadius="14" Padding="24">
                 <StackPanel>
-                    <TextBlock Text="Tally Meeting · 账号登录" FontSize="20" FontWeight="Medium" />
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Image Source="pack://application:,,,/Resources/TallyMeeting.png" Height="28" Width="28" Margin="0,0,10,0" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="Tally Meeting" />
+                        <TextBlock Text="Tally Meeting · 账号登录" FontSize="20" FontWeight="Medium" VerticalAlignment="Center" />
+                    </StackPanel>
                     <TextBlock Text="与 Tally Agent 共享同一账号 · 当前会议总结与实时解答全量免费" FontSize="12"
                                Foreground="{DynamicResource DpMutedBrush}" Margin="0,4,0,14" TextWrapping="Wrap" />
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,12">

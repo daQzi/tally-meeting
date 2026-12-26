@@ -14,7 +14,7 @@
     <Version>0.1.0</Version>
     <FileVersion>0.1.0.20001</FileVersion>
     <AssemblyVersion>0.1.0.0</AssemblyVersion>
-    <ApplicationIcon>..\..\packages\tally-shared-windows\Resources\DingPin.ico</ApplicationIcon>
+    <ApplicationIcon>Resources\TallyMeeting.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
@@ -38,7 +38,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Content Include="..\..\packages\tally-shared-windows\Resources\DingPin.ico" Link="Resources\DingPin.ico">
+    <Resource Include="Resources\TallyMeeting.png" />
+    <Content Include="Resources\TallyMeeting.ico">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>
