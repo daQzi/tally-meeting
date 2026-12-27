@@ -22,6 +22,7 @@ public final class LocalKnowledgeFTSStore: @unchecked Sendable {
     private let lock = NSLock()
     private var db: OpaquePointer?
     private var transcriptRowIDs: [UUID: Int64] = [:]
+    private var transcriptRowIDOrder: [UUID] = []
     public let databasePath: String
 
     public init(databaseURL: URL) throws {
@@ -98,6 +99,10 @@ public final class LocalKnowledgeFTSStore: @unchecked Sendable {
             );
             """,
             """
+            CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_source_id
+            ON knowledge_chunks(source_id);
+            """,
+            """
             CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_chunks_fts USING fts5(
                 source_id UNINDEXED,
                 title,
@@ -119,6 +124,23 @@ public final class LocalKnowledgeFTSStore: @unchecked Sendable {
             );
             """,
             """
+            CREATE INDEX IF NOT EXISTS idx_meeting_sessions_started_id
+            ON meeting_sessions(started_at DESC, id DESC);
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS meeting_transcripts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id TEXT NOT NULL,
+                speaker TEXT NOT NULL,
+                timestamp_sec REAL NOT NULL,
+                content TEXT NOT NULL
+            );
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS idx_meeting_transcripts_session_ts
+            ON meeting_transcripts(session_id, timestamp_sec, id);
+            """,
+            """
             CREATE VIRTUAL TABLE IF NOT EXISTS meeting_transcript_fts USING fts5(
                 session_id UNINDEXED,
                 speaker UNINDEXED,
@@ -135,6 +157,56 @@ public final class LocalKnowledgeFTSStore: @unchecked Sendable {
             }
             // 向后兼容旧本地数据库结构
             try? executeLocked("ALTER TABLE meeting_sessions ADD COLUMN notepad_text TEXT NOT NULL DEFAULT '';")
+            try migrateLegacyTranscriptsIfNeededLocked()
+        }
+    }
+
+    private func migrateLegacyTranscriptsIfNeededLocked() throws {
+        var indexedCount: Int64 = 0
+        var ftsCount: Int64 = 0
+        try withPreparedStatementLocked(
+            "SELECT (SELECT COUNT(*) FROM meeting_transcripts), (SELECT COUNT(*) FROM meeting_transcript_fts);"
+        ) { stmt in
+            if sqlite3_step(stmt) == SQLITE_ROW {
+                indexedCount = sqlite3_column_int64(stmt, 0)
+                ftsCount = sqlite3_column_int64(stmt, 1)
+            }
+        }
+        guard indexedCount == 0 && ftsCount > 0 else { return }
+        try executeLocked("BEGIN IMMEDIATE TRANSACTION;")
+        do {
+            try executeLocked(
+                """
+                INSERT INTO meeting_transcripts (id, session_id, speaker, timestamp_sec, content)
+                SELECT rowid, session_id, speaker, CAST(timestamp_sec AS REAL), content
+                FROM meeting_transcript_fts;
+                """
+            )
+            try executeLocked("COMMIT TRANSACTION;")
+        } catch {
+            try? executeLocked("ROLLBACK TRANSACTION;")
+            throw error
+        }
+    }
+
+    public func clearTrackedTranscriptRowIDs() {
+        lock.withLock {
+            transcriptRowIDs.removeAll(keepingCapacity: false)
+            transcriptRowIDOrder.removeAll(keepingCapacity: false)
+        }
+    }
+
+    private func trackTranscriptRowIDLocked(_ entryID: UUID, rowID: Int64) {
+        if transcriptRowIDs[entryID] == nil {
+            transcriptRowIDOrder.append(entryID)
+        }
+        transcriptRowIDs[entryID] = rowID
+        if transcriptRowIDOrder.count > 512 {
+            let overflow = transcriptRowIDOrder.count - 512
+            for oldID in transcriptRowIDOrder.prefix(overflow) {
+                transcriptRowIDs.removeValue(forKey: oldID)
+            }
+            transcriptRowIDOrder.removeFirst(overflow)
         }
     }
 
@@ -288,32 +360,56 @@ public final class LocalKnowledgeFTSStore: @unchecked Sendable {
                 }
             }
 
-            // 对中文词或组合查询做精确子串补充召回
-            let likeSQL = """
-            SELECT c.id, c.source_id, COALESCE(s.title, ''), c.heading, c.content
-            FROM knowledge_chunks c
-            LEFT JOIN knowledge_sources s ON s.id = c.source_id
-            WHERE (c.content LIKE ? OR c.heading LIKE ? OR COALESCE(s.title, '') LIKE ?)\(scope)
-            LIMIT ?;
-            """
-            for term in terms.prefix(6) {
-                let pattern = "%\(Self.escapeLikePattern(term))%"
+            // 对中文词或 FTS5 召回不足的查询做单次合并子串补充召回（避免按词重复全表扫描 6 次）
+            let hasCJKTerm = terms.contains { term in
+                term.unicodeScalars.contains { $0.value >= 0x4E00 && $0.value <= 0x9FFF }
+            }
+            let likeTerms = Array(terms.prefix(6))
+            if (hasCJKTerm || matchesById.count < limit) && !likeTerms.isEmpty {
+                let termClauses = likeTerms.map { _ in
+                    "(c.content LIKE ? OR c.heading LIKE ? OR COALESCE(s.title, '') LIKE ?)"
+                }.joined(separator: " OR ")
+                let likeSQL = """
+                SELECT c.id, c.source_id, COALESCE(s.title, ''), c.heading, c.content
+                FROM knowledge_chunks c
+                LEFT JOIN knowledge_sources s ON s.id = c.source_id
+                WHERE (\(termClauses))\(scope)
+                LIMIT ?;
+                """
+                let loweredTerms = likeTerms.map { ($0.lowercased(), $0.count >= 3 ? 4.0 : 2.0) }
                 try withPreparedStatementLocked(likeSQL) { stmt in
-                    bindText(stmt, index: 1, value: pattern)
-                    bindText(stmt, index: 2, value: pattern)
-                    bindText(stmt, index: 3, value: pattern)
-                    for (i, id) in ids.enumerated() { bindText(stmt, index: Int32(i + 4), value: id) }
-                    sqlite3_bind_int(stmt, Int32(ids.count + 4), Int32(limit))
+                    var bindIdx: Int32 = 1
+                    for term in likeTerms {
+                        let pattern = "%\(Self.escapeLikePattern(term))%"
+                        bindText(stmt, index: bindIdx, value: pattern)
+                        bindText(stmt, index: bindIdx + 1, value: pattern)
+                        bindText(stmt, index: bindIdx + 2, value: pattern)
+                        bindIdx += 3
+                    }
+                    for id in ids {
+                        bindText(stmt, index: bindIdx, value: id)
+                        bindIdx += 1
+                    }
+                    sqlite3_bind_int(stmt, bindIdx, Int32(max(limit * 4, 16)))
                     while sqlite3_step(stmt) == SQLITE_ROW {
                         let id = sqlite3_column_int64(stmt, 0)
+                        let sourceId = columnText(stmt, 1)
+                        let sourceTitle = columnText(stmt, 2)
+                        let heading = columnText(stmt, 3)
+                        let content = columnText(stmt, 4)
+                        let haystack = (sourceTitle + "\n" + heading + "\n" + content).lowercased()
+                        var bonus = 0.0
+                        for (needle, weight) in loweredTerms where haystack.contains(needle) {
+                            bonus += weight
+                        }
+                        if bonus <= 0 { bonus = 2.0 }
                         let existing = matchesById[id]
-                        let bonus = term.count >= 3 ? 4.0 : 2.0
                         matchesById[id] = KnowledgeChunkMatch(
                             id: id,
-                            sourceId: columnText(stmt, 1),
-                            sourceTitle: columnText(stmt, 2),
-                            heading: columnText(stmt, 3),
-                            content: columnText(stmt, 4),
+                            sourceId: sourceId,
+                            sourceTitle: sourceTitle,
+                            heading: heading,
+                            content: content,
                             score: (existing?.score ?? 5.0) + bonus
                         )
                     }
@@ -391,7 +487,13 @@ public final class LocalKnowledgeFTSStore: @unchecked Sendable {
         try lock.withLock {
             try executeLocked("BEGIN IMMEDIATE TRANSACTION;")
             do {
-                try withPreparedStatementLocked("DELETE FROM meeting_transcript_fts WHERE session_id = ?;") { stmt in
+                try withPreparedStatementLocked(
+                    "DELETE FROM meeting_transcript_fts WHERE rowid IN (SELECT id FROM meeting_transcripts WHERE session_id = ?);"
+                ) { stmt in
+                    bindText(stmt, index: 1, value: id)
+                    try stepDoneLocked(stmt)
+                }
+                try withPreparedStatementLocked("DELETE FROM meeting_transcripts WHERE session_id = ?;") { stmt in
                     bindText(stmt, index: 1, value: id)
                     try stepDoneLocked(stmt)
                 }
@@ -464,8 +566,8 @@ public final class LocalKnowledgeFTSStore: @unchecked Sendable {
             if hitsByKey.count < limit && !cappedTerms.isEmpty {
                 let likeClauses = cappedTerms.map { _ in "t.content LIKE ?" }.joined(separator: " OR ")
                 let likeSQL = """
-                SELECT t.session_id, COALESCE(s.window_title, '历史会议'), COALESCE(s.started_at, 0), t.speaker, t.timestamp_sec, t.content, t.rowid
-                FROM meeting_transcript_fts t
+                SELECT t.session_id, COALESCE(s.window_title, '历史会议'), COALESCE(s.started_at, 0), t.speaker, t.timestamp_sec, t.content, t.id
+                FROM meeting_transcripts t
                 LEFT JOIN meeting_sessions s ON s.id = t.session_id
                 WHERE (\(likeClauses)) AND (? IS NULL OR t.session_id != ?)
                 LIMIT ?;
@@ -517,16 +619,34 @@ public final class LocalKnowledgeFTSStore: @unchecked Sendable {
         guard !trimmed.isEmpty else { return }
         let encodedSpeaker = Self.encodeStoredSpeaker(entry)
         try lock.withLock {
-            try withPreparedStatementLocked(
-                "INSERT INTO meeting_transcript_fts (session_id, speaker, timestamp_sec, content) VALUES (?, ?, ?, ?);"
-            ) { stmt in
-                bindText(stmt, index: 1, value: sessionId)
-                bindText(stmt, index: 2, value: encodedSpeaker)
-                sqlite3_bind_double(stmt, 3, entry.elapsedSeconds)
-                bindText(stmt, index: 4, value: trimmed)
-                try stepDoneLocked(stmt)
+            try executeLocked("BEGIN IMMEDIATE TRANSACTION;")
+            do {
+                try withPreparedStatementLocked(
+                    "INSERT INTO meeting_transcripts (session_id, speaker, timestamp_sec, content) VALUES (?, ?, ?, ?);"
+                ) { stmt in
+                    bindText(stmt, index: 1, value: sessionId)
+                    bindText(stmt, index: 2, value: encodedSpeaker)
+                    sqlite3_bind_double(stmt, 3, entry.elapsedSeconds)
+                    bindText(stmt, index: 4, value: trimmed)
+                    try stepDoneLocked(stmt)
+                }
+                let rowID = sqlite3_last_insert_rowid(db)
+                try withPreparedStatementLocked(
+                    "INSERT INTO meeting_transcript_fts (rowid, session_id, speaker, timestamp_sec, content) VALUES (?, ?, ?, ?, ?);"
+                ) { stmt in
+                    sqlite3_bind_int64(stmt, 1, rowID)
+                    bindText(stmt, index: 2, value: sessionId)
+                    bindText(stmt, index: 3, value: encodedSpeaker)
+                    sqlite3_bind_double(stmt, 4, entry.elapsedSeconds)
+                    bindText(stmt, index: 5, value: trimmed)
+                    try stepDoneLocked(stmt)
+                }
+                try executeLocked("COMMIT TRANSACTION;")
+                trackTranscriptRowIDLocked(entry.id, rowID: rowID)
+            } catch {
+                try? executeLocked("ROLLBACK TRANSACTION;")
+                throw error
             }
-            transcriptRowIDs[entry.id] = sqlite3_last_insert_rowid(db)
         }
     }
 
@@ -535,37 +655,65 @@ public final class LocalKnowledgeFTSStore: @unchecked Sendable {
         guard !trimmed.isEmpty else { return }
         let encodedSpeaker = Self.encodeStoredSpeaker(entry)
         try lock.withLock {
-            guard let oldRowID = transcriptRowIDs[entry.id] else {
-                try withPreparedStatementLocked(
-                    "INSERT INTO meeting_transcript_fts (session_id, speaker, timestamp_sec, content) VALUES (?, ?, ?, ?);"
-                ) { stmt in
-                    bindText(stmt, index: 1, value: sessionId)
-                    bindText(stmt, index: 2, value: encodedSpeaker)
-                    sqlite3_bind_double(stmt, 3, entry.elapsedSeconds)
-                    bindText(stmt, index: 4, value: trimmed)
-                    try stepDoneLocked(stmt)
+            guard let existingRowID = transcriptRowIDs[entry.id] else {
+                try executeLocked("BEGIN IMMEDIATE TRANSACTION;")
+                do {
+                    try withPreparedStatementLocked(
+                        "INSERT INTO meeting_transcripts (session_id, speaker, timestamp_sec, content) VALUES (?, ?, ?, ?);"
+                    ) { stmt in
+                        bindText(stmt, index: 1, value: sessionId)
+                        bindText(stmt, index: 2, value: encodedSpeaker)
+                        sqlite3_bind_double(stmt, 3, entry.elapsedSeconds)
+                        bindText(stmt, index: 4, value: trimmed)
+                        try stepDoneLocked(stmt)
+                    }
+                    let rowID = sqlite3_last_insert_rowid(db)
+                    try withPreparedStatementLocked(
+                        "INSERT INTO meeting_transcript_fts (rowid, session_id, speaker, timestamp_sec, content) VALUES (?, ?, ?, ?, ?);"
+                    ) { stmt in
+                        sqlite3_bind_int64(stmt, 1, rowID)
+                        bindText(stmt, index: 2, value: sessionId)
+                        bindText(stmt, index: 3, value: encodedSpeaker)
+                        sqlite3_bind_double(stmt, 4, entry.elapsedSeconds)
+                        bindText(stmt, index: 5, value: trimmed)
+                        try stepDoneLocked(stmt)
+                    }
+                    try executeLocked("COMMIT TRANSACTION;")
+                    trackTranscriptRowIDLocked(entry.id, rowID: rowID)
+                } catch {
+                    try? executeLocked("ROLLBACK TRANSACTION;")
+                    throw error
                 }
-                transcriptRowIDs[entry.id] = sqlite3_last_insert_rowid(db)
                 return
             }
 
             try executeLocked("BEGIN IMMEDIATE TRANSACTION;")
             do {
+                try withPreparedStatementLocked(
+                    "UPDATE meeting_transcripts SET speaker = ?, timestamp_sec = ?, content = ? WHERE id = ?;"
+                ) { stmt in
+                    bindText(stmt, index: 1, value: encodedSpeaker)
+                    sqlite3_bind_double(stmt, 2, entry.elapsedSeconds)
+                    bindText(stmt, index: 3, value: trimmed)
+                    sqlite3_bind_int64(stmt, 4, existingRowID)
+                    try stepDoneLocked(stmt)
+                }
                 try withPreparedStatementLocked("DELETE FROM meeting_transcript_fts WHERE rowid = ?;") { stmt in
-                    sqlite3_bind_int64(stmt, 1, oldRowID)
+                    sqlite3_bind_int64(stmt, 1, existingRowID)
                     try stepDoneLocked(stmt)
                 }
                 try withPreparedStatementLocked(
-                    "INSERT INTO meeting_transcript_fts (session_id, speaker, timestamp_sec, content) VALUES (?, ?, ?, ?);"
+                    "INSERT INTO meeting_transcript_fts (rowid, session_id, speaker, timestamp_sec, content) VALUES (?, ?, ?, ?, ?);"
                 ) { stmt in
-                    bindText(stmt, index: 1, value: sessionId)
-                    bindText(stmt, index: 2, value: encodedSpeaker)
-                    sqlite3_bind_double(stmt, 3, entry.elapsedSeconds)
-                    bindText(stmt, index: 4, value: trimmed)
+                    sqlite3_bind_int64(stmt, 1, existingRowID)
+                    bindText(stmt, index: 2, value: sessionId)
+                    bindText(stmt, index: 3, value: encodedSpeaker)
+                    sqlite3_bind_double(stmt, 4, entry.elapsedSeconds)
+                    bindText(stmt, index: 5, value: trimmed)
                     try stepDoneLocked(stmt)
                 }
-                transcriptRowIDs[entry.id] = sqlite3_last_insert_rowid(db)
                 try executeLocked("COMMIT TRANSACTION;")
+                trackTranscriptRowIDLocked(entry.id, rowID: existingRowID)
             } catch {
                 try? executeLocked("ROLLBACK TRANSACTION;")
                 throw error
@@ -581,7 +729,7 @@ public final class LocalKnowledgeFTSStore: @unchecked Sendable {
         try lock.withLock {
             var rowsToReplace: [(rowid: Int64, timestampSec: Double, content: String)] = []
             try withPreparedStatementLocked(
-                "SELECT rowid, speaker, timestamp_sec, content FROM meeting_transcript_fts WHERE session_id = ?;"
+                "SELECT id, speaker, timestamp_sec, content FROM meeting_transcripts WHERE session_id = ?;"
             ) { stmt in
                 bindText(stmt, index: 1, value: sessionId)
                 while try nextRowLocked(stmt) {
@@ -598,17 +746,25 @@ public final class LocalKnowledgeFTSStore: @unchecked Sendable {
             try executeLocked("BEGIN IMMEDIATE TRANSACTION;")
             do {
                 for row in rowsToReplace {
+                    try withPreparedStatementLocked(
+                        "UPDATE meeting_transcripts SET speaker = ? WHERE id = ?;"
+                    ) { stmt in
+                        bindText(stmt, index: 1, value: updatedSpeakerToken)
+                        sqlite3_bind_int64(stmt, 2, row.rowid)
+                        try stepDoneLocked(stmt)
+                    }
                     try withPreparedStatementLocked("DELETE FROM meeting_transcript_fts WHERE rowid = ?;") { stmt in
                         sqlite3_bind_int64(stmt, 1, row.rowid)
                         try stepDoneLocked(stmt)
                     }
                     try withPreparedStatementLocked(
-                        "INSERT INTO meeting_transcript_fts (session_id, speaker, timestamp_sec, content) VALUES (?, ?, ?, ?);"
+                        "INSERT INTO meeting_transcript_fts (rowid, session_id, speaker, timestamp_sec, content) VALUES (?, ?, ?, ?, ?);"
                     ) { stmt in
-                        bindText(stmt, index: 1, value: sessionId)
-                        bindText(stmt, index: 2, value: updatedSpeakerToken)
-                        sqlite3_bind_double(stmt, 3, row.timestampSec)
-                        bindText(stmt, index: 4, value: row.content)
+                        sqlite3_bind_int64(stmt, 1, row.rowid)
+                        bindText(stmt, index: 2, value: sessionId)
+                        bindText(stmt, index: 3, value: updatedSpeakerToken)
+                        sqlite3_bind_double(stmt, 4, row.timestampSec)
+                        bindText(stmt, index: 5, value: row.content)
                         try stepDoneLocked(stmt)
                     }
                 }
@@ -623,19 +779,38 @@ public final class LocalKnowledgeFTSStore: @unchecked Sendable {
     /// Resolve a hit in the same order used by the transcript reader, even for simultaneous speakers.
     public func transcriptOffset(for hit: PastMeetingHit) throws -> Int {
         try lock.withLock {
-            let sql = """
-                SELECT COUNT(t.rowid) FROM meeting_transcript_fts h LEFT JOIN meeting_transcript_fts t
-                ON t.session_id = h.session_id AND (CAST(t.timestamp_sec AS REAL), t.rowid) < (CAST(h.timestamp_sec AS REAL), h.rowid)
-                WHERE h.session_id = ? AND h.rowid = ? AND h.content = ? GROUP BY h.rowid;
-                """
-            var offset: Int?
-            try withPreparedStatementLocked(sql) { stmt in
-                bindText(stmt, index: 1, value: hit.sessionId)
-                sqlite3_bind_int64(stmt, 2, Int64(hit.id) ?? -1)
-                bindText(stmt, index: 3, value: hit.content)
-                if try nextRowLocked(stmt) { offset = Int(sqlite3_column_int64(stmt, 0)) }
+            guard let hitID = Int64(hit.id) else {
+                throw LocalKnowledgeStoreError.stepFailed("原文已变化，请重新搜索")
             }
-            guard let offset else { throw LocalKnowledgeStoreError.stepFailed("原文已变化，请重新搜索") }
+            var targetTimestamp: Double?
+            try withPreparedStatementLocked(
+                "SELECT timestamp_sec FROM meeting_transcripts WHERE id = ? AND session_id = ? AND content = ?;"
+            ) { stmt in
+                sqlite3_bind_int64(stmt, 1, hitID)
+                bindText(stmt, index: 2, value: hit.sessionId)
+                bindText(stmt, index: 3, value: hit.content)
+                if try nextRowLocked(stmt) {
+                    targetTimestamp = sqlite3_column_double(stmt, 0)
+                }
+            }
+            guard let targetTimestamp else {
+                throw LocalKnowledgeStoreError.stepFailed("原文已变化，请重新搜索")
+            }
+            var offset = 0
+            try withPreparedStatementLocked(
+                """
+                SELECT COUNT(*) FROM meeting_transcripts
+                WHERE session_id = ? AND (timestamp_sec < ? OR (timestamp_sec = ? AND id < ?));
+                """
+            ) { stmt in
+                bindText(stmt, index: 1, value: hit.sessionId)
+                sqlite3_bind_double(stmt, 2, targetTimestamp)
+                sqlite3_bind_double(stmt, 3, targetTimestamp)
+                sqlite3_bind_int64(stmt, 4, hitID)
+                if try nextRowLocked(stmt) {
+                    offset = Int(sqlite3_column_int64(stmt, 0))
+                }
+            }
             return offset
         }
     }
@@ -644,7 +819,7 @@ public final class LocalKnowledgeFTSStore: @unchecked Sendable {
         try lock.withLock {
             var rows: [TranscriptEntry] = []
             try withPreparedStatementLocked(
-                "SELECT speaker, timestamp_sec, content FROM meeting_transcript_fts WHERE session_id = ? ORDER BY CAST(timestamp_sec AS REAL), rowid LIMIT ? OFFSET ?;"
+                "SELECT speaker, timestamp_sec, content FROM meeting_transcripts WHERE session_id = ? ORDER BY timestamp_sec, id LIMIT ? OFFSET ?;"
             ) { stmt in
                 bindText(stmt, index: 1, value: sessionId)
                 sqlite3_bind_int(stmt, 2, Int32(clamping: max(1, limit)))
@@ -701,9 +876,9 @@ public final class LocalKnowledgeFTSStore: @unchecked Sendable {
                 let pattern = "%\(Self.escapeLikePattern(term))%"
                 let sql: String
                 if sessionId != nil {
-                    sql = "SELECT speaker, timestamp_sec, content FROM meeting_transcript_fts WHERE session_id = ? AND content LIKE ? LIMIT ?;"
+                    sql = "SELECT speaker, timestamp_sec, content FROM meeting_transcripts WHERE session_id = ? AND content LIKE ? LIMIT ?;"
                 } else {
-                    sql = "SELECT speaker, timestamp_sec, content FROM meeting_transcript_fts WHERE content LIKE ? LIMIT ?;"
+                    sql = "SELECT speaker, timestamp_sec, content FROM meeting_transcripts WHERE content LIKE ? LIMIT ?;"
                 }
                 try withPreparedStatementLocked(sql) { stmt in
                     if let sessionId {

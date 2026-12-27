@@ -10,10 +10,10 @@ private let root = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent()
     .deletingLastPathComponent()
 
-/// Pure vector "Tally Meeting" (暖瓷声波纪要窗) brand mark:
-/// Warm Porcelain ceramic chassis, precision brushed-silver bezel,
-/// top dark espresso audio-readout strip with live waveform & terracotta tally lamp,
-/// and a warm porcelain meeting-notes sheet beneath.
+/// Pure vector "Tally Meeting" (Flight Deck 声波纪要窗) sibling brand mark:
+/// Shares Tally Agent's deep Flight Deck midnight-slate chassis, machined brushed-silver bezel,
+/// and luminous signal-red tally lamp — paired with Meeting's dual-track acoustic waveform
+/// and structured notes lines in Flight Deck silver, violet (#8E7CF8), and emerald (#1DB954).
 struct TallyMeetingMark: View {
     var compact: Bool = false
     var fullBleed: Bool = false
@@ -28,11 +28,11 @@ struct TallyMeetingMark: View {
                 ? Path(canvasRect)
                 : Path(roundedRect: canvasRect, cornerRadius: 114, style: .continuous)
 
-            // 1. Warm Porcelain Deck ceramic chassis
-            let bodyGradient = Gradient(stops: [
-                .init(color: Color(red: 0.980, green: 0.969, blue: 0.945), location: 0.00),
-                .init(color: Color(red: 0.937, green: 0.918, blue: 0.878), location: 0.52),
-                .init(color: Color(red: 0.867, green: 0.839, blue: 0.780), location: 1.00),
+            // 1. Deep anodized Flight Deck midnight-slate chassis (identical to Tally Agent)
+            let bodyGradient = Gradient(colors: [
+                Color(red: 0.176, green: 0.208, blue: 0.290),
+                Color(red: 0.102, green: 0.118, blue: 0.176),
+                Color(red: 0.055, green: 0.067, blue: 0.102),
             ])
             ctx.fill(
                 outerShape,
@@ -43,39 +43,29 @@ struct TallyMeetingMark: View {
                 )
             )
 
-            // Soft ceramic top-left specular sheen
+            // Subtle Flight Deck violet-tinted radial sheen on upper-left chassis
             ctx.fill(
                 outerShape,
                 with: .radialGradient(
-                    Gradient(colors: [.white.opacity(0.42), .clear]),
-                    center: CGPoint(x: 175, y: 80),
-                    startRadius: 18,
+                    Gradient(colors: [Color(red: 0.557, green: 0.486, blue: 0.973).opacity(0.18), .clear]),
+                    center: CGPoint(x: 180, y: 82),
+                    startRadius: 20,
                     endRadius: 340
                 )
             )
 
             if !fullBleed {
-                // Crisp outer hairline for pure-white backgrounds + machined porcelain inner rim
-                let outerRimPath = Path(roundedRect: canvasRect.insetBy(dx: 1, dy: 1), cornerRadius: 113, style: .continuous)
-                ctx.stroke(
-                    outerRimPath,
-                    with: .color(Color(red: 0.545, green: 0.510, blue: 0.455).opacity(0.32)),
-                    lineWidth: 2.0
-                )
-                let rimRect = canvasRect.insetBy(dx: 2.5, dy: 2.5)
-                let rimPath = Path(roundedRect: rimRect, cornerRadius: 111.5, style: .continuous)
+                // Machined top-edge highlight & crisp outer border
+                let rimRect = canvasRect.insetBy(dx: 2, dy: 2)
+                let rimPath = Path(roundedRect: rimRect, cornerRadius: 112, style: .continuous)
                 ctx.stroke(
                     rimPath,
                     with: .linearGradient(
-                        Gradient(stops: [
-                            .init(color: .white.opacity(0.92), location: 0.00),
-                            .init(color: Color(red: 0.788, green: 0.757, blue: 0.706).opacity(0.48), location: 0.50),
-                            .init(color: Color(red: 0.604, green: 0.569, blue: 0.514).opacity(0.68), location: 1.00),
-                        ]),
+                        Gradient(colors: [.white.opacity(0.26), .white.opacity(0.04), .black.opacity(0.48)]),
                         startPoint: CGPoint(x: 256, y: 0),
                         endPoint: CGPoint(x: 256, y: 512)
                     ),
-                    lineWidth: 3.0
+                    lineWidth: 3.5
                 )
             }
 
@@ -85,19 +75,19 @@ struct TallyMeetingMark: View {
             let bezelRect = canvasRect.insetBy(dx: bezelInset, dy: bezelInset)
             let bezelOuterPath = Path(roundedRect: bezelRect, cornerRadius: bezelRadius, style: .continuous)
 
-            // Recessed outer groove framing silver bezel against warm porcelain body
+            // Recessed outer groove behind silver bezel
             ctx.stroke(
                 Path(roundedRect: bezelRect.insetBy(dx: -2, dy: -2), cornerRadius: bezelRadius + 2, style: .continuous),
-                with: .color(Color(red: 0.227, green: 0.204, blue: 0.173).opacity(0.30)),
+                with: .color(.black.opacity(0.68)),
                 lineWidth: compact ? 5 : 4
             )
 
             let silverGradient = Gradient(stops: [
-                .init(color: Color(red: 0.969, green: 0.973, blue: 0.980), location: 0.00),
-                .init(color: Color(red: 0.831, green: 0.855, blue: 0.890), location: 0.24),
-                .init(color: Color(red: 0.635, green: 0.667, blue: 0.718), location: 0.52),
-                .init(color: Color(red: 0.894, green: 0.914, blue: 0.941), location: 0.80),
-                .init(color: Color(red: 0.706, green: 0.737, blue: 0.788), location: 1.00),
+                .init(color: Color(red: 0.96, green: 0.97, blue: 0.99), location: 0.00),
+                .init(color: Color(red: 0.82, green: 0.85, blue: 0.89), location: 0.24),
+                .init(color: Color(red: 0.62, green: 0.66, blue: 0.72), location: 0.52),
+                .init(color: Color(red: 0.88, green: 0.91, blue: 0.94), location: 0.80),
+                .init(color: Color(red: 0.69, green: 0.73, blue: 0.79), location: 1.00),
             ])
             ctx.fill(
                 bezelOuterPath,
@@ -112,29 +102,29 @@ struct TallyMeetingMark: View {
             ctx.stroke(
                 Path(roundedRect: bezelRect.insetBy(dx: 1.5, dy: 1.5), cornerRadius: bezelRadius - 1.5, style: .continuous),
                 with: .linearGradient(
-                    Gradient(colors: [.white.opacity(0.88), .white.opacity(0.12), .black.opacity(0.28)]),
+                    Gradient(colors: [.white.opacity(0.85), .white.opacity(0.10), .black.opacity(0.32)]),
                     startPoint: CGPoint(x: 256, y: bezelRect.minY),
                     endPoint: CGPoint(x: 256, y: bezelRect.maxY)
                 ),
                 lineWidth: compact ? 3 : 2.5
             )
 
-            // 3. Recessed dual-zone interior: top espresso readout strip + bottom porcelain notes sheet
+            // 3. Recessed Flight Deck cockpit interior: dual-track audio header + structured notes pane
             let bezelThickness: CGFloat = compact ? 28 : 23
             let innerRect = bezelRect.insetBy(dx: bezelThickness, dy: bezelThickness)
             let innerRadius = max(24, bezelRadius - bezelThickness)
             let innerPath = Path(roundedRect: innerRect, cornerRadius: innerRadius, style: .continuous)
             let scale = innerRect.width / 358.0
 
-            // Base warm porcelain note sheet fill
-            let paperGradient = Gradient(colors: [
-                Color(red: 1.000, green: 1.000, blue: 1.000),
-                Color(red: 0.957, green: 0.941, blue: 0.910),
+            let windowGradient = Gradient(colors: [
+                Color(red: 0.149, green: 0.141, blue: 0.212),
+                Color(red: 0.106, green: 0.114, blue: 0.157),
+                Color(red: 0.078, green: 0.086, blue: 0.122),
             ])
             ctx.fill(
                 innerPath,
                 with: .linearGradient(
-                    paperGradient,
+                    windowGradient,
                     startPoint: CGPoint(x: 256, y: innerRect.minY),
                     endPoint: CGPoint(x: 256, y: innerRect.maxY)
                 )
@@ -143,121 +133,155 @@ struct TallyMeetingMark: View {
             var innerCtx = ctx
             innerCtx.clip(to: innerPath)
 
-            let topBarY = innerRect.minY + innerRect.height * (compact ? 0.39 : 0.345)
+            let topBarY = innerRect.minY + innerRect.height * (compact ? 0.36 : 0.315)
             let stripMidY = (innerRect.minY + topBarY) / 2
 
-            // Top dark espresso acoustic readout strip
-            let stripRect = CGRect(
-                x: innerRect.minX,
-                y: innerRect.minY,
-                width: innerRect.width,
-                height: topBarY - innerRect.minY
-            )
+            // Subtle header sheen matching Tally Agent
             innerCtx.fill(
-                Path(stripRect),
+                Path(CGRect(x: innerRect.minX, y: innerRect.minY, width: innerRect.width, height: topBarY - innerRect.minY)),
                 with: .linearGradient(
-                    Gradient(colors: [
-                        Color(red: 0.153, green: 0.141, blue: 0.125),
-                        Color(red: 0.086, green: 0.082, blue: 0.075),
-                    ]),
-                    startPoint: CGPoint(x: 256, y: stripRect.minY),
-                    endPoint: CGPoint(x: 256, y: stripRect.maxY)
-                )
-            )
-            innerCtx.fill(
-                Path(CGRect(x: stripRect.minX, y: stripRect.minY, width: stripRect.width, height: stripRect.height * 0.45)),
-                with: .linearGradient(
-                    Gradient(colors: [.white.opacity(0.05), .clear]),
-                    startPoint: CGPoint(x: 256, y: stripRect.minY),
-                    endPoint: CGPoint(x: 256, y: stripRect.minY + stripRect.height * 0.45)
+                    Gradient(colors: [.white.opacity(0.055), .clear]),
+                    startPoint: CGPoint(x: 256, y: innerRect.minY),
+                    endPoint: CGPoint(x: 256, y: topBarY)
                 )
             )
 
-            // Compact live waveform pills inside dark readout strip
+            // Engraved horizontal header groove
+            let grooveW: CGFloat = compact ? 7.0 : 4.0
+            let hiW: CGFloat = compact ? 2.5 : 1.5
+            innerCtx.fill(
+                Path(CGRect(x: innerRect.minX, y: topBarY - grooveW / 2, width: innerRect.width, height: grooveW)),
+                with: .color(Color(red: 0.031, green: 0.039, blue: 0.071))
+            )
+            innerCtx.fill(
+                Path(CGRect(x: innerRect.minX, y: topBarY + grooveW / 2, width: innerRect.width, height: hiW)),
+                with: .color(.white.opacity(compact ? 0.16 : 0.11))
+            )
+
+            // Dual-track live acoustic waveform pills inside top readout bar
             let waveBars: [(x: CGFloat, h: CGFloat, color: Color)] = compact
                 ? [
-                    (46, 30, Color(red: 0.918, green: 0.894, blue: 0.851)),
-                    (78, 58, Color.white),
-                    (110, 40, Color(red: 0.949, green: 0.608, blue: 0.471)),
+                    (46, 30, Color(red: 0.85, green: 0.88, blue: 0.94)),
+                    (78, 56, Color(red: 0.659, green: 0.608, blue: 1.000)),
+                    (110, 38, BrushedReelTokens.dark.stateOk),
                 ]
                 : [
-                    (46, 28, Color(red: 0.918, green: 0.894, blue: 0.851)),
-                    (72, 54, Color.white),
-                    (98, 38, Color(red: 0.949, green: 0.608, blue: 0.471)),
-                    (124, 20, Color(red: 0.918, green: 0.894, blue: 0.851)),
+                    (44, 26, Color(red: 0.78, green: 0.82, blue: 0.90)),
+                    (70, 52, Color(red: 0.961, green: 0.969, blue: 0.988)),
+                    (96, 38, Color(red: 0.659, green: 0.608, blue: 1.000)),
+                    (122, 46, BrushedReelTokens.dark.stateOk),
+                    (148, 22, Color(red: 0.78, green: 0.82, blue: 0.90)),
                 ]
-            let barW: CGFloat = (compact ? 18 : 14) * scale
+            let barW: CGFloat = (compact ? 18 : 13.5) * scale
             for bar in waveBars {
                 let bh = bar.h * scale
                 let bx = innerRect.minX + bar.x * scale
                 let rect = CGRect(x: bx, y: stripMidY - bh / 2, width: barW, height: bh)
+                innerCtx.fill(
+                    Path(roundedRect: rect.offsetBy(dx: 0, dy: 2 * scale), cornerRadius: barW / 2),
+                    with: .color(.black.opacity(0.4))
+                )
                 innerCtx.fill(Path(roundedRect: rect, cornerRadius: barW / 2), with: .color(bar.color))
             }
 
-            // Crisp hairline separator below dark strip
+            // Structured Flight Deck meeting notes bars inside main pane
+            let shadowDy = 3.0 * scale
+            let row1Y = topBarY + (compact ? 58 : 66) * scale
+            let dotR: CGFloat = (compact ? 13 : 10.5) * scale
+            let dotCenter = CGPoint(x: innerRect.minX + 56 * scale, y: row1Y)
+            // Live emerald marker dot with subtle halo
             innerCtx.fill(
-                Path(CGRect(x: innerRect.minX, y: topBarY, width: innerRect.width, height: 3.0 * scale)),
-                with: .color(Color(red: 0.812, green: 0.784, blue: 0.737))
+                Path(ellipseIn: CGRect(x: dotCenter.x - dotR * 2.0, y: dotCenter.y - dotR * 2.0, width: dotR * 4.0, height: dotR * 4.0)),
+                with: .radialGradient(
+                    Gradient(colors: [BrushedReelTokens.dark.stateOk.opacity(0.36), .clear]),
+                    center: dotCenter,
+                    startRadius: 2,
+                    endRadius: dotR * 2.0
+                )
             )
-
-            // Editorial meeting-notes summary lines on porcelain sheet
-            let dotR: CGFloat = (compact ? 13 : 10) * scale
-            let row1Y = topBarY + (compact ? 58 : 62) * scale
-            let dotCenter = CGPoint(x: innerRect.minX + 54 * scale, y: row1Y)
             innerCtx.fill(
                 Path(ellipseIn: CGRect(x: dotCenter.x - dotR, y: dotCenter.y - dotR, width: dotR * 2, height: dotR * 2)),
-                with: .color(BrushedReelTokens.light.signal)
+                with: .color(BrushedReelTokens.dark.stateOk)
             )
 
-            let line1H: CGFloat = (compact ? 24 : 20) * scale
+            // Row 1: Primary brushed-silver summary bar (matches Tally Agent chevron metal gradient)
+            let line1H: CGFloat = (compact ? 25 : 21) * scale
             let line1Rect = CGRect(
-                x: innerRect.minX + 82 * scale,
+                x: innerRect.minX + 86 * scale,
                 y: row1Y - line1H / 2,
-                width: (compact ? 210 : 215) * scale,
+                width: (compact ? 206 : 216) * scale,
                 height: line1H
             )
             innerCtx.fill(
+                Path(roundedRect: line1Rect.offsetBy(dx: 0, dy: shadowDy), cornerRadius: line1H / 2),
+                with: .color(.black.opacity(0.45))
+            )
+            innerCtx.fill(
                 Path(roundedRect: line1Rect, cornerRadius: line1H / 2),
-                with: .color(Color(red: 0.137, green: 0.125, blue: 0.114))
+                with: .linearGradient(
+                    Gradient(colors: [
+                        Color(red: 0.961, green: 0.969, blue: 0.988),
+                        Color(red: 0.714, green: 0.753, blue: 0.831),
+                    ]),
+                    startPoint: CGPoint(x: line1Rect.midX, y: line1Rect.minY),
+                    endPoint: CGPoint(x: line1Rect.midX, y: line1Rect.maxY)
+                )
             )
 
-            let line2H: CGFloat = (compact ? 20 : 16) * scale
+            // Row 2: Highlighted Flight Deck violet key-point bar (matches Tally Agent `_` cursor gradient)
+            let line2H: CGFloat = (compact ? 22 : 18) * scale
             let line2Rect = CGRect(
                 x: innerRect.minX + 46 * scale,
-                y: topBarY + (compact ? 108 : 112) * scale,
-                width: (compact ? 245 : 255) * scale,
+                y: topBarY + (compact ? 110 : 122) * scale,
+                width: (compact ? 246 : 256) * scale,
                 height: line2H
+            )
+            innerCtx.fill(
+                Path(roundedRect: line2Rect.offsetBy(dx: 0, dy: shadowDy), cornerRadius: line2H / 2),
+                with: .color(.black.opacity(0.45))
             )
             innerCtx.fill(
                 Path(roundedRect: line2Rect, cornerRadius: line2H / 2),
-                with: .color(Color(red: 0.549, green: 0.525, blue: 0.490))
+                with: .linearGradient(
+                    Gradient(colors: [
+                        Color(red: 0.659, green: 0.608, blue: 1.000),
+                        Color(red: 0.522, green: 0.443, blue: 0.961),
+                    ]),
+                    startPoint: CGPoint(x: line2Rect.minX, y: line2Rect.midY),
+                    endPoint: CGPoint(x: line2Rect.maxX, y: line2Rect.midY)
+                )
             )
 
+            // Row 3: Muted slate supporting line
             let line3Rect = CGRect(
                 x: innerRect.minX + 46 * scale,
-                y: topBarY + (compact ? 154 : 158) * scale,
-                width: (compact ? 175 : 185) * scale,
+                y: topBarY + (compact ? 156 : 170) * scale,
+                width: (compact ? 174 : 186) * scale,
                 height: line2H
             )
             innerCtx.fill(
+                Path(roundedRect: line3Rect.offsetBy(dx: 0, dy: shadowDy), cornerRadius: line2H / 2),
+                with: .color(.black.opacity(0.40))
+            )
+            innerCtx.fill(
                 Path(roundedRect: line3Rect, cornerRadius: line2H / 2),
-                with: .color(Color(red: 0.722, green: 0.694, blue: 0.651))
+                with: .color(Color(red: 0.506, green: 0.518, blue: 0.612))
             )
 
             // Inner recess border shadow
             innerCtx.stroke(
                 innerPath,
-                with: .color(Color(red: 0.165, green: 0.149, blue: 0.133).opacity(0.28)),
-                lineWidth: compact ? 5 : 4
+                with: .color(.black.opacity(0.75)),
+                lineWidth: compact ? 6 : 5
             )
 
-            // 4. Luminous Terracotta-Amber Tally Lamp (top-right of dark readout strip)
+            // 4. Signal-Red Tally Lamp (top-right of header bar — identical to Tally Agent)
             let lampCenter = CGPoint(
-                x: innerRect.maxX - (compact ? 62 : 56) * scale,
+                x: innerRect.maxX - (compact ? 62 : 58) * scale,
                 y: stripMidY
             )
 
-            let spillRadius: CGFloat = (compact ? 98 : 84) * scale
+            let spillRadius: CGFloat = (compact ? 105 : 88) * scale
             ctx.fill(
                 Path(ellipseIn: CGRect(
                     x: lampCenter.x - spillRadius,
@@ -267,7 +291,7 @@ struct TallyMeetingMark: View {
                 )),
                 with: .radialGradient(
                     Gradient(colors: [
-                        Color(red: 0.910, green: 0.447, blue: 0.290).opacity(compact ? 0.56 : 0.44),
+                        BrushedReelTokens.light.signal.opacity(compact ? 0.56 : 0.44),
                         BrushedReelTokens.light.signal.opacity(0.14),
                         .clear,
                     ]),
@@ -278,7 +302,7 @@ struct TallyMeetingMark: View {
             )
 
             // Machined metallic socket ring around LED
-            let ringRadius: CGFloat = (compact ? 35 : 25) * scale
+            let ringRadius: CGFloat = (compact ? 37 : 26) * scale
             let ringRect = CGRect(
                 x: lampCenter.x - ringRadius,
                 y: lampCenter.y - ringRadius,
@@ -287,23 +311,23 @@ struct TallyMeetingMark: View {
             )
             ctx.fill(
                 Path(ellipseIn: ringRect.insetBy(dx: -2, dy: -2)),
-                with: .color(.black.opacity(0.58))
+                with: .color(.black.opacity(0.65))
             )
             ctx.fill(
                 Path(ellipseIn: ringRect),
                 with: .linearGradient(
                     Gradient(colors: [
-                        Color(red: 0.953, green: 0.961, blue: 0.973),
-                        Color(red: 0.463, green: 0.494, blue: 0.541),
-                        Color(red: 0.812, green: 0.839, blue: 0.878),
+                        Color(red: 0.92, green: 0.94, blue: 0.97),
+                        Color(red: 0.45, green: 0.49, blue: 0.55),
+                        Color(red: 0.80, green: 0.83, blue: 0.88),
                     ]),
                     startPoint: CGPoint(x: ringRect.minX, y: ringRect.minY),
                     endPoint: CGPoint(x: ringRect.maxX, y: ringRect.maxY)
                 )
             )
 
-            // Luminous terracotta glass LED dome
-            let ledRadius: CGFloat = (compact ? 28.0 : 19.5) * scale
+            // Luminous crimson glass LED dome
+            let ledRadius: CGFloat = (compact ? 29.5 : 20.5) * scale
             let ledRect = CGRect(
                 x: lampCenter.x - ledRadius,
                 y: lampCenter.y - ledRadius,
@@ -314,10 +338,10 @@ struct TallyMeetingMark: View {
                 Path(ellipseIn: ledRect),
                 with: .radialGradient(
                     Gradient(stops: [
-                        .init(color: Color(red: 1.000, green: 0.902, blue: 0.839), location: 0.00),
-                        .init(color: Color(red: 0.961, green: 0.553, blue: 0.384), location: 0.34),
-                        .init(color: Color(red: 0.851, green: 0.420, blue: 0.263), location: 0.76),
-                        .init(color: Color(red: 0.549, green: 0.216, blue: 0.098), location: 1.00),
+                        .init(color: Color(red: 1.00, green: 0.82, blue: 0.78), location: 0.00),
+                        .init(color: Color(red: 1.00, green: 0.34, blue: 0.28), location: 0.34),
+                        .init(color: Color(red: 0.93, green: 0.16, blue: 0.16), location: 0.76),
+                        .init(color: Color(red: 0.62, green: 0.06, blue: 0.08), location: 1.00),
                     ]),
                     center: CGPoint(x: lampCenter.x - ledRadius * 0.22, y: lampCenter.y - ledRadius * 0.22),
                     startRadius: 1,

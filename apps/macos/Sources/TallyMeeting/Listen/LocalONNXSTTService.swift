@@ -375,7 +375,7 @@ public final class LocalONNXSTTService: @unchecked Sendable {
         wsTask.resume()
 
         let payload = LocalONNXModelCatalog.encodeWebSocketPayload(sampleRate: 16_000, samples: samples)
-        let chunkSize = 10_240
+        let chunkSize = 65_536
         var offset = 0
         while offset < payload.count {
             let end = min(payload.count, offset + chunkSize)

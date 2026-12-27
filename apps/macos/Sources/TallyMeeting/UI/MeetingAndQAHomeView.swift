@@ -1,217 +1,543 @@
+import AppKit
+import SwiftUI
 import TallyMeetingCore
 import TallySharedUI
-import SwiftUI
 
-/// Business Line 2 Home: Porcelain Deck Dual-Mode Meeting Summary (会议总结) & Live Q&A (实时解答)
-/// with integrated Knowledge Base (本地知识库), Past Meetings, Brief & Dictionary, and Export.
+/// Flight Deck Workbench Home for Tally Meeting:
+/// Dark cockpit stage strip + Dual-Mode control cards (会议总结 / 实时解答) + Recent sessions & quick hub shortcuts.
 struct MeetingAndQAHomeView: View {
     @Bindable var appState: MeetingAppState
     let palette: PrismPalette
-    var initialSection: ListenHubSection = .pastMeetings
     @Environment(\.colorScheme) private var colorScheme
-    @State private var hubSection: ListenHubSection = .pastMeetings
-    @State private var appliedInitial = false
+    @State private var permissionRefreshNonce = 0
 
     private var paper: BrushedReelTokens.Palette {
-        colorScheme == .dark ? BrushedReelTokens.dark : BrushedReelTokens.light
+        ThemeManager.shared.effectiveIsDark(systemScheme: colorScheme)
+            ? BrushedReelTokens.dark
+            : BrushedReelTokens.light
     }
 
     private var activeCoordinator: ListenSessionCoordinator? {
         appState.resolveListenHubCoordinator()
     }
 
+    private var stageGradient: LinearGradient {
+        LinearGradient(
+            stops: [
+                .init(color: paper.stageShadow, location: 0.0),
+                .init(color: paper.stageBg, location: 0.58),
+                .init(color: paper.stageBg, location: 1.0)
+            ],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
+
+    private var sttEngineDisplayName: String {
+        switch appState.persisted.listenConfig.sttEngine {
+        case .appleNative: return "Apple 原生"
+        case .localONNX: return "本机离线 ONNX"
+        case .openAICompatibleSTT: return "云端 Whisper"
+        }
+    }
+
+    private var aiProviderDisplayName: String {
+        appState.persisted.listenConfig.preferredProvider.displayName
+    }
+
     var body: some View {
+        let _ = permissionRefreshNonce
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("会议与实时解答")
-                        .font(.system(size: 30, weight: .medium, design: .serif))
-                        .foregroundStyle(paper.ink)
-                    Text("随时开启双轨会议总结或隐身实时解答，全部核心功能免费使用。")
-                        .font(.system(size: 13.5))
-                        .foregroundStyle(paper.secondary)
+            VStack(alignment: .leading, spacing: 18) {
+                cockpitStageHeader
+
+                if appState.hasMissingCorePermissions {
+                    inlinePermissionsBanner
                 }
 
                 // Dual Hero Mode Cards: 会议总结 + 实时解答
-                HStack(alignment: .top, spacing: 16) {
+                HStack(alignment: .top, spacing: 14) {
                     summaryModeCard
                     liveQAModeCard
                 }
 
-                // Embedded Listen Hub (includes merged 本地知识库)
-                VStack(alignment: .leading, spacing: 14) {
-                    Picker("会议与知识资料", selection: $hubSection) {
-                        Text("历史纪要").tag(ListenHubSection.pastMeetings)
-                        Text("背景卡与热词").tag(ListenHubSection.briefAndDictionary)
-                        Text("本地知识库").tag(ListenHubSection.knowledgeBase)
-                        Text("速记与导出").tag(ListenHubSection.notesAndExport)
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(maxWidth: 460)
-
-                    if let coordinator = activeCoordinator {
-                        ListenHubEmbeddedContentView(
-                            coordinator: coordinator,
-                            section: hubSection,
-                            onOpenSettings: { appState.openSettings(initialSection: .aiModel) }
-                        )
-                        .frame(minHeight: 360)
-                        .background(paper.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                                .strokeBorder(paper.engraveDark, lineWidth: 0.6)
-                        )
-                    }
+                // Recent Sessions & Quick Material Strip
+                if let coordinator = activeCoordinator {
+                    recentSessionsCard(coordinator: coordinator)
                 }
             }
-            .padding(28)
-            .frame(maxWidth: 840, alignment: .leading)
+            .padding(22)
+            .frame(maxWidth: 920, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .center)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(paper.plateTop)
         .onAppear {
-            if !appliedInitial {
-                hubSection = initialSection
-                appliedInitial = true
-            }
+            permissionRefreshNonce &+= 1
+            activeCoordinator?.reloadPastSessions()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            permissionRefreshNonce &+= 1
         }
     }
 
-    private var summaryModeCard: some View {
-        let isRunningSummary = appState.isMeetingSummaryActive
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("会议总结")
-                    .font(.system(size: 20, weight: .medium, design: .serif))
+    private var inlinePermissionsBanner: some View {
+        let screenOK = appState.permissionManager.hasScreenRecordingAccess()
+        let micOK = appState.permissionManager.hasMicrophoneAccess()
+        let speechOK = appState.permissionManager.hasSpeechRecognitionAccess()
+        let needsSpeech = appState.persisted.listenConfig.sttEngine == .appleNative
+
+        var missing: [String] = []
+        if !screenOK { missing.append("录屏与系统录音") }
+        if appState.persisted.listenConfig.micDualTrackEnabled && !micOK { missing.append("麦克风") }
+        if needsSpeech && !speechOK { missing.append("语音识别") }
+
+        return HStack(spacing: 12) {
+            Circle()
+                .fill(paper.stateCaution)
+                .frame(width: 8, height: 8)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("尚有 \(missing.count) 项听会所需权限未开启：\(missing.joined(separator: " · "))")
+                    .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(paper.ink)
-                Spacer()
-                Text(isRunningSummary ? "记录中" : "双轨纪要")
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(isRunningSummary ? paper.signal : paper.chipMistInk)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 3)
-                    .background(isRunningSummary ? paper.chipButter : paper.chipMist, in: Capsule())
+                Text("完成一次性授权后即可捕获系统会议声音与双轨分人转写，无需辅助功能权限。")
+                    .font(.system(size: 11))
+                    .foregroundStyle(paper.secondary)
             }
-            Text("后台安静伴听，顶部胶囊显示波形与一键「标重点」；结束自动生成结构化纪要与待办。")
-                .font(.system(size: 13))
+            Spacer(minLength: 8)
+            Button("一键引导授权") {
+                appState.openPermissionGuide()
+            }
+            .buttonStyle(DingPinButtonStyle(.primary, size: .compact, palette: palette))
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .background(paper.chipButter.opacity(colorScheme == .dark ? 0.55 : 0.75), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(paper.stateCaution.opacity(0.45), lineWidth: 0.8)
+        )
+    }
+
+    // MARK: - Dark Cockpit Stage Header
+
+    private var cockpitStageHeader: some View {
+        let listening = appState.isListenActive
+        let stateColor: Color = listening
+            ? (appState.isLiveQAActive ? paper.stateOk : paper.stateAlert)
+            : paper.stateOk
+
+        return ZStack(alignment: .trailing) {
+            // Hairline dual-track acoustic instrument visual
+            Canvas { ctx, size in
+                let baseline = size.height * 0.56
+                let left = size.width * 0.44
+                let right = size.width - 180
+                guard right > left + 40 else { return }
+
+                var rail = Path()
+                rail.move(to: CGPoint(x: left, y: baseline))
+                rail.addLine(to: CGPoint(x: right, y: baseline))
+                ctx.stroke(rail, with: .color(paper.stageHairline.opacity(0.85)), lineWidth: 0.6)
+
+                let bars: [CGFloat] = [6, 12, 22, 14, 30, 18, 9, 26, 36, 20, 12, 24, 15, 9, 18, 10]
+                let step = (right - left) / CGFloat(bars.count)
+                for (idx, h) in bars.enumerated() {
+                    let x = left + CGFloat(idx) * step + step * 0.45
+                    let scaledH = listening ? h * 1.15 : h * 0.72
+                    let rect = CGRect(x: x - 1.5, y: baseline - scaledH / 2, width: 3, height: scaledH)
+                    let activeBar = idx == 4 || idx == 8
+                    ctx.fill(
+                        Path(roundedRect: rect, cornerRadius: 1.5),
+                        with: .color(activeBar ? stateColor.opacity(listening ? 0.92 : 0.62) : Color.white.opacity(0.18 + Double(idx % 3) * 0.08))
+                    )
+                }
+            }
+            .allowsHitTesting(false)
+
+            HStack(alignment: .center, spacing: 16) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("DUAL-TRACK MEETING STUDIO")
+                        .font(.system(size: 10, weight: .medium))
+                        .tracking(0.8)
+                        .foregroundStyle(Color(red: 0.47, green: 0.46, blue: 0.54))
+
+                    HStack(spacing: 10) {
+                        Text(listening ? "\(appState.activeModeLabel)进行中" : "随时开听，安静出纪要")
+                            .font(.system(size: 21, weight: .bold))
+                            .tracking(-0.3)
+                            .foregroundStyle(.white)
+
+                        HStack(spacing: 5) {
+                            Circle()
+                                .fill(stateColor)
+                                .overlay(Circle().strokeBorder(.white, lineWidth: 1.1))
+                                .frame(width: 7, height: 7)
+                            Text(listening ? "LIVE" : "FREE · READY")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(.white)
+                        }
+                        .padding(.horizontal, 9)
+                        .frame(height: 22)
+                        .background(paper.stagePanel, in: Capsule())
+                        .overlay(Capsule().strokeBorder(paper.stageHairline, lineWidth: 0.5))
+                    }
+
+                    HStack(spacing: 12) {
+                        Label(sttEngineDisplayName, systemImage: "waveform")
+                        Text("·").foregroundStyle(Color(red: 0.47, green: 0.46, blue: 0.54))
+                        Label(aiProviderDisplayName, systemImage: "cpu")
+                        if appState.isStealthEnabled {
+                            Text("·").foregroundStyle(Color(red: 0.47, green: 0.46, blue: 0.54))
+                            Label("共享隐身已开启", systemImage: "eye.slash")
+                        }
+                    }
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(Color(red: 0.71, green: 0.71, blue: 0.76))
+                }
+
+                Spacer(minLength: 12)
+
+                VStack(alignment: .trailing, spacing: 6) {
+                    Text(listening ? appState.activeElapsedClockText : "00:00")
+                        .font(.system(size: 32, weight: .bold).monospacedDigit())
+                        .tracking(-0.8)
+                        .foregroundStyle(listening ? .white : Color.white.opacity(0.36))
+                        .contentTransition(.numericText())
+
+                    Button {
+                        if listening {
+                            appState.openActiveListenDrawer()
+                        } else {
+                            appState.openSettings(initialSection: .voiceAndMeeting)
+                        }
+                    } label: {
+                        Text(listening ? "展开实时浮窗" : "配置语音与模型")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 10)
+                            .frame(height: 24)
+                            .background(paper.stagePanel, in: Capsule())
+                            .overlay(Capsule().strokeBorder(paper.stageHairline, lineWidth: 0.6))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 18)
+        }
+        .background(stageGradient, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(paper.stageHairline, lineWidth: 0.7)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    // MARK: - Dual Mode Cards
+
+    private var summaryModeCard: some View {
+        let isRunning = appState.isMeetingSummaryActive
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("MEETING SUMMARY")
+                        .font(.system(size: 10, weight: .medium))
+                        .tracking(0.6)
+                        .foregroundStyle(paper.tertiary)
+                    Text("会议总结")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(paper.ink)
+                }
+                Spacer()
+                stateBadge(
+                    label: isRunning ? "记录中" : "双轨纪要",
+                    dotColor: isRunning ? paper.stateAlert : paper.stateInfo,
+                    filled: isRunning
+                )
+            }
+
+            Text("后台安静采集系统声音与麦克风，结束自动产出结构化纪要、待办清单与 Obsidian Markdown。")
+                .font(.system(size: 12.5))
                 .foregroundStyle(paper.secondary)
+                .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Toggle(
-                "同时采集麦克风（双轨分人）",
-                isOn: Binding(
-                    get: { appState.persisted.listenConfig.micDualTrackEnabled },
-                    set: {
-                        appState.persisted.listenConfig.micDualTrackEnabled = $0
-                        appState.schedulePersist()
-                    }
+            Rectangle().fill(paper.engraveDark).frame(height: 0.5)
+
+            HStack {
+                Toggle(
+                    "同时采集麦克风（双轨分人）",
+                    isOn: Binding(
+                        get: { appState.persisted.listenConfig.micDualTrackEnabled },
+                        set: {
+                            appState.persisted.listenConfig.micDualTrackEnabled = $0
+                            appState.schedulePersist()
+                        }
+                    )
                 )
-            )
-            .font(.system(size: 12.5))
-            .tint(paper.signal)
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(paper.ink)
+                .tint(palette.homeSwitchAccent)
+                Spacer()
+            }
 
             Spacer(minLength: 4)
 
             Button {
                 appState.toggleDualLineListen(modeID: "meeting")
             } label: {
-                Text(isRunningSummary ? "展开实时字幕与笔记" : "开始会议总结")
-                    .frame(maxWidth: .infinity)
+                HStack(spacing: 6) {
+                    Image(systemName: isRunning ? "rectangle.expand.vertical" : "waveform")
+                        .font(.system(size: 12, weight: .semibold))
+                    Text(isRunning ? "展开实时字幕与笔记" : "开始会议总结")
+                }
             }
-            .buttonStyle(DingPinButtonStyle(.primary, size: .regular, palette: palette))
+            .buttonStyle(DingPinButtonStyle(.primary, size: .regular, fullWidth: true, palette: palette))
         }
-        .padding(20)
-        .frame(maxWidth: .infinity, minHeight: 208, alignment: .topLeading)
-        .background(paper.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .padding(18)
+        .frame(maxWidth: .infinity, minHeight: 214, alignment: .topLeading)
+        .background(paper.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .strokeBorder(paper.engraveDark, lineWidth: 0.6)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(isRunning ? paper.stateAlert.opacity(0.5) : paper.engraveDark, lineWidth: isRunning ? 1 : 0.6)
         )
-        .shadow(color: .black.opacity(colorScheme == .dark ? 0 : 0.04), radius: 14, y: 5)
     }
 
     private var liveQAModeCard: some View {
-        let isRunningQA = appState.isLiveQAActive
+        let isRunning = appState.isLiveQAActive
         return VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("实时解答")
-                    .font(.system(size: 20, weight: .medium, design: .serif))
-                    .foregroundStyle(paper.ink)
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("STEALTH LIVE Q&A")
+                        .font(.system(size: 10, weight: .medium))
+                        .tracking(0.6)
+                        .foregroundStyle(paper.tertiary)
+                    Text("实时解答")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(paper.ink)
+                }
                 Spacer()
-                Text(isRunningQA ? "隐身解答中" : "共享隐身")
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(paper.chipSageInk)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 3)
-                    .background(paper.chipSage, in: Capsule())
+                stateBadge(
+                    label: isRunning ? "解答中" : "共享隐身",
+                    dotColor: paper.stateOk,
+                    filled: isRunning
+                )
             }
-            Text("边听边出要点答案，融合背景卡与本地知识库；支持胶囊一键「看屏解惑」与手机防录屏副屏。")
-                .font(.system(size: 13))
+
+            Text("关键场合边听边出要点答复，融合会前背景卡与本地知识库；支持悬浮窗一键截屏看图解惑。")
+                .font(.system(size: 12.5))
                 .foregroundStyle(paper.secondary)
+                .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
 
-            HStack(spacing: 14) {
+            Rectangle().fill(paper.engraveDark).frame(height: 0.5)
+
+            HStack(spacing: 12) {
                 Toggle(
-                    "共享隐身",
+                    "共享屏幕隐身",
                     isOn: Binding(
-                        get: { appState.persisted.listenConfig.stealthShareHidden },
-                        set: {
-                            appState.persisted.listenConfig.stealthShareHidden = $0
-                            appState.persisted.stealthInScreenShare = $0
-                            appState.isStealthEnabled = $0
-                            appState.schedulePersist()
-                        }
+                        get: { appState.isStealthEnabled },
+                        set: { appState.isStealthEnabled = $0 }
                     )
                 )
-                .tint(paper.signal)
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(paper.ink)
+                .tint(palette.homeSwitchAccent)
 
-                Toggle(
-                    "同步手机副屏",
-                    isOn: Binding(
-                        get: { appState.persisted.listenConfig.syncLiveQAToMobile },
-                        set: {
-                            appState.persisted.listenConfig.syncLiveQAToMobile = $0
+                Spacer(minLength: 6)
+
+                HStack(spacing: 2) {
+                    ForEach(ListenAnswerLength.allCases) { len in
+                        let selected = appState.persisted.listenConfig.answerLength == len
+                        Button {
+                            appState.persisted.listenConfig.answerLength = len
                             appState.schedulePersist()
+                        } label: {
+                            Text(len.displayName)
+                                .font(.system(size: 11, weight: selected ? .semibold : .medium))
+                                .foregroundStyle(selected ? .white : paper.secondary)
+                                .padding(.horizontal, 8)
+                                .frame(height: 22)
+                                .background(selected ? paper.selectedViolet : Color.clear, in: Capsule())
                         }
-                    )
-                )
-                .tint(paper.signal)
-            }
-            .font(.system(size: 12.5))
-
-            Picker(
-                "回答长度",
-                selection: Binding(
-                    get: { appState.persisted.listenConfig.answerLength },
-                    set: {
-                        appState.persisted.listenConfig.answerLength = $0
-                        appState.schedulePersist()
+                        .buttonStyle(.plain)
                     }
-                )
-            ) {
-                ForEach(ListenAnswerLength.allCases) { len in
-                    Text(len.displayName).tag(len)
                 }
+                .padding(2)
+                .background(paper.well, in: Capsule())
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
+
+            Spacer(minLength: 4)
 
             Button {
                 appState.toggleDualLineListen(modeID: "interview")
             } label: {
-                Text(isRunningQA ? "展开实时提词卡" : "开启实时解答")
-                    .frame(maxWidth: .infinity)
+                HStack(spacing: 6) {
+                    Image(systemName: isRunning ? "sparkles.rectangle.stack" : "sparkles")
+                        .font(.system(size: 12, weight: .semibold))
+                    Text(isRunning ? "展开实时提词卡" : "开启实时解答")
+                }
             }
-            .buttonStyle(DingPinButtonStyle(.primary, size: .regular, palette: palette))
+            .buttonStyle(DingPinButtonStyle(.primary, size: .regular, fullWidth: true, palette: palette))
         }
-        .padding(20)
-        .frame(maxWidth: .infinity, minHeight: 208, alignment: .topLeading)
-        .background(paper.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .padding(18)
+        .frame(maxWidth: .infinity, minHeight: 214, alignment: .topLeading)
+        .background(paper.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(isRunning ? paper.stateOk.opacity(0.55) : paper.engraveDark, lineWidth: isRunning ? 1 : 0.6)
+        )
+    }
+
+    // MARK: - Recent Sessions & Hub Shortcuts
+
+    private func recentSessionsCard(coordinator: ListenSessionCoordinator) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("RECENT & KNOWLEDGE")
+                        .font(.system(size: 10, weight: .medium))
+                        .tracking(0.6)
+                        .foregroundStyle(paper.tertiary)
+                    Text("最近纪要与资料库")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(paper.ink)
+                }
+
+                Spacer()
+
+                HStack(spacing: 6) {
+                    quickHubPill("背景卡与热词", symbol: "person.text.rectangle", section: .briefAndDictionary)
+                    quickHubPill("本地知识库 (\(coordinator.knowledgeSources.count))", symbol: "books.vertical", section: .knowledgeBase)
+                    quickHubPill("速记与导出", symbol: "note.text", section: .notesAndExport)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+
+            Rectangle().fill(paper.engraveDark).frame(height: 0.5)
+
+            if coordinator.pastSessions.isEmpty {
+                HStack(spacing: 10) {
+                    Image(systemName: "clock.arrow.circlepath")
+                        .font(.system(size: 14))
+                        .foregroundStyle(paper.tertiary)
+                    Text("暂无历史会议记录。点击上方任意模式开启听会，结束后会自动沉淀完整对话与纪要。")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(paper.secondary)
+                    Spacer()
+                }
+                .padding(16)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(coordinator.pastSessions.prefix(5).enumerated()), id: \.element.id) { idx, session in
+                        if idx > 0 {
+                            Rectangle().fill(paper.engraveDark).frame(height: 0.5).padding(.horizontal, 16)
+                        }
+                        Button {
+                            coordinator.selectPastSession(session)
+                            appState.openKnowledgeHub(section: .pastMeetings)
+                        } label: {
+                            HStack(spacing: 10) {
+                                Circle()
+                                    .fill(paper.selectedViolet.opacity(0.75))
+                                    .frame(width: 6, height: 6)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(session.windowTitle)
+                                        .font(.system(size: 13.5, weight: .semibold))
+                                        .foregroundStyle(paper.ink)
+                                        .lineLimit(1)
+                                    if !session.summaryMarkdown.isEmpty {
+                                        Text(session.summaryMarkdown.replacingOccurrences(of: "\n", with: " "))
+                                            .font(.system(size: 11.5))
+                                            .foregroundStyle(paper.secondary)
+                                            .lineLimit(1)
+                                    }
+                                }
+                                Spacer(minLength: 10)
+                                Text(formatSessionTime(session.startedAt))
+                                    .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                                    .foregroundStyle(paper.tertiary)
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(paper.tertiary)
+                            }
+                            .padding(.horizontal, 16)
+                            .frame(height: 50)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                if coordinator.pastSessions.count > 5 {
+                    Rectangle().fill(paper.engraveDark).frame(height: 0.5)
+                    Button {
+                        appState.openKnowledgeHub(section: .pastMeetings)
+                    } label: {
+                        HStack {
+                            Text("查看全部历史会议（\(coordinator.pastSessions.count)）")
+                                .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                                .foregroundStyle(paper.selectedViolet)
+                            Spacer()
+                            Image(systemName: "arrow.right")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(paper.selectedViolet)
+                        }
+                        .padding(.horizontal, 16)
+                        .frame(height: 40)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .background(paper.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(paper.engraveDark, lineWidth: 0.6)
         )
-        .shadow(color: .black.opacity(colorScheme == .dark ? 0 : 0.04), radius: 14, y: 5)
+    }
+
+    private func quickHubPill(_ title: String, symbol: String, section: ListenHubSection) -> some View {
+        Button {
+            appState.openKnowledgeHub(section: section)
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: symbol)
+                    .font(.system(size: 10.5, weight: .medium))
+                Text(title)
+                    .font(.system(size: 11, weight: .medium).monospacedDigit())
+            }
+            .foregroundStyle(paper.ink)
+            .padding(.horizontal, 9)
+            .frame(height: 26)
+            .background(paper.well, in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func stateBadge(label: String, dotColor: Color, filled: Bool) -> some View {
+        HStack(spacing: 5) {
+            Circle()
+                .fill(filled ? .white : dotColor)
+                .frame(width: 6, height: 6)
+            Text(label)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(filled ? .white : paper.secondary)
+        }
+        .padding(.horizontal, 9)
+        .frame(height: 24)
+        .background(filled ? dotColor : paper.well, in: Capsule())
+    }
+
+    private func formatSessionTime(_ date: Date) -> String {
+        let comps = Calendar.current.dateComponents([.month, .day, .hour, .minute], from: date)
+        return String(format: "%02d-%02d %02d:%02d", comps.month ?? 1, comps.day ?? 1, comps.hour ?? 0, comps.minute ?? 0)
     }
 }

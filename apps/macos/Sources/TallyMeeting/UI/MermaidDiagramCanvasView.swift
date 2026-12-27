@@ -3,13 +3,64 @@ import TallyMeetingCore
 import TallySharedUI
 import SwiftUI
 
+@MainActor
+private final class MermaidRenderCache {
+    final class ParsedBox: NSObject {
+        let diagram: ParsedMermaidDiagram?
+        init(_ diagram: ParsedMermaidDiagram?) { self.diagram = diagram }
+    }
+
+    final class LayoutBox: NSObject {
+        let frames: [String: CGRect]
+        let canvasSize: CGSize
+        init(frames: [String: CGRect], canvasSize: CGSize) {
+            self.frames = frames
+            self.canvasSize = canvasSize
+        }
+    }
+
+    static let shared = MermaidRenderCache()
+
+    private let parseCache: NSCache<NSString, ParsedBox> = {
+        let c = NSCache<NSString, ParsedBox>()
+        c.countLimit = 32
+        return c
+    }()
+
+    private let layoutCache: NSCache<NSString, LayoutBox> = {
+        let c = NSCache<NSString, LayoutBox>()
+        c.countLimit = 32
+        return c
+    }()
+
+    func parse(_ code: String) -> ParsedMermaidDiagram? {
+        let key = code as NSString
+        if let cached = parseCache.object(forKey: key) {
+            return cached.diagram
+        }
+        let parsed = MermaidDiagramParser.parse(code)
+        parseCache.setObject(ParsedBox(parsed), forKey: key)
+        return parsed
+    }
+
+    func flowchartLayout(forKey keyStr: String, compute: () -> ([String: CGRect], CGSize)) -> (frames: [String: CGRect], canvasSize: CGSize) {
+        let key = keyStr as NSString
+        if let cached = layoutCache.object(forKey: key) {
+            return (cached.frames, cached.canvasSize)
+        }
+        let (frames, size) = compute()
+        layoutCache.setObject(LayoutBox(frames: frames, canvasSize: size), forKey: key)
+        return (frames, size)
+    }
+}
+
 /// 零 WebView / 零外链 CDN 的纯 SwiftUI + Canvas 离线 Mermaid 图表渲染器
 struct MermaidDiagramCanvasView: View {
     let mermaidCode: String
     @State private var showSourceCode: Bool = false
 
     private var parsed: ParsedMermaidDiagram? {
-        MermaidDiagramParser.parse(mermaidCode)
+        MermaidRenderCache.shared.parse(mermaidCode)
     }
 
     var body: some View {
@@ -17,7 +68,7 @@ struct MermaidDiagramCanvasView: View {
             HStack(spacing: 6) {
                 Label("架构 / 时序图", systemImage: "flowchart")
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.cyan)
+                    .foregroundStyle(BrushedReelTokens.dark.selectedViolet)
 
                 Spacer()
 
@@ -47,7 +98,7 @@ struct MermaidDiagramCanvasView: View {
                 ScrollView(.horizontal, showsIndicators: true) {
                     Text(mermaidCode)
                         .font(.system(size: 10, design: .monospaced))
-                        .foregroundStyle(.cyan.opacity(0.92))
+                        .foregroundStyle(Color.white.opacity(0.86))
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -56,10 +107,10 @@ struct MermaidDiagramCanvasView: View {
             }
         }
         .padding(8)
-        .background(Color.cyan.opacity(0.09), in: RoundedRectangle(cornerRadius: 8))
+        .background(BrushedReelTokens.dark.stagePanel, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(Color.cyan.opacity(0.24), lineWidth: 0.75)
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(BrushedReelTokens.dark.stageHairline, lineWidth: 0.75)
         )
     }
 
@@ -67,7 +118,7 @@ struct MermaidDiagramCanvasView: View {
     private func diagramBody(_ diagram: ParsedMermaidDiagram) -> some View {
         switch diagram.kind {
         case .flowchartTopDown, .flowchartLeftRight:
-            FlowchartNativeCanvas(diagram: diagram)
+            FlowchartNativeCanvas(cacheKey: mermaidCode, diagram: diagram)
         case .sequenceDiagram:
             SequenceNativeCanvas(diagram: diagram)
         }
@@ -75,6 +126,7 @@ struct MermaidDiagramCanvasView: View {
 }
 
 private struct FlowchartNativeCanvas: View {
+    let cacheKey: String
     let diagram: ParsedMermaidDiagram
 
     private struct LayoutResult {
@@ -83,7 +135,11 @@ private struct FlowchartNativeCanvas: View {
     }
 
     private var layout: LayoutResult {
-        computeFlowchartLayout(diagram)
+        let cached = MermaidRenderCache.shared.flowchartLayout(forKey: cacheKey) {
+            let res = computeFlowchartLayout(diagram)
+            return (res.frames, res.canvasSize)
+        }
+        return LayoutResult(frames: cached.frames, canvasSize: cached.canvasSize)
     }
 
     var body: some View {
@@ -122,9 +178,9 @@ private struct FlowchartNativeCanvas: View {
 
     private func nodeBubble(_ node: MermaidNode, rect: CGRect) -> some View {
         let strokeColor: Color = switch node.shape {
-        case .diamond: .orange.opacity(0.8)
-        case .circle: .purple.opacity(0.85)
-        default: .cyan.opacity(0.7)
+        case .diamond: BrushedReelTokens.dark.stateCaution.opacity(0.85)
+        case .circle: BrushedReelTokens.dark.selectedViolet.opacity(0.9)
+        default: BrushedReelTokens.dark.stateInfo.opacity(0.8)
         }
         let cornerRadius: CGFloat = switch node.shape {
         case .rectangle: 5
@@ -265,7 +321,7 @@ private struct FlowchartNativeCanvas: View {
         path.addLine(to: end)
 
         let style = StrokeStyle(lineWidth: 1.25, dash: isDashed ? [4, 3] : [])
-        ctx.stroke(path, with: .color(.cyan.opacity(0.75)), style: style)
+        ctx.stroke(path, with: .color(BrushedReelTokens.dark.selectedViolet.opacity(0.8)), style: style)
 
         // 箭头
         let angle = atan2(end.y - start.y, end.x - start.x)
@@ -283,7 +339,7 @@ private struct FlowchartNativeCanvas: View {
         head.addLine(to: p1)
         head.addLine(to: p2)
         head.closeSubpath()
-        ctx.fill(head, with: .color(.cyan.opacity(0.9)))
+        ctx.fill(head, with: .color(BrushedReelTokens.dark.selectedViolet))
 
         if !label.isEmpty {
             let mid = CGPoint(x: (start.x + end.x) / 2, y: (start.y + end.y) / 2)
@@ -343,14 +399,14 @@ private struct SequenceNativeCanvas: View {
                             loop.addLine(to: CGPoint(x: x1 + 24, y: y - 6))
                             loop.addLine(to: CGPoint(x: x1 + 24, y: y + 8))
                             loop.addLine(to: CGPoint(x: x1, y: y + 8))
-                            ctx.stroke(loop, with: .color(.cyan), lineWidth: 1.2)
+                            ctx.stroke(loop, with: .color(BrushedReelTokens.dark.selectedViolet), lineWidth: 1.2)
                         } else {
                             var arrow = Path()
                             arrow.move(to: CGPoint(x: x1, y: y))
                             arrow.addLine(to: CGPoint(x: x2, y: y))
                             ctx.stroke(
                                 arrow,
-                                with: .color(.cyan.opacity(0.85)),
+                                with: .color(BrushedReelTokens.dark.selectedViolet.opacity(0.85)),
                                 style: StrokeStyle(lineWidth: 1.25, dash: edge.isDashed ? [4, 3] : [])
                             )
                             let dir: CGFloat = x2 > x1 ? 1 : -1
@@ -359,7 +415,7 @@ private struct SequenceNativeCanvas: View {
                             head.addLine(to: CGPoint(x: x2 - 6 * dir, y: y - 3.5))
                             head.addLine(to: CGPoint(x: x2 - 6 * dir, y: y + 3.5))
                             head.closeSubpath()
-                            ctx.fill(head, with: .color(.cyan))
+                            ctx.fill(head, with: .color(BrushedReelTokens.dark.selectedViolet))
                         }
 
                         if !edge.label.isEmpty {
@@ -386,7 +442,7 @@ private struct SequenceNativeCanvas: View {
                             .background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 7))
                             .overlay(
                                 RoundedRectangle(cornerRadius: 7)
-                                    .strokeBorder(Color.cyan.opacity(0.75), lineWidth: 1)
+                                    .strokeBorder(BrushedReelTokens.dark.selectedViolet.opacity(0.75), lineWidth: 1)
                             )
                             .position(x: cx, y: padding + headerH / 2)
                     }

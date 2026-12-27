@@ -73,11 +73,15 @@ internal sealed record LocalSpeechModel(string Id, string Package, long Size, st
         finally { Directory.Delete(staging, true); }
     }
 
+    private static readonly Regex HotwordSeparatorRegex = new(@"[,，、\p{Cc}]", RegexOptions.Compiled);
+    private static readonly Regex ControlTagRegex = new(@"<\|[^|]*\|>", RegexOptions.Compiled);
+    private static readonly char[] SegmentSeparators = "，,。.！!？?、 ".ToCharArray();
+
     internal static string Hotwords(string input)
     {
         var words = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var result = "";
-        foreach (var raw in Regex.Split(input, @"[,，、\p{Cc}]").Take(80))
+        foreach (var raw in HotwordSeparatorRegex.Split(input).Take(80))
         {
             var word = raw.Trim();
             if (word.Length == 0 || word.Contains("<|") || word.Contains("|>") || !words.Add(word)) continue;
@@ -117,8 +121,8 @@ internal sealed record LocalSpeechModel(string Id, string Package, long Size, st
         using var stream = recognizer.CreateStream();
         stream.AcceptWaveform(16000, samples);
         recognizer.Decode(stream);
-        var text = Regex.Replace(stream.Result.Text, @"<\|[^|]*\|>", "").Trim();
-        var parts = text.Split("，,。.！!？?、 ".ToCharArray(), StringSplitOptions.RemoveEmptyEntries);
+        var text = ControlTagRegex.Replace(stream.Result.Text, "").Trim();
+        var parts = text.Split(SegmentSeparators, StringSplitOptions.RemoveEmptyEntries);
         return !text.Any(char.IsLetterOrDigit) || (parts.Length >= 4 && parts.All(p => p == parts[0])) ? "" : text;
     }
 }

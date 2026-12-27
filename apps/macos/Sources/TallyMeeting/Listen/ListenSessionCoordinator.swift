@@ -1,7 +1,19 @@
 import AppKit
+import ImageIO
 import TallyMeetingCore
 import TallySharedUI
+import UniformTypeIdentifiers
 import Foundation
+
+/// Isolated observable audio meter state so high-frequency waveform updates only redraw the compact pulse bars,
+/// never invalidating the full floating drawer timeline.
+@MainActor
+@Observable
+public final class ListenAudioMeterState {
+    public var windowLevel: Float = 0
+    public var micLevel: Float = 0
+    public init() {}
+}
 
 @MainActor
 @Observable
@@ -22,8 +34,9 @@ public final class ListenSessionCoordinator {
     public var activeMode: ListenModePreset
     public var statusBanner: String = "点击“开始”零打扰监听本窗口声音与画面上下文"
     public var errorBanner: String?
-    public var windowLevel: Float = 0
-    public var micLevel: Float = 0
+    @ObservationIgnored public let audioMeter = ListenAudioMeterState()
+    public var windowLevel: Float { audioMeter.windowLevel }
+    public var micLevel: Float { audioMeter.micLevel }
     public var elapsedClockText: String = "00:00"
 
     public var entries: [TranscriptEntry] = []
@@ -117,6 +130,9 @@ public final class ListenSessionCoordinator {
     private var tickerTask: Task<Void, Never>?
     private var answerTask: Task<Void, Never>?
     private var speculativePrefetchTask: Task<Void, Never>?
+    private var pendingCommitTask: Task<Void, Never>?
+    private var backgroundPartialSpeakerTask: Task<Void, Never>?
+    private var lastPartialSpeakerResolveAt: Date = .distantPast
     private var cachedSpeculativePrefetch: (query: String, hits: [KnowledgeChunkMatch], fetchedAt: Date)?
     private var tickCounter: Int = 0
     private var lastSpeechActivityAt: Date = Date()
@@ -387,8 +403,8 @@ public final class ListenSessionCoordinator {
                     : "正在独立听会（系统声音）"
             } else {
                 statusBanner = effectiveMic
-                    ? "正在双轨听窗（对方 + 我）"
-                    : "正在监听对方窗口声音"
+                    ? "正在双轨听会（对方 + 我）"
+                    : "正在监听对方会议声音"
             }
             startTickerLoop()
         } catch {
@@ -397,8 +413,20 @@ public final class ListenSessionCoordinator {
             await speechService.stop()
             isStarting = false
             if cancelledStart { statusBanner = "已取消启动"; return }
-            errorBanner = "启动听窗失败：\(error.localizedDescription)"
-            statusBanner = "启动失败"
+            let nsErr = error as NSError
+            let desc = error.localizedDescription
+            let isScreenCaptureTCC = (nsErr.domain == "com.apple.ScreenCaptureKit.SCStreamErrorDomain" && nsErr.code == -3801)
+                || desc.localizedCaseInsensitiveContains("TCC")
+                || desc.contains("捕捉")
+                || desc.localizedCaseInsensitiveContains("declined")
+            if isScreenCaptureTCC {
+                _ = permissionManager.requestScreenRecordingAccess()
+                errorBanner = "未获得「录屏与系统录音」权限，请点右侧「去授权」开启 Tally Meeting，重启应用后即可捕获会议声音。"
+                statusBanner = "等待授权录屏与系统录音权限"
+            } else {
+                errorBanner = "启动听会失败：\(desc)"
+                statusBanner = "启动失败"
+            }
         }
     }
 
@@ -435,8 +463,10 @@ public final class ListenSessionCoordinator {
         audioCapture.onMicPCM = nil
         audioCapture.onStatusError = nil
         isListening = false
-        windowLevel = 0
-        micLevel = 0
+        audioMeter.windowLevel = 0
+        audioMeter.micLevel = 0
+        backgroundPartialSpeakerTask?.cancel()
+        backgroundPartialSpeakerTask = nil
         statusBanner = "正在保存最后一句…"
         if summarizeWorkspace { summarizeWhenFinished = true }
         onListeningStateChanged?(false)
@@ -444,6 +474,8 @@ public final class ListenSessionCoordinator {
         Task { @MainActor in
             await audioCapture.stopAll()
             await speechService.stop()
+            await pendingCommitTask?.value
+            pendingCommitTask = nil
             // 尾句回调沿用本轮开始前的时间偏移与声纹；不把等待推理的时间算进录音。
             if let started = sessionStartDate {
                 accumulatedElapsedBeforePause += stoppedAt.timeIntervalSince(started)
@@ -486,6 +518,11 @@ public final class ListenSessionCoordinator {
     public func clearCurrentSession() {
         guard !isFinishing else { return }
         answerTask?.cancel()
+        pendingCommitTask?.cancel()
+        pendingCommitTask = nil
+        backgroundPartialSpeakerTask?.cancel()
+        backgroundPartialSpeakerTask = nil
+        lastPartialSpeakerResolveAt = .distantPast
         isStreamingAnswer = false
         speechService.resetLocalSession()
         localPreviews.removeAll()
@@ -499,6 +536,7 @@ public final class ListenSessionCoordinator {
         sessionStartDate = isListening ? Date() : nil
         elapsedClockText = "00:00"
         currentSessionID = UUID().uuidString
+        knowledgeStore.clearTrackedTranscriptRowIDs()
         resetScreenRead()
         autoGate.reset()
         speakerTracker.reset()
@@ -511,7 +549,7 @@ public final class ListenSessionCoordinator {
 
     /// 连续截屏入上下文：抓取当前画面真图与 OCR 文字并追加到上下文队列（最多保留 4 屏，提问时连同原图交给 AI）
     public func captureScreenContextFrame() {
-        guard isStandalone || screenEnabled else { errorBanner = "请先开启盯屏"; return }
+        guard isStandalone || screenEnabled else { errorBanner = "请先开启屏幕画面采集"; return }
         let generation = ocrGeneration
         guard !isCapturingScreenContext else { return }
         isCapturingScreenContext = true
@@ -711,7 +749,7 @@ public final class ListenSessionCoordinator {
                 try audioCapture.startMicrophoneCapture(preferredDeviceUID: micUID)
                 statusBanner = isStandalone
                     ? "正在独立听会（系统声音 + 我）"
-                    : "正在双轨听窗（对方 + 我）"
+                    : "正在双轨听会（对方 + 我）"
             } catch {
                 micEnabled = false
                 errorBanner = "启动麦克风失败：\(error.localizedDescription)"
@@ -1108,46 +1146,74 @@ public final class ListenSessionCoordinator {
     // MARK: - Knowledge Base
 
     public func reloadKnowledgeSources() {
-        knowledgeSources = (try? knowledgeStore.listKnowledgeSources()) ?? []
+        historyOperation({ try $0.listKnowledgeSources() }) { [weak self] result in
+            if case let .success(items) = result {
+                self?.knowledgeSources = items
+            }
+        }
     }
 
     public func importKnowledgeFiles(urls: [URL]) {
-        var addedCount = 0
-        var lastErr: String?
-        for url in urls {
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer {
-                if scoped { url.stopAccessingSecurityScopedResource() }
+        guard !urls.isEmpty else { return }
+        exportFeedback = "正在后台解析并建立 \(urls.count) 份资料索引…"
+        let store = knowledgeStore
+        Task.detached(priority: .userInitiated) {
+            var addedCount = 0
+            var lastErr: String?
+            for url in urls {
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer {
+                    if scoped { url.stopAccessingSecurityScopedResource() }
+                }
+                do {
+                    _ = try LocalKnowledgeIndexer.importFile(at: url, into: store)
+                    addedCount += 1
+                } catch {
+                    lastErr = error.localizedDescription
+                }
             }
-            do {
-                _ = try LocalKnowledgeIndexer.importFile(at: url, into: knowledgeStore)
-                addedCount += 1
-            } catch {
-                lastErr = error.localizedDescription
+            let updatedSources = (try? store.listKnowledgeSources()) ?? []
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.knowledgeSources = updatedSources
+                if let lastErr {
+                    self.errorBanner = lastErr
+                }
+                if addedCount > 0 {
+                    self.exportFeedback = "已成功建立 \(addedCount) 份资料的本地 FTS5 索引"
+                } else if lastErr == nil {
+                    self.exportFeedback = nil
+                }
             }
-        }
-        reloadKnowledgeSources()
-        if let lastErr {
-            errorBanner = lastErr
-        }
-        if addedCount > 0 {
-            exportFeedback = "已成功建立 \(addedCount) 份资料的本地 FTS5 索引"
         }
     }
 
     public func importPastedKnowledge(title: String, content: String) {
-        do {
-            _ = try LocalKnowledgeIndexer.importPastedNote(title: title, content: content, into: knowledgeStore)
-            reloadKnowledgeSources()
-            exportFeedback = "已将「\(title.isEmpty ? "随手备忘" : title)」加入本地知识库"
-        } catch {
-            errorBanner = error.localizedDescription
+        let displayTitle = title.isEmpty ? "随手备忘" : title
+        historyOperation({ store in
+            _ = try LocalKnowledgeIndexer.importPastedNote(title: title, content: content, into: store)
+            return try store.listKnowledgeSources()
+        }) { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case let .success(sources):
+                self.knowledgeSources = sources
+                self.exportFeedback = "已将「\(displayTitle)」加入本地知识库"
+            case let .failure(error):
+                self.errorBanner = error.localizedDescription
+            }
         }
     }
 
     public func deleteKnowledgeSource(id: String) {
-        try? knowledgeStore.deleteKnowledgeSource(id: id)
-        reloadKnowledgeSources()
+        historyOperation({ store in
+            try store.deleteKnowledgeSource(id: id)
+            return try store.listKnowledgeSources()
+        }) { [weak self] result in
+            if case let .success(sources) = result {
+                self?.knowledgeSources = sources
+            }
+        }
     }
 
     // MARK: - Obsidian Export
@@ -1274,41 +1340,55 @@ public final class ListenSessionCoordinator {
         updateLocalPreview()
         speechService.onTranscriptCommitted = { [weak self] entry in
             guard let self else { return }
-            let resolved = entry.speaker == .window
-                ? self.speakerTracker.resolveCurrentSpeaker(visualNameHint: self.activeVisualSpeakerHint())
-                : nil
-            let adjusted = TranscriptEntry(
-                id: entry.id,
-                timestamp: entry.timestamp,
-                elapsedSeconds: self.accumulatedElapsedBeforePause + entry.elapsedSeconds,
-                speaker: entry.speaker,
-                text: entry.text,
-                isFinal: true,
-                isTodo: entry.isTodo,
-                speakerClusterID: resolved?.clusterID,
-                speakerName: resolved?.displayName
-            )
-            if entry.speaker == .window {
-                self.autoGate.ingestWindowSpeech(entry.text, isFinal: true)
-                self.activeWindowPartial = nil
-            } else if entry.speaker == .mic {
-                self.activeMicPartial = nil
-            }
-            if let bot = self.onFinalBotUtterance {
-                self.lastSpeechActivityAt = Date()
-                self.entries = [adjusted]
-                bot(adjusted)
-            } else {
-                self.commitEntry(adjusted)
-                if self.isListening { self.onUtterance?(adjusted) }
+            let elapsedOffset = self.accumulatedElapsedBeforePause
+            let visualHint = entry.speaker == .window ? self.activeVisualSpeakerHint() : nil
+            let previousCommit = self.pendingCommitTask
+            let tracker = self.speakerTracker
+            self.pendingCommitTask = Task { @MainActor [weak self] in
+                await previousCommit?.value
+                guard let self, !Task.isCancelled else { return }
+                let resolved: RemoteSpeakerTracker.ResolvedSpeaker?
+                if entry.speaker == .window {
+                    resolved = await tracker.resolveCurrentSpeakerOffMain(visualNameHint: visualHint)
+                    guard !Task.isCancelled else { return }
+                } else {
+                    resolved = nil
+                }
+                let adjusted = TranscriptEntry(
+                    id: entry.id,
+                    timestamp: entry.timestamp,
+                    elapsedSeconds: elapsedOffset + entry.elapsedSeconds,
+                    speaker: entry.speaker,
+                    text: entry.text,
+                    isFinal: true,
+                    isTodo: entry.isTodo,
+                    speakerClusterID: resolved?.clusterID,
+                    speakerName: resolved?.displayName
+                )
+                if entry.speaker == .window {
+                    self.autoGate.ingestWindowSpeech(entry.text, isFinal: true)
+                    self.activeWindowPartial = nil
+                } else if entry.speaker == .mic {
+                    self.activeMicPartial = nil
+                }
+                if let bot = self.onFinalBotUtterance {
+                    self.lastSpeechActivityAt = Date()
+                    self.entries = [adjusted]
+                    bot(adjusted)
+                } else {
+                    self.commitEntry(adjusted)
+                    if self.isListening { self.onUtterance?(adjusted) }
+                }
             }
         }
 
         speechService.onPartialChanged = { [weak self] speaker, partial in
             Task { @MainActor [weak self] in
                 guard let self else { return }
+                let visualHint = (speaker == .window && partial != nil) ? self.activeVisualSpeakerHint() : nil
+                // 高频草稿不直接阻塞主线程跑 FFT/ONNX，先立即读取当前缓存发言人，再低频后台刷新聚类
                 let resolved = (speaker == .window && partial != nil)
-                    ? self.speakerTracker.resolveCurrentSpeaker(visualNameHint: self.activeVisualSpeakerHint())
+                    ? self.speakerTracker.peekCurrentSpeaker(visualNameHint: visualHint)
                     : nil
                 let adjusted = partial.map {
                     TranscriptEntry(
@@ -1328,6 +1408,22 @@ public final class ListenSessionCoordinator {
                     if let text = partial?.text {
                         self.autoGate.ingestWindowSpeech(text, isFinal: false)
                         if self.isStandalone { self.scheduleSpeculativeKnowledgePrefetch(for: text) }
+                        let now = Date()
+                        if self.backgroundPartialSpeakerTask == nil,
+                           now.timeIntervalSince(self.lastPartialSpeakerResolveAt) >= 1.5 {
+                            self.lastPartialSpeakerResolveAt = now
+                            let tracker = self.speakerTracker
+                            self.backgroundPartialSpeakerTask = Task { @MainActor [weak self] in
+                                defer { self?.backgroundPartialSpeakerTask = nil }
+                                let fresh = await tracker.resolveCurrentSpeakerOffMain(visualNameHint: visualHint)
+                                guard let self, !Task.isCancelled, var current = self.activeWindowPartial else { return }
+                                if current.speakerClusterID != fresh.clusterID || current.speakerName != fresh.displayName {
+                                    current.speakerClusterID = fresh.clusterID
+                                    current.speakerName = fresh.displayName
+                                    self.activeWindowPartial = current
+                                }
+                            }
+                        }
                     }
                 } else if speaker == .mic {
                     self.activeMicPartial = adjusted
@@ -1343,10 +1439,14 @@ public final class ListenSessionCoordinator {
                 if scaled > 0.03 { self.lastSpeechActivityAt = now }
                 if speaker == .window {
                     self.lastWindowLevelAt = now
-                    self.windowLevel = scaled
+                    if abs(self.audioMeter.windowLevel - scaled) >= 0.015 || (scaled == 0 && self.audioMeter.windowLevel != 0) {
+                        self.audioMeter.windowLevel = scaled
+                    }
                 } else if speaker == .mic {
                     self.lastMicLevelAt = now
-                    self.micLevel = scaled
+                    if abs(self.audioMeter.micLevel - scaled) >= 0.015 || (scaled == 0 && self.audioMeter.micLevel != 0) {
+                        self.audioMeter.micLevel = scaled
+                    }
                 }
             }
         }
@@ -1410,8 +1510,12 @@ public final class ListenSessionCoordinator {
                 let cfg = self.configProvider()
                 // 视频停止播放后可能不再收到任何 PCM，不能用旧音量反复刷新最后发声时间。
                 let now = Date()
-                if now.timeIntervalSince(self.lastWindowLevelAt) > 0.5 { self.windowLevel = 0 }
-                if now.timeIntervalSince(self.lastMicLevelAt) > 0.5 { self.micLevel = 0 }
+                if now.timeIntervalSince(self.lastWindowLevelAt) > 0.5 && self.audioMeter.windowLevel != 0 {
+                    self.audioMeter.windowLevel = 0
+                }
+                if now.timeIntervalSince(self.lastMicLevelAt) > 0.5 && self.audioMeter.micLevel != 0 {
+                    self.audioMeter.micLevel = 0
+                }
 
                 let autoStopMins = self.silenceAutoStopMinutesProvider()
                 if autoStopMins > 0,
@@ -1461,7 +1565,8 @@ public final class ListenSessionCoordinator {
             guard !Task.isCancelled, screenEnabled, generation == ocrGeneration else { return }
             latestVisualSpeakerName = detected
             latestVisualSpeakerDetectedAt = Date()
-            let resolved = speakerTracker.resolveCurrentSpeaker(visualNameHint: detected)
+            let resolved = await speakerTracker.resolveCurrentSpeakerOffMain(visualNameHint: detected)
+            guard !Task.isCancelled, screenEnabled, generation == ocrGeneration else { return }
             if var partial = activeWindowPartial,
                partial.speakerClusterID == nil || partial.speakerClusterID == resolved.clusterID {
                 partial.speakerClusterID = resolved.clusterID
@@ -1692,15 +1797,22 @@ public final class ListenSessionCoordinator {
 
                     let recentSnippet = recent.suffix(3).map(\.text).joined(separator: " ")
                     let searchQuery = effectiveQuestion + " " + recentSnippet + " " + String(combinedScreenOCR.prefix(240))
-                    let hits = self.consumeSpeculativePrefetch(for: searchQuery)
-                        ?? ((try? self.knowledgeStore.searchKnowledge(query: searchQuery, limit: 4)) ?? [])
-                    let pastHits: [PastMeetingHit] = cfg.crossMeetingMemoryEnabled
-                        ? ((try? self.knowledgeStore.searchAcrossPastMeetings(
-                            query: searchQuery,
-                            excludingSessionId: self.currentSessionID,
-                            limit: 3
-                        )) ?? [])
-                        : []
+                    let prefetchedHits = self.consumeSpeculativePrefetch(for: searchQuery)
+                    let store = self.knowledgeStore
+                    let crossEnabled = cfg.crossMeetingMemoryEnabled
+                    let sid = self.currentSessionID
+                    let (hits, pastHits): ([KnowledgeChunkMatch], [PastMeetingHit]) = await Task.detached(priority: .userInitiated) {
+                        let kb = prefetchedHits ?? ((try? store.searchKnowledge(query: searchQuery, limit: 4)) ?? [])
+                        let past: [PastMeetingHit] = crossEnabled
+                            ? ((try? store.searchAcrossPastMeetings(
+                                query: searchQuery,
+                                excludingSessionId: sid,
+                                limit: 3
+                            )) ?? [])
+                            : []
+                        return (kb, past)
+                    }.value
+                    try Task.checkCancellation()
 
                     let previousOpening: String? = cfg.repetitionGuardEnabled
                         ? self.cards.last(where: { !$0.isStreaming && !$0.markdownAnswer.isEmpty })?.markdownAnswer
@@ -1769,13 +1881,21 @@ public final class ListenSessionCoordinator {
                 }
 
                 var lastTeleprompterEmitAt = Date.distantPast
+                var lastCardFlushAt: CFAbsoluteTime = 0
+                let cardFlushInterval: CFAbsoluteTime = 0.055
                 let shouldEmitTeleprompter = effectiveCfg.syncLiveQAToMobile
                 let teleprompterMode = (mode.id == "interview" || mode.name.contains("实时解答")) ? "live_qa" : "summary"
+                let shouldExtractMermaid = effectiveCfg.renderMermaidDiagrams || forceMermaidDiagram
 
                 for try await delta in stream {
                     try Task.checkCancellation()
                     accumulated.append(delta)
-                    let parsed = effectiveCfg.renderMermaidDiagrams || forceMermaidDiagram
+                    let nowMono = CFAbsoluteTimeGetCurrent()
+                    let shouldFlushUI = lastCardFlushAt == 0 || (nowMono - lastCardFlushAt) >= cardFlushInterval
+                    guard shouldFlushUI else { continue }
+                    lastCardFlushAt = nowMono
+
+                    let parsed = (shouldExtractMermaid && accumulated.contains("```mermaid"))
                         ? ContextFusionBuilder.extractMermaidBlock(from: accumulated)
                         : (cleanMarkdown: accumulated, mermaidCode: nil)
                     if let idx = self.cards.firstIndex(where: { $0.id == cardID }) {
@@ -1855,29 +1975,37 @@ public final class ListenSessionCoordinator {
         let srcW = CGFloat(cgImage.width)
         let srcH = CGFloat(cgImage.height)
         guard srcW > 0, srcH > 0 else { return nil }
-        let scale = srcW > maxWidth ? (maxWidth / srcW) : 1.0
-        let targetW = max(1, Int((srcW * scale).rounded()))
-        let targetH = max(1, Int((srcH * scale).rounded()))
-        let rep = NSBitmapImageRep(
-            bitmapDataPlanes: nil,
-            pixelsWide: targetW,
-            pixelsHigh: targetH,
-            bitsPerSample: 8,
-            samplesPerPixel: 4,
-            hasAlpha: true,
-            isPlanar: false,
-            colorSpaceName: .deviceRGB,
-            bytesPerRow: 0,
-            bitsPerPixel: 0
-        )
-        guard let rep else { return nil }
-        rep.size = NSSize(width: targetW, height: targetH)
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-        NSGraphicsContext.current?.imageInterpolation = .high
-        NSImage(cgImage: cgImage, size: NSSize(width: srcW, height: srcH))
-            .draw(in: NSRect(x: 0, y: 0, width: targetW, height: targetH))
-        NSGraphicsContext.restoreGraphicsState()
-        return rep.representation(using: .jpeg, properties: [.compressionFactor: quality])
+        let finalImage: CGImage
+        if srcW > maxWidth {
+            let scale = maxWidth / srcW
+            let targetW = max(1, Int((srcW * scale).rounded()))
+            let targetH = max(1, Int((srcH * scale).rounded()))
+            guard let colorSpace = cgImage.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB),
+                  let ctx = CGContext(
+                      data: nil,
+                      width: targetW,
+                      height: targetH,
+                      bitsPerComponent: 8,
+                      bytesPerRow: 0,
+                      space: colorSpace,
+                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                  ) else {
+                return nil
+            }
+            ctx.interpolationQuality = .high
+            ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: targetW, height: targetH))
+            guard let scaled = ctx.makeImage() else { return nil }
+            finalImage = scaled
+        } else {
+            finalImage = cgImage
+        }
+        let data = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else {
+            return nil
+        }
+        let options: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: quality]
+        CGImageDestinationAddImage(dest, finalImage, options as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else { return nil }
+        return data as Data
     }
 }

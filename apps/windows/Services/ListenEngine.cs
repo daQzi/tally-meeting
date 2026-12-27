@@ -8,6 +8,13 @@ using DingPin.Windows.Services;
 
 namespace DingPin.Windows.Meeting.Services;
 
+public sealed record ListenPreviewSnapshot(
+    bool Busy,
+    bool IsListening,
+    string Status,
+    ListenCopilotCard? LatestCard,
+    IReadOnlyList<ListenTranscriptEntry> RecentEntries);
+
 /// <summary>
 /// Standalone Windows Meeting Summary &amp; Live Q&amp;A engine lifted from Tally v1.5.
 /// Uses WASAPI dual-track capture + local Sherpa-ONNX STT + native <see cref="NativeLlmClient"/>.
@@ -48,6 +55,25 @@ public sealed class ListenEngine : IDisposable
                 Entries = _session.Entries.Select(e => e with { }).ToList(),
                 Cards = _session.Cards.Select(c => c with { }).ToList()
             };
+        }
+    }
+
+    public ListenPreviewSnapshot PreviewSnapshot(int maxRecentEntries = 10)
+    {
+        lock (_lock)
+        {
+            var latestCard = _session.Cards.Count > 0 ? _session.Cards[^1] with { } : null;
+            var entries = _session.Entries;
+            var count = Math.Min(Math.Max(0, maxRecentEntries), entries.Count);
+            var start = entries.Count - count;
+            var recent = count == 0
+                ? Array.Empty<ListenTranscriptEntry>()
+                : new ListenTranscriptEntry[count];
+            for (var i = 0; i < count; i++)
+            {
+                recent[i] = entries[start + i] with { };
+            }
+            return new ListenPreviewSnapshot(_capture != null, _session.IsListening, _status, latestCard, recent);
         }
     }
 

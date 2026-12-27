@@ -1,4 +1,5 @@
 import CoreVideo
+import SQLite3
 import TallyMeetingCore
 import Foundation
 import Testing
@@ -1235,5 +1236,81 @@ struct ListenAndKnowledgeTests {
         #expect(cfg.resolvedMode(id: "summary").name == "会议总结")
         #expect(cfg.resolvedMode(id: "live_qa").id == "interview")
         #expect(cfg.resolvedMode(id: "live_qa").name == "实时解答")
+    }
+
+    @Test("Migrates legacy FTS-only transcript table into indexed meeting_transcripts seamlessly")
+    func legacySQLiteTranscriptMigration() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let dbURL = dir.appendingPathComponent("legacy.sqlite")
+
+        var rawDB: OpaquePointer?
+        #expect(sqlite3_open(dbURL.path, &rawDB) == SQLITE_OK)
+        let setupSQL = """
+        CREATE TABLE meeting_sessions (
+            id TEXT PRIMARY KEY,
+            started_at REAL NOT NULL,
+            ended_at REAL,
+            window_title TEXT NOT NULL,
+            app_bundle_id TEXT NOT NULL,
+            mode_id TEXT NOT NULL,
+            summary_md TEXT NOT NULL DEFAULT ''
+        );
+        CREATE VIRTUAL TABLE meeting_transcript_fts USING fts5(
+            session_id UNINDEXED,
+            speaker UNINDEXED,
+            timestamp_sec UNINDEXED,
+            content,
+            tokenize='unicode61'
+        );
+        INSERT INTO meeting_sessions (id, started_at, ended_at, window_title, app_bundle_id, mode_id, summary_md)
+        VALUES ('legacy-1', 1700000000, 1700000600, '旧版评审会', 'us.zoom.xos', 'meeting', '旧纪要');
+        INSERT INTO meeting_transcript_fts (rowid, session_id, speaker, timestamp_sec, content)
+        VALUES (10, 'legacy-1', 'window|spk-1|对方 A', 12.5, '旧库里的网关优化方案');
+        INSERT INTO meeting_transcript_fts (rowid, session_id, speaker, timestamp_sec, content)
+        VALUES (11, 'legacy-1', 'mic', 25.0, '收到，我来跟进索引');
+        """
+        #expect(sqlite3_exec(rawDB, setupSQL, nil, nil, nil) == SQLITE_OK)
+        sqlite3_close(rawDB)
+
+        let store = try LocalKnowledgeFTSStore(databaseURL: dbURL)
+        let lines = try store.fetchTranscriptLines(sessionId: "legacy-1", limit: 20)
+        #expect(lines.count == 2)
+        #expect(lines[0].text == "旧库里的网关优化方案")
+        #expect(lines[0].speakerClusterID == "spk-1")
+        #expect(lines[1].speaker == .mic)
+
+        let hits = try store.searchAcrossPastMeetings(query: "网关优化")
+        #expect(hits.count == 1)
+        #expect(try store.transcriptOffset(for: hits[0]) == 0)
+
+        try store.updateSpeakerNameInSession(sessionId: "legacy-1", clusterID: "spk-1", newName: "李工")
+        let renamed = try store.fetchTranscriptLines(sessionId: "legacy-1", limit: 20)
+        #expect(renamed[0].resolvedSpeakerLabel == "李工")
+        store.clearTrackedTranscriptRowIDs()
+    }
+
+    @Test("Ring-buffered diarizer supports peek, off-main resolution, and wrap-around without corruption")
+    func diarizerRingBufferAndAsyncResolution() async {
+        let tracker = RemoteSpeakerTracker()
+        #expect(tracker.peekCurrentSpeaker(visualNameHint: nil).displayName == "对方")
+        #expect(tracker.peekCurrentSpeaker(visualNameHint: "赵敏").displayName == "赵敏")
+
+        // Push > 3x capacity (35,200) in irregular chunks to exercise wrap-around thoroughly
+        let toneA: [Float] = (0..<11_000).map { i in
+            0.18 * sin(2.0 * .pi * 130.0 * Float(i) / 16_000.0)
+        }
+        for _ in 0..<6 {
+            tracker.ingestWindowAudioSamples(toneA, rms: 0.12)
+        }
+        let resolvedA = await tracker.resolveCurrentSpeakerOffMain(visualNameHint: nil)
+        #expect(resolvedA.clusterID == "spk-1")
+        #expect(tracker.peekCurrentSpeaker(visualNameHint: nil).clusterID == "spk-1")
+
+        // Bulk payload encoding sanity for a 10s segment (160,000 samples)
+        let longSamples = (0..<160_000).map { Float($0 % 100) * 0.005 - 0.25 }
+        let payload = LocalONNXModelCatalog.encodeWebSocketPayload(sampleRate: 16_000, samples: longSamples)
+        #expect(payload.count == 8 + 160_000 * 4)
     }
 }

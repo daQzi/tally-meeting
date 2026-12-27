@@ -27,7 +27,7 @@ public enum ContextFusionBuilder {
         renderMermaidDiagrams: Bool = true
     ) -> FusedCopilotPrompt {
         var systemParts = [
-            "你正在作为 Tally 实时听窗 AI 副驾协助用户处理窗口「\(windowTitle)」(\(appName))。",
+            "你正在作为 Tally Meeting 实时会议 AI 副驾协助用户处理「\(windowTitle)」(\(appName))。",
             "工作模式：【\(mode.name)】",
             mode.systemPrompt,
             answerLength.promptDirective,
@@ -120,12 +120,10 @@ public enum ContextFusionBuilder {
 
         // 3. 跨历史会议记忆命中
         if !pastMeetingHits.isEmpty {
-            let df = DateFormatter()
-            df.dateFormat = "MM-dd HH:mm"
             let pastLines = pastMeetingHits.prefix(4).map { hit -> String in
                 let mins = Int(hit.elapsedSeconds) / 60
                 let secs = Int(hit.elapsedSeconds) % 60
-                return "- [历史会议《\(hit.windowTitle)》 \(df.string(from: hit.startedAt)) \(hit.speaker) \(String(format: "%02d:%02d", mins, secs))] \(hit.content)"
+                return "- [历史会议《\(hit.windowTitle)》 \(Self.formatMonthDayTime(hit.startedAt)) \(hit.speaker) \(String(format: "%02d:%02d", mins, secs))] \(hit.content)"
             }
             sections.append("【跨历史会议记忆命中】\n" + pastLines.joined(separator: "\n"))
         }
@@ -193,10 +191,25 @@ public enum ContextFusionBuilder {
         return "已融合 " + parts.joined(separator: " · ")
     }
 
+    private static let mermaidBlockRegex: NSRegularExpression? = try? NSRegularExpression(
+        pattern: #"```mermaid\s*\n([\s\S]*?)```"#,
+        options: []
+    )
+
+    private static func formatMonthDayTime(_ date: Date) -> String {
+        let comps = Calendar.current.dateComponents([.month, .day, .hour, .minute], from: date)
+        return String(
+            format: "%02d-%02d %02d:%02d",
+            comps.month ?? 1,
+            comps.day ?? 1,
+            comps.hour ?? 0,
+            comps.minute ?? 0
+        )
+    }
+
     /// 从 AI Markdown 输出中分离出第一段 Mermaid 代码块，便于渲染或一键复制
     public static func extractMermaidBlock(from markdown: String) -> (cleanMarkdown: String, mermaidCode: String?) {
-        let pattern = #"```mermaid\s*\n([\s\S]*?)```"#
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: []) else {
+        guard markdown.contains("```mermaid"), let regex = mermaidBlockRegex else {
             return (markdown, nil)
         }
         let ns = markdown as NSString
@@ -239,7 +252,7 @@ public enum ObsidianNoteExporter {
             "  - listen-notes",
             "---",
             "",
-            "# 听窗速记：\(session.windowTitle)",
+            "# 会议速记：\(session.windowTitle)",
             ""
         ]
 
@@ -314,7 +327,7 @@ public enum ObsidianNoteExporter {
             .components(separatedBy: invalid)
             .joined(separator: "-")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        let titlePart = cleanTitle.isEmpty ? "Tally听窗笔记" : String(cleanTitle.prefix(40))
+        let titlePart = cleanTitle.isEmpty ? "Tally会议笔记" : String(cleanTitle.prefix(40))
         return "\(stamp) \(titlePart).md"
     }
 }

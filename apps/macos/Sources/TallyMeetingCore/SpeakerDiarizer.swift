@@ -7,15 +7,32 @@ public enum SpeakerDiarizer {
     private static let halfFFT = 256
     private static let log2N: vDSP_Length = 9
 
+    private final class SharedFFTResources: @unchecked Sendable {
+        let fftSetup: FFTSetup?
+        let hannWindow: [Float]
+
+        init() {
+            self.fftSetup = vDSP_create_fftsetup(SpeakerDiarizer.log2N, FFTRadix(kFFTRadix2))
+            var win = [Float](repeating: 0, count: SpeakerDiarizer.fftSize)
+            vDSP_hann_window(&win, vDSP_Length(SpeakerDiarizer.fftSize), Int32(vDSP_HANN_NORM))
+            self.hannWindow = win
+        }
+
+        deinit {
+            if let fftSetup {
+                vDSP_destroy_fftsetup(fftSetup)
+            }
+        }
+    }
+
+    private static let sharedFFT = SharedFFTResources()
+
     /// 从 16kHz 单声道 Float32 音频中提取 16 维 L2 归一化声色特征（均值消元频段能量 + 谱质心 + 滚降 + 过零率 + F0 音高）
     public static func extractVoiceEmbedding(from samples: [Float], sampleRate: Double = 16_000) -> [Float]? {
         guard samples.count >= fftSize * 4 else { return nil }
-        guard let fftSetup = vDSP_create_fftsetup(log2N, FFTRadix(kFFTRadix2)) else { return nil }
-        defer { vDSP_destroy_fftsetup(fftSetup) }
+        guard let fftSetup = sharedFFT.fftSetup else { return nil }
 
-        var window = [Float](repeating: 0, count: fftSize)
-        vDSP_hann_window(&window, vDSP_Length(fftSize), Int32(vDSP_HANN_NORM))
-
+        let window = sharedFFT.hannWindow
         let bandEdges = [2, 4, 7, 11, 16, 23, 33, 46, 64, 89, 123, 170, 240] // 12 log bands (~62Hz..7.5kHz)
         var featureSum = [Float](repeating: 0, count: 16)
         var voicedFrames = 0
@@ -25,112 +42,114 @@ public enum SpeakerDiarizer {
         var realPart = [Float](repeating: 0, count: halfFFT)
         var imagPart = [Float](repeating: 0, count: halfFFT)
         var magnitudes = [Float](repeating: 0, count: halfFFT)
+        var bands = [Float](repeating: 0, count: 12)
+        let minLag = max(16, Int(sampleRate / 380.0))
+        let maxLag = min(fftSize - 32, Int(sampleRate / 75.0))
 
-        var offset = 0
-        while offset + fftSize <= samples.count {
-            let slice = Array(samples[offset..<(offset + fftSize)])
-            var meanSq: Float = 0
-            vDSP_measqv(slice, 1, &meanSq, vDSP_Length(fftSize))
-            let rms = sqrt(meanSq)
+        samples.withUnsafeBufferPointer { sampleBuf in
+            guard let base = sampleBuf.baseAddress else { return }
+            let totalCount = sampleBuf.count
+            var offset = 0
+            while offset + fftSize <= totalCount {
+                let slicePtr = base + offset
+                var meanSq: Float = 0
+                vDSP_measqv(slicePtr, 1, &meanSq, vDSP_Length(fftSize))
+                let rms = sqrt(meanSq)
 
-            if rms >= 0.008 {
-                vDSP_vmul(slice, 1, window, 1, &frame, 1, vDSP_Length(fftSize))
+                if rms >= 0.008 {
+                    vDSP_vmul(slicePtr, 1, window, 1, &frame, 1, vDSP_Length(fftSize))
 
-                realPart.withUnsafeMutableBufferPointer { rBuf in
-                    imagPart.withUnsafeMutableBufferPointer { iBuf in
-                        var split = DSPSplitComplex(realp: rBuf.baseAddress!, imagp: iBuf.baseAddress!)
-                        frame.withUnsafeBufferPointer { fBuf in
-                            fBuf.baseAddress!.withMemoryRebound(to: DSPComplex.self, capacity: halfFFT) { complexPtr in
-                                vDSP_ctoz(complexPtr, 2, &split, 1, vDSP_Length(halfFFT))
+                    realPart.withUnsafeMutableBufferPointer { rBuf in
+                        imagPart.withUnsafeMutableBufferPointer { iBuf in
+                            var split = DSPSplitComplex(realp: rBuf.baseAddress!, imagp: iBuf.baseAddress!)
+                            frame.withUnsafeBufferPointer { fBuf in
+                                fBuf.baseAddress!.withMemoryRebound(to: DSPComplex.self, capacity: halfFFT) { complexPtr in
+                                    vDSP_ctoz(complexPtr, 2, &split, 1, vDSP_Length(halfFFT))
+                                }
+                            }
+                            vDSP_fft_zrip(fftSetup, &split, 1, log2N, FFTDirection(kFFTDirection_Forward))
+                            vDSP_zvabs(&split, 1, &magnitudes, 1, vDSP_Length(halfFFT))
+                        }
+                    }
+
+                    // 12 维对数频带能量，减去本帧均值，抑制音量高低变化影响
+                    var bandMean: Float = 0
+                    for b in 0..<12 {
+                        let lo = bandEdges[b]
+                        let hi = bandEdges[b + 1]
+                        var sum: Float = 0
+                        for bin in lo..<hi {
+                            sum += magnitudes[bin]
+                        }
+                        let val = log1p(sum / Float(max(1, hi - lo)))
+                        bands[b] = val
+                        bandMean += val
+                    }
+                    bandMean /= 12.0
+                    for b in 0..<12 {
+                        featureSum[b] += (bands[b] - bandMean)
+                    }
+
+                    // 第 13 维：归一化频谱质心
+                    var totalMag: Float = 1e-6
+                    var weightedBin: Float = 0
+                    for bin in 2..<halfFFT {
+                        totalMag += magnitudes[bin]
+                        weightedBin += Float(bin) * magnitudes[bin]
+                    }
+                    let centroid = (weightedBin / totalMag) / Float(halfFFT)
+                    featureSum[12] += centroid * 2.5
+
+                    // 第 14 维：85% 能量滚降点
+                    let target85 = totalMag * 0.85
+                    var cum: Float = 0
+                    var rolloffBin = halfFFT - 1
+                    for bin in 2..<halfFFT {
+                        cum += magnitudes[bin]
+                        if cum >= target85 {
+                            rolloffBin = bin
+                            break
+                        }
+                    }
+                    featureSum[13] += (Float(rolloffBin) / Float(halfFFT)) * 2.0
+
+                    // 第 15 维：过零率
+                    var zc = 0
+                    var prev = slicePtr[0]
+                    for i in 1..<fftSize {
+                        let cur = slicePtr[i]
+                        if (cur >= 0 && prev < 0) || (cur < 0 && prev >= 0) {
+                            zc += 1
+                        }
+                        prev = cur
+                    }
+                    featureSum[14] += Float(zc) / Float(fftSize) * 4.0
+
+                    // 第 16 维：SIMD 向量化自相关估计基频音高 F0 (75Hz .. 380Hz)
+                    let zeroLag = meanSq * Float(fftSize) + 1e-6
+                    var bestCorr: Float = 0
+                    var bestLag = minLag
+                    if minLag < maxLag {
+                        for lag in minLag...maxLag {
+                            var corr: Float = 0
+                            let n = fftSize - lag
+                            vDSP_dotpr(slicePtr, 1, slicePtr + lag, 1, &corr, vDSP_Length(n))
+                            let normCorr = corr / zeroLag
+                            if normCorr > bestCorr {
+                                bestCorr = normCorr
+                                bestLag = lag
                             }
                         }
-                        vDSP_fft_zrip(fftSetup, &split, 1, log2N, FFTDirection(kFFTDirection_Forward))
-                        vDSP_zvabs(&split, 1, &magnitudes, 1, vDSP_Length(halfFFT))
                     }
-                }
+                    let pitchScore: Float = bestCorr >= 0.30
+                        ? Float(bestLag - minLag) / Float(max(1, maxLag - minLag))
+                        : 0.5
+                    featureSum[15] += pitchScore * 2.0
 
-                // 12 维对数频带能量，减去本帧均值，抑制音量高低变化影响
-                var bands = [Float](repeating: 0, count: 12)
-                var bandMean: Float = 0
-                for b in 0..<12 {
-                    let lo = bandEdges[b]
-                    let hi = bandEdges[b + 1]
-                    var sum: Float = 0
-                    for bin in lo..<hi {
-                        sum += magnitudes[bin]
-                    }
-                    let val = log1p(sum / Float(max(1, hi - lo)))
-                    bands[b] = val
-                    bandMean += val
+                    voicedFrames += 1
                 }
-                bandMean /= 12.0
-                for b in 0..<12 {
-                    featureSum[b] += (bands[b] - bandMean)
-                }
-
-                // 第 13 维：归一化频谱质心
-                var totalMag: Float = 1e-6
-                var weightedBin: Float = 0
-                for bin in 2..<halfFFT {
-                    totalMag += magnitudes[bin]
-                    weightedBin += Float(bin) * magnitudes[bin]
-                }
-                let centroid = (weightedBin / totalMag) / Float(halfFFT)
-                featureSum[12] += centroid * 2.5
-
-                // 第 14 维：85% 能量滚降点
-                let target85 = totalMag * 0.85
-                var cum: Float = 0
-                var rolloffBin = halfFFT - 1
-                for bin in 2..<halfFFT {
-                    cum += magnitudes[bin]
-                    if cum >= target85 {
-                        rolloffBin = bin
-                        break
-                    }
-                }
-                featureSum[13] += (Float(rolloffBin) / Float(halfFFT)) * 2.0
-
-                // 第 15 维：过零率
-                var zc = 0
-                for i in 1..<fftSize {
-                    if (slice[i] >= 0 && slice[i - 1] < 0) || (slice[i] < 0 && slice[i - 1] >= 0) {
-                        zc += 1
-                    }
-                }
-                featureSum[14] += Float(zc) / Float(fftSize) * 4.0
-
-                // 第 16 维：自相关估计基频音高 F0 (75Hz .. 380Hz)
-                let minLag = max(16, Int(sampleRate / 380.0))
-                let maxLag = min(fftSize - 32, Int(sampleRate / 75.0))
-                var zeroLag: Float = 1e-6
-                for i in 0..<fftSize {
-                    zeroLag += slice[i] * slice[i]
-                }
-                var bestCorr: Float = 0
-                var bestLag = minLag
-                if minLag < maxLag {
-                    for lag in minLag...maxLag {
-                        var corr: Float = 0
-                        let n = fftSize - lag
-                        for i in 0..<n {
-                            corr += slice[i] * slice[i + lag]
-                        }
-                        let normCorr = corr / zeroLag
-                        if normCorr > bestCorr {
-                            bestCorr = normCorr
-                            bestLag = lag
-                        }
-                    }
-                }
-                let pitchScore: Float = bestCorr >= 0.30
-                    ? Float(bestLag - minLag) / Float(max(1, maxLag - minLag))
-                    : 0.5
-                featureSum[15] += pitchScore * 2.0
-
-                voicedFrames += 1
+                offset += hop
             }
-            offset += hop
         }
 
         guard voicedFrames >= 4 else { return nil }
@@ -176,8 +195,9 @@ public final class RemoteSpeakerTracker: @unchecked Sendable {
     }
 
     private let lock = NSLock()
+    private let resolveQueue = DispatchQueue(label: "app.tally.listen.diarizer", qos: .utility)
     private var clusters: [Cluster] = []
-    private var voicedBuffer: [Float] = []
+    private var voicedBuffer = FloatRingBuffer(capacity: 35_200)
     private var lastClusterID: String?
     private let similarityThreshold: Float
     private let neuralSimilarityThreshold: Float
@@ -203,14 +223,45 @@ public final class RemoteSpeakerTracker: @unchecked Sendable {
         }
     }
 
-    /// 持续写入对方窗的 16kHz 音频帧，保留最近 ~2.2 秒有声样本做当前说话人判定
+    /// 持续写入对方窗的 16kHz 音频帧，使用固定环形缓冲保留最近 ~2.2 秒有声样本做当前说话人判定
     public func ingestWindowAudioSamples(_ samples: [Float], rms: Float) {
         guard rms >= 0.008, !samples.isEmpty else { return }
         lock.withLock {
             voicedBuffer.append(contentsOf: samples)
-            let cap = 35_200
-            if voicedBuffer.count > cap {
-                voicedBuffer.removeFirst(voicedBuffer.count - cap)
+        }
+    }
+
+    /// 零推理开销读取当前已知发言人（供高频草稿预览即时显示，不触发 FFT / ONNX）
+    public func peekCurrentSpeaker(visualNameHint: String?) -> ResolvedSpeaker {
+        let cleanVisual = visualNameHint?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let validVisual = (cleanVisual?.isEmpty == false) ? cleanVisual : nil
+        return lock.withLock {
+            if let validVisual,
+               let idx = clusters.firstIndex(where: { $0.customName == validVisual || $0.visualName == validVisual }) {
+                let c = clusters[idx]
+                return ResolvedSpeaker(clusterID: c.id, displayName: c.displayName, colorIndex: c.colorIndex)
+            }
+            if let lastID = lastClusterID,
+               let idx = clusters.firstIndex(where: { $0.id == lastID }) {
+                let c = clusters[idx]
+                return ResolvedSpeaker(clusterID: c.id, displayName: c.displayName, colorIndex: c.colorIndex)
+            }
+            if let validVisual {
+                return ResolvedSpeaker(clusterID: "spk-1", displayName: validVisual, colorIndex: 0)
+            }
+            return ResolvedSpeaker(clusterID: "spk-1", displayName: "对方", colorIndex: 0)
+        }
+    }
+
+    /// 在后台串行队列执行声纹特征提取与聚类，避免在主线程阻塞 UI
+    public func resolveCurrentSpeakerOffMain(visualNameHint: String?) async -> ResolvedSpeaker {
+        await withCheckedContinuation { continuation in
+            resolveQueue.async { [weak self] in
+                guard let self else {
+                    continuation.resume(returning: ResolvedSpeaker(clusterID: "spk-1", displayName: "对方", colorIndex: 0))
+                    return
+                }
+                continuation.resume(returning: self.resolveCurrentSpeaker(visualNameHint: visualNameHint))
             }
         }
     }
@@ -220,7 +271,7 @@ public final class RemoteSpeakerTracker: @unchecked Sendable {
         let cleanVisual = visualNameHint?.trimmingCharacters(in: .whitespacesAndNewlines)
         let validVisual = (cleanVisual?.isEmpty == false) ? cleanVisual : nil
 
-        let (audioSnapshot, extractor) = lock.withLock { (voicedBuffer, customEmbeddingExtractor) }
+        let (audioSnapshot, extractor) = lock.withLock { (voicedBuffer.snapshot(), customEmbeddingExtractor) }
         // CAM++ 需要至少半秒音频。短句先沿用最近的发言人，避免混入另一套特征、冲掉已命名的声纹。
         let embedding: [Float]?
         if let extractor {

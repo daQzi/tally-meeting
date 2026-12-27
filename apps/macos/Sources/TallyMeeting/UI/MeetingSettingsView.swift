@@ -1,11 +1,13 @@
 import AppKit
 import SwiftUI
 import TallyMeetingCore
+import TallySharedCore
 import TallySharedUI
 
 struct MeetingSettingsView: View {
     @Bindable var appState: MeetingAppState
     let palette: PrismPalette
+    @Environment(\.colorScheme) private var colorScheme
 
     @State private var isTestingAI = false
     @State private var connectionResult: (ok: Bool, message: String)?
@@ -18,44 +20,83 @@ struct MeetingSettingsView: View {
     @State private var showMoreONNXModels = false
     @State private var showONNXMirrorInput = false
     @State private var newDictionaryTermInput = ""
+    @State private var permissionRefreshNonce = 0
+
+    private var paper: BrushedReelTokens.Palette {
+        ThemeManager.shared.effectiveIsDark(systemScheme: colorScheme)
+            ? BrushedReelTokens.dark
+            : BrushedReelTokens.light
+    }
 
     private var activePresetID: String {
         appState.persisted.listenConfig.aiProviderPresetID
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                HStack(alignment: .center) {
+        VStack(spacing: 0) {
+            // Flight Deck compact header with capsule section switcher
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("SETTINGS")
+                        .font(.system(size: 10, weight: .medium))
+                        .tracking(0.6)
+                        .foregroundStyle(paper.tertiary)
                     Text("设置")
-                        .font(.system(size: 28, weight: .medium, design: .serif))
-                        .foregroundStyle(palette.homeInk)
-                    Spacer()
-                    Picker("", selection: $appState.selectedSettingsSection) {
-                        ForEach(MeetingSettingsSection.allCases) { sec in
-                            Text(sec.title).tag(sec)
-                        }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
-                    .frame(width: 300)
+                        .font(.system(size: 18, weight: .bold))
+                        .tracking(-0.2)
+                        .foregroundStyle(paper.ink)
                 }
 
-                switch appState.selectedSettingsSection {
-                case .aiModel:
-                    aiModelSection
-                case .voiceAndMeeting:
-                    voiceAndMeetingSection
-                case .generalAndAccount:
-                    generalAndAccountSection
+                Spacer(minLength: 8)
+
+                HStack(spacing: 3) {
+                    ForEach(MeetingSettingsSection.allCases) { sec in
+                        let selected = appState.selectedSettingsSection == sec
+                        Button {
+                            appState.selectedSettingsSection = sec
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: sec.symbol)
+                                    .font(.system(size: 11, weight: .medium))
+                                Text(sec.title)
+                                    .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
+                            }
+                            .foregroundStyle(selected ? .white : paper.secondary)
+                            .padding(.horizontal, 11)
+                            .frame(height: 28)
+                            .background(selected ? paper.selectedViolet : Color.clear, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
+                .padding(3)
+                .background(paper.well, in: Capsule())
             }
-            .padding(28)
-            .frame(maxWidth: 840, alignment: .leading)
+            .padding(.horizontal, 22)
+            .padding(.vertical, 14)
+
+            Rectangle().fill(paper.engraveDark).frame(height: 0.5)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    switch appState.selectedSettingsSection {
+                    case .aiModel:
+                        aiModelSection
+                    case .voiceAndMeeting:
+                        voiceAndMeetingSection
+                    case .generalAndAccount:
+                        generalAndAccountSection
+                    }
+                }
+                .padding(22)
+                .frame(maxWidth: 860, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .center)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(palette.homeBackground)
+        .background(paper.plateTop)
         .onAppear {
+            permissionRefreshNonce &+= 1
             inputDevices = AudioDeviceCatalog.listInputDevices()
             appState.localONNXManager.refreshInventory()
             let loc = appState.persisted.listenConfig.speechLocaleIdentifier
@@ -67,15 +108,64 @@ struct MeetingSettingsView: View {
             testMonitor.stop()
             appState.persistNow()
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            permissionRefreshNonce &+= 1
+        }
+    }
+
+    // MARK: - Flight Deck 14pt Group Shell (mirrors Tally Agent SettingsWindow.settingsGroup)
+
+    private func settingsGroup<Content: View>(
+        _ title: String,
+        subtitle: String? = nil,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(paper.secondary)
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.system(size: 11))
+                        .foregroundStyle(paper.tertiary)
+                }
+            }
+            .padding(.horizontal, 4)
+
+            VStack(alignment: .leading, spacing: 0) {
+                content()
+            }
+            .background(paper.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(paper.engraveDark, lineWidth: 0.6)
+            )
+        }
+    }
+
+    private func flightTextField(_ placeholder: String, text: Binding<String>, monospaced: Bool = false) -> some View {
+        TextField(placeholder, text: text)
+            .textFieldStyle(.plain)
+            .font(monospaced ? .system(size: 12.5, design: .monospaced) : .system(size: 12.5))
+            .padding(.horizontal, 10)
+            .frame(height: 34)
+            .background(
+                colorScheme == .dark ? paper.stageBg : paper.plateTop,
+                in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .strokeBorder(paper.engraveDark, lineWidth: 0.75)
+            )
     }
 
     // MARK: - 1. AI 模型
 
     private var aiModelSection: some View {
-        SettingsCardGroup(
-            title: "模型配置（自带 Key / 本地免费使用）",
-            subtitle: "用于会议总结与实时解答，API Key 仅保存在本机 TallyMeeting 加密库。",
-            palette: palette
+        settingsGroup(
+            "模型配置（自带 Key / 本地免费使用）",
+            subtitle: "用于会议总结与实时解答，API Key 仅保存在本机 TallyMeeting 加密库。"
         ) {
             SettingsIconRow(symbol: "cpu", title: "主推理通道", palette: palette) {
                 Picker("", selection: Binding(
@@ -116,64 +206,79 @@ struct MeetingSettingsView: View {
                                     HStack {
                                         Text(preset.name)
                                             .font(.system(size: 12.5, weight: .semibold))
-                                            .foregroundStyle(palette.homeInk)
+                                            .foregroundStyle(paper.ink)
                                         Spacer()
                                         Text(hasStored ? "已存 Key" : preset.badge)
                                             .font(.system(size: 9.5, weight: .semibold))
-                                            .foregroundStyle(selected ? palette.homeAccentInk : (hasStored ? Color.green : palette.homeAccent))
+                                            .foregroundStyle(selected ? .white : (hasStored ? paper.stateOk : paper.selectedViolet))
                                             .padding(.horizontal, 6)
                                             .padding(.vertical, 2)
-                                            .background(selected ? palette.homeAccent : (hasStored ? Color.green.opacity(0.14) : palette.homeSoftSelection), in: Capsule())
+                                            .background(
+                                                selected ? paper.selectedViolet : (hasStored ? paper.stateOk.opacity(0.14) : paper.selectedViolet.opacity(0.14)),
+                                                in: Capsule()
+                                            )
                                     }
                                     Text(preset.defaultModel)
                                         .font(.system(size: 10.5, design: .monospaced))
-                                        .foregroundStyle(palette.homeMuted)
+                                        .foregroundStyle(paper.secondary)
                                         .lineLimit(1)
                                 }
                                 .padding(11)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(selected ? palette.homeSoftSelection.opacity(0.7) : palette.homeBackground, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .background(
+                                    selected ? paper.selectedViolet.opacity(colorScheme == .dark ? 0.16 : 0.08) : paper.plateTop,
+                                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                )
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .strokeBorder(selected ? palette.homeAccent : palette.homeBorder, lineWidth: selected ? 1.3 : 0.8)
+                                        .strokeBorder(selected ? paper.selectedViolet : paper.engraveDark, lineWidth: selected ? 1.2 : 0.7)
                                 )
                             }
                             .buttonStyle(TactilePressButtonStyle())
                         }
                     }
 
-                    HStack {
+                    HStack(spacing: 10) {
                         Text("Base URL")
-                            .font(.system(size: 12.5, weight: .medium))
-                            .frame(width: 84, alignment: .leading)
-                        TextField("https://api.openai.com/v1", text: Binding(
-                            get: { appState.persisted.listenConfig.openAIBaseURL },
-                            set: {
-                                appState.persisted.listenConfig.openAIBaseURL = $0
-                                appState.scheduleQuickPersist()
-                            }
-                        ))
-                        .textFieldStyle(.roundedBorder)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(paper.secondary)
+                            .frame(width: 78, alignment: .leading)
+                        flightTextField(
+                            "https://api.openai.com/v1",
+                            text: Binding(
+                                get: { appState.persisted.listenConfig.openAIBaseURL },
+                                set: {
+                                    appState.persisted.listenConfig.openAIBaseURL = $0
+                                    appState.scheduleQuickPersist()
+                                }
+                            ),
+                            monospaced: true
+                        )
                     }
 
-                    HStack {
+                    HStack(spacing: 10) {
                         Text("模型名称")
-                            .font(.system(size: 12.5, weight: .medium))
-                            .frame(width: 84, alignment: .leading)
-                        TextField("gpt-4o-mini / deepseek-chat", text: Binding(
-                            get: { appState.persisted.listenConfig.openAIModel },
-                            set: {
-                                appState.persisted.listenConfig.openAIModel = $0
-                                appState.scheduleQuickPersist()
-                            }
-                        ))
-                        .textFieldStyle(.roundedBorder)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(paper.secondary)
+                            .frame(width: 78, alignment: .leading)
+                        flightTextField(
+                            "gpt-4o-mini / deepseek-chat",
+                            text: Binding(
+                                get: { appState.persisted.listenConfig.openAIModel },
+                                set: {
+                                    appState.persisted.listenConfig.openAIModel = $0
+                                    appState.scheduleQuickPersist()
+                                }
+                            ),
+                            monospaced: true
+                        )
                     }
 
-                    HStack(spacing: 8) {
+                    HStack(spacing: 10) {
                         Text("API Key")
-                            .font(.system(size: 12.5, weight: .medium))
-                            .frame(width: 84, alignment: .leading)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(paper.secondary)
+                            .frame(width: 78, alignment: .leading)
                         RevealableAPIKeyField(
                             placeholder: "sk-...",
                             text: Binding(
@@ -207,51 +312,64 @@ struct MeetingSettingsView: View {
                         .disabled(isTestingAI)
 
                         if let res = connectionResult {
-                            Label(res.message, systemImage: res.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(res.ok ? Color.green : Color.orange)
+                            HStack(spacing: 5) {
+                                Circle()
+                                    .fill(res.ok ? paper.stateOk : paper.stateCaution)
+                                    .frame(width: 6.5, height: 6.5)
+                                Text(res.message)
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundStyle(res.ok ? paper.stateOk : paper.stateCaution)
+                            }
                         }
                     }
                 }
                 .padding(14)
             } else if appState.persisted.listenConfig.preferredProvider == .appleIntelligence {
+                let ready = appState.isAppleIntelligenceReady()
                 HStack(spacing: 10) {
-                    Image(systemName: appState.isAppleIntelligenceReady() ? "checkmark.circle.fill" : "info.circle")
-                        .foregroundStyle(appState.isAppleIntelligenceReady() ? .green : .orange)
-                    Text(appState.isAppleIntelligenceReady()
+                    Circle().fill(ready ? paper.stateOk : paper.stateCaution).frame(width: 7, height: 7)
+                    Text(ready
                         ? "Apple 端侧大模型 (macOS 26+) 已就绪，完全离线零费用。"
                         : "当前系统暂未就绪（需 macOS 26 且在系统设置启用 Apple 智能）。")
                         .font(.system(size: 12))
-                        .foregroundStyle(palette.homeMuted)
+                        .foregroundStyle(paper.secondary)
                 }
                 .padding(14)
             } else {
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack {
+                    HStack(spacing: 10) {
                         Text("Ollama 地址")
-                            .font(.system(size: 12.5, weight: .medium))
-                            .frame(width: 90, alignment: .leading)
-                        TextField("http://127.0.0.1:11434", text: Binding(
-                            get: { appState.persisted.listenConfig.ollamaBaseURL },
-                            set: {
-                                appState.persisted.listenConfig.ollamaBaseURL = $0
-                                appState.schedulePersist()
-                            }
-                        ))
-                        .textFieldStyle(.roundedBorder)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(paper.secondary)
+                            .frame(width: 84, alignment: .leading)
+                        flightTextField(
+                            "http://127.0.0.1:11434",
+                            text: Binding(
+                                get: { appState.persisted.listenConfig.ollamaBaseURL },
+                                set: {
+                                    appState.persisted.listenConfig.ollamaBaseURL = $0
+                                    appState.schedulePersist()
+                                }
+                            ),
+                            monospaced: true
+                        )
                     }
-                    HStack {
+                    HStack(spacing: 10) {
                         Text("Ollama 模型")
-                            .font(.system(size: 12.5, weight: .medium))
-                            .frame(width: 90, alignment: .leading)
-                        TextField("qwen2.5:7b", text: Binding(
-                            get: { appState.persisted.listenConfig.ollamaModel },
-                            set: {
-                                appState.persisted.listenConfig.ollamaModel = $0
-                                appState.schedulePersist()
-                            }
-                        ))
-                        .textFieldStyle(.roundedBorder)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(paper.secondary)
+                            .frame(width: 84, alignment: .leading)
+                        flightTextField(
+                            "qwen2.5:7b",
+                            text: Binding(
+                                get: { appState.persisted.listenConfig.ollamaModel },
+                                set: {
+                                    appState.persisted.listenConfig.ollamaModel = $0
+                                    appState.schedulePersist()
+                                }
+                            ),
+                            monospaced: true
+                        )
                     }
                 }
                 .padding(14)
@@ -262,11 +380,10 @@ struct MeetingSettingsView: View {
     // MARK: - 2. 语音转写与会议
 
     private var voiceAndMeetingSection: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            SettingsCardGroup(
-                title: "语音转写与麦克风",
-                subtitle: "支持 Apple 原生、本机离线 ONNX（免费无限）与云端 Whisper。",
-                palette: palette
+        VStack(alignment: .leading, spacing: 16) {
+            settingsGroup(
+                "语音转写与麦克风",
+                subtitle: "支持 Apple 原生、本机离线 ONNX（免费无限）与云端 Whisper。"
             ) {
                 SettingsIconRow(symbol: "waveform.and.mic", title: "语音识别引擎", palette: palette) {
                     Picker("", selection: Binding(
@@ -282,17 +399,19 @@ struct MeetingSettingsView: View {
                     }
                     .labelsHidden()
                     .pickerStyle(.segmented)
+                    .controlSize(.small)
                     .frame(width: 248)
                 }
 
                 if appState.persisted.listenConfig.sttEngine == .appleNative {
                     SettingsRowDivider(palette: palette)
                     HStack(spacing: 8) {
-                        Image(systemName: modernSTTStatus?.isInstalled == true ? "checkmark.circle.fill" : "info.circle")
-                            .foregroundStyle(modernSTTStatus?.isInstalled == true ? .green : .secondary)
+                        Circle()
+                            .fill(modernSTTStatus?.isInstalled == true ? paper.stateOk : paper.tertiary)
+                            .frame(width: 6.5, height: 6.5)
                         Text(modernSTTStatus?.summary ?? "正在检测端侧语音识别状态…")
                             .font(.system(size: 11.5))
-                            .foregroundStyle(palette.homeMuted)
+                            .foregroundStyle(paper.secondary)
                         Spacer()
                         if modernSTTStatus?.canDownload == true {
                             Button(isDownloadingSTTAsset ? "下载中…" : "下载高精度语音包") {
@@ -375,7 +494,7 @@ struct MeetingSettingsView: View {
                 }
             }
 
-            SettingsCardGroup(title: "会议与专有热词", palette: palette) {
+            settingsGroup("会议与专有热词") {
                 SettingsIconRow(symbol: "video", title: "识别会议应用并提示创建纪要", palette: palette) {
                     Toggle("", isOn: Binding(
                         get: { appState.persisted.autoDetectMeetingsEnabled },
@@ -414,8 +533,7 @@ struct MeetingSettingsView: View {
 
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 8) {
-                        TextField("添加专有热词、人名或缩写（逗号分隔）", text: $newDictionaryTermInput)
-                            .textFieldStyle(.roundedBorder)
+                        flightTextField("添加专有热词、人名或缩写（逗号分隔）", text: $newDictionaryTermInput)
                             .onSubmit { addDictionaryTerms() }
                         Button("添加", action: addDictionaryTerms)
                             .buttonStyle(DingPinButtonStyle(.primary, size: .compact, palette: palette))
@@ -425,18 +543,23 @@ struct MeetingSettingsView: View {
                             HStack(spacing: 6) {
                                 ForEach(appState.persisted.listenConfig.customDictionaryTerms, id: \.self) { term in
                                     HStack(spacing: 4) {
-                                        Text(term).font(.system(size: 11, weight: .medium))
+                                        Text(term)
+                                            .font(.system(size: 11, weight: .medium))
+                                            .foregroundStyle(paper.ink)
                                         Button {
                                             appState.persisted.listenConfig.customDictionaryTerms.removeAll { $0 == term }
                                             appState.schedulePersist()
                                         } label: {
-                                            Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
+                                            Image(systemName: "xmark")
+                                                .font(.system(size: 8.5, weight: .bold))
+                                                .foregroundStyle(paper.secondary)
                                         }
                                         .buttonStyle(.plain)
                                     }
-                                    .padding(.horizontal, 8)
+                                    .padding(.horizontal, 9)
                                     .padding(.vertical, 4)
-                                    .background(palette.homeSoftSelection, in: Capsule())
+                                    .background(paper.well, in: Capsule())
+                                    .overlay(Capsule().strokeBorder(paper.engraveDark, lineWidth: 0.5))
                                 }
                             }
                         }
@@ -450,28 +573,43 @@ struct MeetingSettingsView: View {
     // MARK: - 3. 通用、权限与免费账号
 
     private var generalAndAccountSection: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            SettingsCardGroup(
-                title: "Tally 账号（Tally Meeting 全功能免费）",
-                subtitle: "与 Tally Agent 共用同一云账号，不占用远程电脑绑定名额，无付费墙。",
-                palette: palette
+        let userName = appState.cloudAccount.user?.displayName.isEmpty == false
+            ? appState.cloudAccount.user!.displayName
+            : (appState.cloudAccount.user?.identifier ?? "未登录")
+        let initial = String(userName.prefix(1)).uppercased()
+
+        return VStack(alignment: .leading, spacing: 16) {
+            settingsGroup(
+                "Tally 账号（Tally Meeting 全功能免费）",
+                subtitle: "与 Tally Agent 共用同一云账号，不占用远程电脑绑定名额，无付费墙。"
             ) {
                 HStack(spacing: 12) {
+                    Circle()
+                        .fill(paper.selectedViolet.opacity(colorScheme == .dark ? 0.22 : 0.14))
+                        .frame(width: 34, height: 34)
+                        .overlay {
+                            Text(initial.isEmpty ? "T" : initial)
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(paper.selectedViolet)
+                        }
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 8) {
-                            Text(appState.cloudAccount.user?.displayName ?? "未登录")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(palette.homeInk)
-                            Text("FREE · 全功能开放")
-                                .font(.system(size: 10.5, weight: .semibold))
-                                .foregroundStyle(BrushedReelTokens.light.chipSageInk)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 2.5)
-                                .background(BrushedReelTokens.light.chipSage, in: Capsule())
+                            Text(userName)
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(paper.ink)
+                            HStack(spacing: 4) {
+                                Circle().fill(paper.stateOk).frame(width: 5.5, height: 5.5)
+                                Text("FREE · 全功能开放")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(paper.chipSageInk)
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2.5)
+                            .background(paper.chipSage, in: Capsule())
                         }
                         Text("本机数据独立存放于 Application Support/TallyMeeting，与 Tally Agent 完全隔离。")
                             .font(.system(size: 11.5))
-                            .foregroundStyle(palette.homeMuted)
+                            .foregroundStyle(paper.secondary)
                     }
                     Spacer()
                     if appState.cloudAccount.isAuthenticated {
@@ -484,7 +622,36 @@ struct MeetingSettingsView: View {
                 .padding(14)
             }
 
-            SettingsCardGroup(title: "隐私与外观", palette: palette) {
+            settingsGroup("基础与外观") {
+                SettingsIconRow(symbol: "power", title: "开机自启", palette: palette) {
+                    Toggle("", isOn: Binding(
+                        get: { appState.launchAtLogin },
+                        set: { appState.setLaunchAtLogin($0) }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .tint(palette.homeSwitchAccent)
+                }
+
+                if appState.loginItemStatus == .requiresApproval {
+                    SettingsRowDivider(palette: palette)
+                    HStack(spacing: 8) {
+                        Circle().fill(paper.stateCaution).frame(width: 6.5, height: 6.5)
+                        Text("需要在「系统设置 → 登录项」中手动允许后生效")
+                            .font(.system(size: 11))
+                            .foregroundStyle(paper.secondary)
+                        Spacer()
+                        Button("打开登录项设置") {
+                            appState.openLoginItemsSettings()
+                        }
+                        .buttonStyle(DingPinButtonStyle(.secondary, size: .compact, palette: palette))
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                }
+
+                SettingsRowDivider(palette: palette)
+
                 SettingsIconRow(symbol: "eye.slash", title: "防录屏隐身提词浮窗", subtitle: "开启后共享屏幕或录屏时自动隐藏实时解答浮窗。", palette: palette) {
                     Toggle("", isOn: Binding(
                         get: { appState.isStealthEnabled },
@@ -500,11 +667,7 @@ struct MeetingSettingsView: View {
                 SettingsIconRow(symbol: "circle.lefthalf.filled", title: "界面外观", palette: palette) {
                     Picker("", selection: Binding(
                         get: { appState.persisted.appearanceMode },
-                        set: {
-                            appState.persisted.appearanceMode = $0
-                            ThemeManager.shared.appearanceMode = $0
-                            appState.schedulePersist()
-                        }
+                        set: { appState.setAppearanceMode($0) }
                     )) {
                         ForEach(AppAppearanceMode.allCases) { mode in
                             Text(mode.displayName).tag(mode)
@@ -512,12 +675,30 @@ struct MeetingSettingsView: View {
                     }
                     .labelsHidden()
                     .pickerStyle(.segmented)
+                    .controlSize(.small)
                     .frame(width: 210)
+                }
+
+                SettingsRowDivider(palette: palette)
+
+                SettingsIconRow(symbol: "globe", title: "界面语言", palette: palette) {
+                    Picker("", selection: Binding(
+                        get: { appState.persisted.appLanguage },
+                        set: { appState.setAppLanguage($0) }
+                    )) {
+                        ForEach(AppLanguage.allCases) { lang in
+                            Text(lang.displayName).tag(lang)
+                        }
+                    }
+                    .labelsHidden()
+                    .controlSize(.small)
+                    .frame(width: 170)
                 }
             }
 
-            SettingsCardGroup(title: "系统权限（仅音频与可选日历，零辅助功能权限）", palette: palette) {
-                permissionRow("系统声音回采（ScreenCaptureKit）", granted: appState.permissionManager.hasScreenRecordingAccess()) {
+            let _ = permissionRefreshNonce
+            settingsGroup("系统权限（仅音频与可选日历，零辅助功能权限）") {
+                permissionRow("系统声音回采（录屏与系统录音）", granted: appState.permissionManager.hasScreenRecordingAccess()) {
                     _ = appState.permissionManager.requestScreenRecordingAccess()
                     appState.permissionManager.openScreenRecordingPreferences()
                 }
@@ -548,20 +729,39 @@ struct MeetingSettingsView: View {
                         }
                     }
                 }
+                SettingsRowDivider(palette: palette)
+                HStack {
+                    Text("若系统设置勾选后仍提示无权限，可在引导中一键重置并重启生效。")
+                        .font(.system(size: 11))
+                        .foregroundStyle(paper.secondary)
+                    Spacer()
+                    Button("打开权限引导") {
+                        appState.openPermissionGuide()
+                    }
+                    .buttonStyle(DingPinButtonStyle(.secondary, size: .compact, palette: palette))
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
             }
         }
     }
 
     private func permissionRow(_ title: String, granted: Bool, action: @escaping () -> Void) -> some View {
-        HStack {
-            Image(systemName: granted ? "checkmark.circle.fill" : "exclamationmark.circle")
-                .foregroundStyle(granted ? .green : .orange)
+        HStack(spacing: 10) {
+            Circle()
+                .fill(granted ? paper.stateOk : paper.stateCaution)
+                .frame(width: 7, height: 7)
             Text(title)
                 .font(.system(size: 13))
-                .foregroundStyle(palette.homeInk)
+                .foregroundStyle(paper.ink)
             Spacer()
             if granted {
-                Text("已授权").font(.system(size: 11.5)).foregroundStyle(.green)
+                Text("已授权")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(paper.stateOk)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(paper.stateOk.opacity(0.14), in: Capsule())
             } else {
                 Button("前往授权", action: action)
                     .buttonStyle(DingPinButtonStyle(.secondary, size: .compact, palette: palette))
@@ -588,17 +788,23 @@ struct MeetingSettingsView: View {
     @ViewBuilder
     private var cloudSTTSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            TextField("STT Base URL（留空复用 AI 模型接口）", text: Binding(
-                get: { appState.persisted.listenConfig.sttBaseURL },
-                set: { appState.persisted.listenConfig.sttBaseURL = $0; appState.scheduleQuickPersist() }
-            ))
-            .textFieldStyle(.roundedBorder)
+            flightTextField(
+                "STT Base URL（留空复用 AI 模型接口）",
+                text: Binding(
+                    get: { appState.persisted.listenConfig.sttBaseURL },
+                    set: { appState.persisted.listenConfig.sttBaseURL = $0; appState.scheduleQuickPersist() }
+                ),
+                monospaced: true
+            )
 
-            TextField("模型（如 FunAudioLLM/SenseVoiceSmall / whisper-1）", text: Binding(
-                get: { appState.persisted.listenConfig.sttModel },
-                set: { appState.persisted.listenConfig.sttModel = $0; appState.scheduleQuickPersist() }
-            ))
-            .textFieldStyle(.roundedBorder)
+            flightTextField(
+                "模型（如 FunAudioLLM/SenseVoiceSmall / whisper-1）",
+                text: Binding(
+                    get: { appState.persisted.listenConfig.sttModel },
+                    set: { appState.persisted.listenConfig.sttModel = $0; appState.scheduleQuickPersist() }
+                ),
+                monospaced: true
+            )
 
             RevealableAPIKeyField(
                 placeholder: "语音专用 API Key（留空复用当前 AI Key）",
@@ -628,10 +834,12 @@ struct MeetingSettingsView: View {
 
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Image(systemName: manager.isRuntimeInstalled ? "checkmark.seal.fill" : "shippingbox")
-                    .foregroundStyle(manager.isRuntimeInstalled ? .green : .secondary)
+                Circle()
+                    .fill(manager.isRuntimeInstalled ? paper.stateOk : paper.tertiary)
+                    .frame(width: 7, height: 7)
                 Text(manager.isRuntimeInstalled ? "sherpa-onnx \(LocalONNXModelCatalog.runtimeVersion) 就绪" : "运行时未安装（首次下载模型时自动安装）")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(paper.ink)
                 Spacer()
                 if manager.installedModelIDs.contains(selectedID) && manager.isRuntimeInstalled {
                     Button(manager.isTesting ? "自检中…" : "测试模型") {
@@ -650,19 +858,26 @@ struct MeetingSettingsView: View {
             if manager.isBusy {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        Text(manager.activeStageTitle ?? "正在处理本地模型…").font(.system(size: 11.5, weight: .medium))
+                        Text(manager.activeStageTitle ?? "正在处理本地模型…")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(paper.ink)
                         Spacer()
                         Button("取消") { manager.cancelActiveDownload() }
                             .buttonStyle(DingPinButtonStyle(.subtle, size: .compact, palette: palette))
                     }
-                    ProgressView(value: manager.downloadProgress).progressViewStyle(.linear)
+                    ProgressView(value: manager.downloadProgress)
+                        .progressViewStyle(.linear)
+                        .tint(paper.selectedViolet)
                 }
             }
 
             if let res = onnxTestResult {
-                Label(res.message, systemImage: res.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                    .font(.caption)
-                    .foregroundStyle(res.ok ? .green : .orange)
+                HStack(spacing: 6) {
+                    Circle().fill(res.ok ? paper.stateOk : paper.stateCaution).frame(width: 6, height: 6)
+                    Text(res.message)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(res.ok ? paper.stateOk : paper.stateCaution)
+                }
             }
 
             ForEach(primaryPresets) { preset in
@@ -679,22 +894,25 @@ struct MeetingSettingsView: View {
                     .padding(.top, 4)
                 } label: {
                     Text("展开更多离线语音模型（\(secondaryPresets.count)）")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(palette.homeMuted)
+                        .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                        .foregroundStyle(paper.secondary)
                 }
             }
 
             DisclosureGroup(isExpanded: $showONNXMirrorInput) {
-                TextField("可选下载镜像前缀（留空直连 GitHub Releases）", text: Binding(
-                    get: { appState.persisted.listenConfig.localONNXDownloadMirror },
-                    set: { appState.persisted.listenConfig.localONNXDownloadMirror = $0; appState.scheduleQuickPersist() }
-                ))
-                .textFieldStyle(.roundedBorder)
+                flightTextField(
+                    "可选下载镜像前缀（留空直连 GitHub Releases）",
+                    text: Binding(
+                        get: { appState.persisted.listenConfig.localONNXDownloadMirror },
+                        set: { appState.persisted.listenConfig.localONNXDownloadMirror = $0; appState.scheduleQuickPersist() }
+                    ),
+                    monospaced: true
+                )
                 .padding(.top, 6)
             } label: {
                 Text("下载镜像加速（国内网络可选）")
                     .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(palette.homeMuted)
+                    .foregroundStyle(paper.secondary)
             }
         }
     }
@@ -705,14 +923,21 @@ struct MeetingSettingsView: View {
         let isSelected = selectedID == preset.id
         return HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(preset.name).font(.system(size: 12, weight: .semibold))
+                Text(preset.name)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(paper.ink)
                 Text("\(preset.summary) · \(manager.modelDiskSizes[preset.id] ?? "\(preset.approxSizeMB) MB")")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(palette.homeMuted)
+                    .font(.system(size: 10.5).monospacedDigit())
+                    .foregroundStyle(paper.secondary)
             }
             Spacer()
             if isReady && isSelected {
-                Text("使用中").font(.caption2.bold()).foregroundStyle(.green)
+                Text("使用中")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(paper.stateOk)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(paper.stateOk.opacity(0.14), in: Capsule())
             } else if isReady {
                 Button("启用") {
                     appState.persisted.listenConfig.localONNXModelId = preset.id

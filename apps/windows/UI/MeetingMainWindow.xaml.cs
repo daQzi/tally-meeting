@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using DingPin.Windows.Meeting.Services;
 using DingPin.Windows.Models;
 using DingPin.Windows.Services;
@@ -19,13 +20,26 @@ public partial class MeetingMainWindow : Window
     private readonly CloudAccountService _cloudAccount;
     private readonly ListenEngine _listenEngine;
 
+    private static readonly SolidColorBrush CockpitReadyBrush = CreateFrozenBrush(0x1D, 0xB9, 0x54);
+    private static readonly SolidColorBrush CockpitRecordingBrush = CreateFrozenBrush(0xE5, 0x38, 0x3B);
+
+    private static SolidColorBrush CreateFrozenBrush(byte r, byte g, byte b)
+    {
+        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+        brush.Freeze();
+        return brush;
+    }
+
     private CancellationTokenSource? _installing;
     private string _installStatus = string.Empty;
+    private bool _selectedModelInstalled;
     private bool _isRegister;
     private bool _initializing = true;
 
     private LocalSpeechModel SelectedModel =>
         ListenModelCombo.SelectedIndex == 1 ? LocalSpeechModel.SenseVoice : LocalSpeechModel.Qwen;
+
+    private void RefreshModelInstalledCache() => _selectedModelInstalled = SelectedModel.Installed;
 
     public MeetingMainWindow(
         MeetingSettingsStore settings,
@@ -51,6 +65,7 @@ public partial class MeetingMainWindow : Window
             Dispatcher.BeginInvoke(() => DwmThemeHelper.ApplyWindowTheme(this, isDark));
 
         PopulateInitialControls();
+        RefreshModelInstalledCache();
         SwitchSection("listen");
         RefreshAccountUi();
         RefreshListenUi();
@@ -62,6 +77,7 @@ public partial class MeetingMainWindow : Window
         try
         {
             StealthToggleCheck.IsChecked = _settings.Current.StealthInScreenShare;
+            UpdateHeaderStealthBadge();
             ListenModelCombo.SelectedIndex = _settings.Current.ListenModel == LocalSpeechModel.SenseVoice.Id ? 1 : 0;
             HotwordsBox.Text = _settings.Current.ListenHotwords;
             UseCloudAiCheck.IsChecked = _settings.Current.UseTallyCloudManagedAi;
@@ -108,6 +124,11 @@ public partial class MeetingMainWindow : Window
             var active = string.Equals(btn.Tag?.ToString(), section, StringComparison.OrdinalIgnoreCase);
             FluidAttachedProps.SetIsActive(btn, active);
         }
+        if (string.Equals(section, "speech", StringComparison.OrdinalIgnoreCase))
+        {
+            RefreshModelInstalledCache();
+            RefreshListenUi();
+        }
     }
 
     private void OnNavClicked(object sender, RoutedEventArgs e)
@@ -121,11 +142,37 @@ public partial class MeetingMainWindow : Window
         DwmThemeHelper.SetExcludeFromCapture(this, _settings.Current.StealthInScreenShare);
     }
 
+    private void UpdateHeaderStealthBadge()
+    {
+        var on = _settings.Current.StealthInScreenShare;
+        HeaderStealthBtn.Content = on ? "隐身开" : "隐身关";
+        FluidAttachedProps.SetIsActive(HeaderStealthBtn, on);
+    }
+
+    private void OnHeaderStealthToggleClicked(object sender, RoutedEventArgs e)
+    {
+        var next = !_settings.Current.StealthInScreenShare;
+        _settings.Current.StealthInScreenShare = next;
+        _settings.Save();
+        _initializing = true;
+        try
+        {
+            StealthToggleCheck.IsChecked = next;
+        }
+        finally
+        {
+            _initializing = false;
+        }
+        UpdateHeaderStealthBadge();
+        ApplyStealthWindowAttribute();
+    }
+
     private void OnStealthChanged(object sender, RoutedEventArgs e)
     {
         if (_initializing) return;
         _settings.Current.StealthInScreenShare = StealthToggleCheck.IsChecked == true;
         _settings.Save();
+        UpdateHeaderStealthBadge();
         ApplyStealthWindowAttribute();
     }
 
@@ -133,30 +180,31 @@ public partial class MeetingMainWindow : Window
     {
         var showGate = _cloudAccount.RequiresLoginGate;
         CloudLoginGate.Visibility = showGate ? Visibility.Visible : Visibility.Collapsed;
-        SidebarPanel.IsEnabled = !showGate;
+        TopNavigationBar.IsEnabled = !showGate;
         MainContent.IsEnabled = !showGate;
 
         var name = _cloudAccount.User?.DisplayName ?? _cloudAccount.User?.Identifier ?? "未登录";
-        SidebarAccountCard.Visibility = _cloudAccount.IsAuthenticated ? Visibility.Visible : Visibility.Collapsed;
-        SidebarAccountNameText.Text = name;
-        AccountTitleText.Text = _cloudAccount.IsAuthenticated ? $"{name} · 免费版" : "本地离线模式（未登录云端）";
+        AccountTitleText.Text = _cloudAccount.IsAuthenticated ? name : "本地离线模式（未登录云端）";
+        LogoutAccountBtn.Visibility = _cloudAccount.IsAuthenticated ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void RefreshListenUi()
     {
         var installing = _installing is not null;
-        var ready = SelectedModel.Installed;
+        var ready = _selectedModelInstalled;
+        var snap = _listenEngine.PreviewSnapshot(maxRecentEntries: 10);
+        var busy = snap.Busy;
+        var listening = snap.IsListening;
+        var status = snap.Status;
+
         HotwordsRow.Visibility = SelectedModel == LocalSpeechModel.Qwen ? Visibility.Visible : Visibility.Collapsed;
-        HotwordsBox.IsEnabled = ListenModelCombo.IsEnabled = !_listenEngine.Busy && !installing;
+        HotwordsBox.IsEnabled = ListenModelCombo.IsEnabled = !busy && !installing;
         DownloadModelBtn.Visibility = ImportModelBtn.Visibility = ready && !installing ? Visibility.Collapsed : Visibility.Visible;
         DownloadModelBtn.Content = installing ? "取消安装" : "下载模型";
         ModelStatusText.Text = !string.IsNullOrEmpty(_installStatus)
             ? _installStatus
             : ready ? "模型已就绪，可直接开始听会。" : "尚未下载模型，请先下载或导入本地 ONNX 模型包。";
 
-        var snap = _listenEngine.Snapshot();
-        var busy = _listenEngine.Busy;
-        var listening = _listenEngine.IsListening;
         var isLiveQa = string.Equals(_settings.Current.ListenMode, "interview", StringComparison.OrdinalIgnoreCase);
 
         StartSummaryBtn.IsEnabled = !busy;
@@ -164,19 +212,24 @@ public partial class MeetingMainWindow : Window
         StopListenBtn.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         AskNowBtn.Visibility = listening ? Visibility.Visible : Visibility.Collapsed;
 
-        ListenStatusText.Text = busy
-            ? $"{(isLiveQa ? "实时解答中" : "会议总结录制中")} · {(_listenEngine.Status.Length > 0 ? _listenEngine.Status : "正在监听")}"
-            : (_listenEngine.Status.Length > 0 ? _listenEngine.Status : "尚未开启实时听会，点击上方卡片即可直接开始。");
+        CockpitStateText.Text = busy
+            ? (isLiveQa ? "LIVE Q&A" : "RECORDING")
+            : "FREE · READY";
+        CockpitStateDot.Fill = busy && !isLiveQa ? CockpitRecordingBrush : CockpitReadyBrush;
 
-        var latestCard = snap.Cards.LastOrDefault();
+        ListenStatusText.Text = busy
+            ? $"{(isLiveQa ? "实时解答中" : "会议总结录制中")} · {(status.Length > 0 ? status : "正在监听")}"
+            : (status.Length > 0 ? status : "尚未开启实时听会，点击上方卡片即可直接开始。");
+
+        var latestCard = snap.LatestCard;
         if (latestCard is not null)
         {
             var body = latestCard.IsStreaming ? "正在生成实时要点…" : latestCard.MarkdownAnswer;
             ListenPreviewText.Text = $"{latestCard.QuestionSummary}\n\n{body}";
         }
-        else if (snap.Entries.Count > 0)
+        else if (snap.RecentEntries.Count > 0)
         {
-            ListenPreviewText.Text = string.Join("\n", snap.Entries.TakeLast(10).Select(ListenEngine.FormatEntry));
+            ListenPreviewText.Text = string.Join("\n", snap.RecentEntries.Select(ListenEngine.FormatEntry));
         }
         else if (!busy)
         {
@@ -194,7 +247,8 @@ public partial class MeetingMainWindow : Window
         if (_listenEngine.Busy) return;
 
         var model = SelectedModel;
-        if (!model.Installed)
+        _selectedModelInstalled = model.Installed;
+        if (!_selectedModelInstalled)
         {
             ListenStatusText.Text = "尚未安装本地语音转写模型，请先在「本地语音模型」下载或导入模型。";
             SwitchSection("speech");
@@ -230,6 +284,7 @@ public partial class MeetingMainWindow : Window
         _installStatus = string.Empty;
         _settings.Current.ListenModel = SelectedModel.Id;
         _settings.Save();
+        RefreshModelInstalledCache();
         RefreshListenUi();
     }
 
@@ -256,7 +311,7 @@ public partial class MeetingMainWindow : Window
         }
         catch (OperationCanceledException) { _installStatus = "已取消安装。"; }
         catch (Exception ex) { _installStatus = $"安装失败：{ex.Message}"; }
-        finally { _installing = null; RefreshListenUi(); }
+        finally { _installing = null; RefreshModelInstalledCache(); RefreshListenUi(); }
     }
 
     private void OnSaveHotwordsClicked(object sender, RoutedEventArgs e)
@@ -322,7 +377,7 @@ public partial class MeetingMainWindow : Window
         if (LoginConfirmRow is null || LoginSubmitBtn is null) return;
         _isRegister = LoginRegisterRadio.IsChecked == true;
         LoginConfirmRow.Visibility = _isRegister ? Visibility.Visible : Visibility.Collapsed;
-        LoginSubmitBtn.Content = _isRegister ? "注册并进入 Tally Meeting" : "登录并进入 Tally Meeting";
+        LoginSubmitBtn.Content = _isRegister ? "注册并登录" : "登录并进入工作台";
         LoginStatusText.Text = string.Empty;
     }
 

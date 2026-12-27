@@ -15,6 +15,7 @@ public final class MeetingPermissionManager {
     private var pendingMicrophoneRequest: Task<Bool, Never>?
     private var pendingSpeechRequest: Task<Bool, Never>?
     private var pendingCalendarRequest: Task<Bool, Never>?
+    public private(set) var hasPromptedScreenRecording: Bool = false
 
     public init() {}
 
@@ -26,14 +27,79 @@ public final class MeetingPermissionManager {
 
     @discardableResult
     public func requestScreenRecordingAccess() -> Bool {
+        if hasScreenRecordingAccess() {
+            return true
+        }
+        let alreadyPrompted = hasPromptedScreenRecording
+        hasPromptedScreenRecording = true
         let granted = CGRequestScreenCaptureAccess()
         DiagnosticLogger.app.info("Meeting Screen Recording request returned granted=\(granted)")
+        if !granted && alreadyPrompted {
+            openScreenRecordingPreferences()
+        }
         return granted
     }
 
     public func openScreenRecordingPreferences() {
         guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") else { return }
         NSWorkspace.shared.open(url)
+    }
+
+    public func resetScreenCaptureTCC(openPreferencesAfter: Bool = true) -> Bool {
+        let bundleID = Bundle.main.bundleIdentifier ?? ""
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-")
+        guard !bundleID.isEmpty,
+              bundleID.contains("."),
+              bundleID.unicodeScalars.allSatisfy(allowed.contains) else {
+            return false
+        }
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+        proc.arguments = ["reset", "ScreenCapture", bundleID]
+        proc.standardOutput = Pipe()
+        proc.standardError = Pipe()
+        var ok = false
+        do {
+            try proc.run()
+            proc.waitUntilExit()
+            ok = (proc.terminationStatus == 0)
+        } catch {
+            ok = false
+        }
+        hasPromptedScreenRecording = false
+        if openPreferencesAfter {
+            _ = requestScreenRecordingAccess()
+            openScreenRecordingPreferences()
+        }
+        return ok
+    }
+
+    public func requestAllPromptablePermissions() async -> String? {
+        var deniedHints: [String] = []
+        let micOK = await requestMicrophoneAccess()
+        if !micOK && isMicrophoneDenied() {
+            deniedHints.append("麦克风")
+        }
+        let speechOK = await requestSpeechRecognitionAccess()
+        if !speechOK && isSpeechRecognitionDenied() {
+            deniedHints.append("语音识别")
+        }
+        if deniedHints.isEmpty { return nil }
+        return "「\(deniedHints.joined(separator: "、"))」此前被拒绝，请点击对应胶囊前往系统设置开启。"
+    }
+
+    public func relaunchApp() {
+        let appURL = Bundle.main.bundleURL
+        let pid = ProcessInfo.processInfo.processIdentifier
+        let quotedPath = appURL.path.replacingOccurrences(of: "'", with: "'\\''")
+        let cmd = "sleep 0.45; while kill -0 \(pid) 2>/dev/null; do sleep 0.1; done; open -n '\(quotedPath)'"
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/bin/sh")
+        proc.arguments = ["-c", cmd]
+        proc.standardOutput = FileHandle.nullDevice
+        proc.standardError = FileHandle.nullDevice
+        try? proc.run()
+        NSApp?.terminate(nil)
     }
 
     // MARK: - Microphone

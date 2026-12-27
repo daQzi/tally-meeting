@@ -741,23 +741,44 @@ public enum LocalONNXModelCatalog {
         return parts.count >= 4 && parts.allSatisfy { $0 == parts[0] }
     }
 
+    private static let controlTagRegex: NSRegularExpression? = try? NSRegularExpression(pattern: #"<\|[^>]+\|>"#, options: [])
+    private static let multiSpaceRegex: NSRegularExpression? = try? NSRegularExpression(pattern: #" {2,}"#, options: [])
+
     /// 构造 `sherpa-onnx-offline-websocket-server` 约定的二进制帧：
     /// `[4B little-endian sampleRate] + [4B little-endian Float32 byteLength] + [little-endian Float32 PCM]`
     public static func encodeWebSocketPayload(sampleRate: Int, samples: [Float]) -> Data {
-        let byteLen = UInt32(samples.count * MemoryLayout<Float>.size)
-        var bytes = [UInt8]()
-        bytes.reserveCapacity(8 + Int(byteLen))
-
+        let pcmByteCount = samples.count * MemoryLayout<Float>.size
+        var data = Data(count: 8 + pcmByteCount)
         var srLE = UInt32(max(8000, sampleRate)).littleEndian
-        var lenLE = byteLen.littleEndian
-        withUnsafeBytes(of: &srLE) { bytes.append(contentsOf: $0) }
-        withUnsafeBytes(of: &lenLE) { bytes.append(contentsOf: $0) }
-
-        for sample in samples {
-            var bits = sample.bitPattern.littleEndian
-            withUnsafeBytes(of: &bits) { bytes.append(contentsOf: $0) }
+        var lenLE = UInt32(pcmByteCount).littleEndian
+        data.withUnsafeMutableBytes { dst in
+            guard let base = dst.baseAddress else { return }
+            withUnsafeBytes(of: &srLE) { src in
+                base.copyMemory(from: src.baseAddress!, byteCount: 4)
+            }
+            withUnsafeBytes(of: &lenLE) { src in
+                (base + 4).copyMemory(from: src.baseAddress!, byteCount: 4)
+            }
+            if pcmByteCount > 0 {
+                #if _endian(little)
+                samples.withUnsafeBytes { src in
+                    if let srcBase = src.baseAddress {
+                        (base + 8).copyMemory(from: srcBase, byteCount: pcmByteCount)
+                    }
+                }
+                #else
+                var offset = 8
+                for sample in samples {
+                    var bits = sample.bitPattern.littleEndian
+                    withUnsafeBytes(of: &bits) { src in
+                        (base + offset).copyMemory(from: src.baseAddress!, byteCount: 4)
+                    }
+                    offset += 4
+                }
+                #endif
+            }
         }
-        return Data(bytes)
+        return data
     }
 
     /// 解析服务返回的 JSON `{"text": "..."}`，并剥离 SenseVoice 输出的 `<|zh|><|NEUTRAL|>...` 控制标签
@@ -769,11 +790,11 @@ public enum LocalONNXModelCatalog {
             candidate = text
         }
 
-        if let tagRegex = try? NSRegularExpression(pattern: #"<\|[^>]+\|>"#, options: []) {
+        if let tagRegex = controlTagRegex, candidate.contains("<|") {
             let range = NSRange(location: 0, length: (candidate as NSString).length)
             candidate = tagRegex.stringByReplacingMatches(in: candidate, options: [], range: range, withTemplate: "")
         }
-        if let spaceRegex = try? NSRegularExpression(pattern: #" {2,}"#, options: []) {
+        if let spaceRegex = multiSpaceRegex, candidate.contains("  ") {
             let range = NSRange(location: 0, length: (candidate as NSString).length)
             candidate = spaceRegex.stringByReplacingMatches(in: candidate, options: [], range: range, withTemplate: " ")
         }

@@ -1,4 +1,85 @@
+import Accelerate
 import Foundation
+
+/// Fixed-capacity O(1)-shift Float32 ring buffer to avoid O(N) memmove via `Array.removeFirst` on audio hot paths.
+internal struct FloatRingBuffer {
+    private var storage: [Float]
+    private var writeIndex: Int = 0
+    private(set) var count: Int = 0
+    let capacity: Int
+
+    init(capacity: Int) {
+        self.capacity = max(1, capacity)
+        self.storage = [Float](repeating: 0, count: self.capacity)
+    }
+
+    mutating func removeAll() {
+        writeIndex = 0
+        count = 0
+    }
+
+    mutating func append(contentsOf incoming: [Float]) {
+        guard !incoming.isEmpty else { return }
+        if incoming.count >= capacity {
+            let start = incoming.count - capacity
+            storage.withUnsafeMutableBufferPointer { dst in
+                incoming.withUnsafeBufferPointer { src in
+                    guard let dstBase = dst.baseAddress, let srcBase = src.baseAddress else { return }
+                    dstBase.update(from: srcBase + start, count: capacity)
+                }
+            }
+            writeIndex = 0
+            count = capacity
+            return
+        }
+        let n = incoming.count
+        let firstPart = min(n, capacity - writeIndex)
+        let secondPart = n - firstPart
+        storage.withUnsafeMutableBufferPointer { dst in
+            incoming.withUnsafeBufferPointer { src in
+                guard let dstBase = dst.baseAddress, let srcBase = src.baseAddress else { return }
+                (dstBase + writeIndex).update(from: srcBase, count: firstPart)
+                if secondPart > 0 {
+                    dstBase.update(from: srcBase + firstPart, count: secondPart)
+                }
+            }
+        }
+        writeIndex = (writeIndex + n) % capacity
+        count = min(capacity, count + n)
+    }
+
+    func snapshot() -> [Float] {
+        guard count > 0 else { return [] }
+        if count < capacity {
+            return Array(storage[0..<count])
+        }
+        var out = [Float](repeating: 0, count: capacity)
+        let tailCount = capacity - writeIndex
+        out.withUnsafeMutableBufferPointer { dst in
+            storage.withUnsafeBufferPointer { src in
+                guard let dstBase = dst.baseAddress, let srcBase = src.baseAddress else { return }
+                dstBase.update(from: srcBase + writeIndex, count: tailCount)
+                if writeIndex > 0 {
+                    (dstBase + tailCount).update(from: srcBase, count: writeIndex)
+                }
+            }
+        }
+        return out
+    }
+
+    func appendTo(_ target: inout [Float]) {
+        guard count > 0 else { return }
+        if count < capacity {
+            target.append(contentsOf: storage[0..<count])
+        } else {
+            target.reserveCapacity(target.count + capacity)
+            target.append(contentsOf: storage[writeIndex..<capacity])
+            if writeIndex > 0 {
+                target.append(contentsOf: storage[0..<writeIndex])
+            }
+        }
+    }
+}
 
 /// 自适应语音分段器与重叠文本去重工具：
 /// - 基于 EMA 动态估计背景噪声底，替代固定 RMS 阈值，提升小音量网页音频检出率；
@@ -29,7 +110,7 @@ public final class AdaptiveSpeechSegmenter: @unchecked Sendable {
 
     private let lock = NSLock()
     private var samples: [Float] = []
-    private var preRoll: [Float] = []
+    private var preRoll: FloatRingBuffer
     private var speechActive = false
     private var segmentStartElapsed: TimeInterval = 0
     private var lastLoudElapsed: TimeInterval = 0
@@ -55,6 +136,7 @@ public final class AdaptiveSpeechSegmenter: @unchecked Sendable {
         self.minSegmentSamples = Int(Double(self.sampleRate) * max(0.20, minSegmentDuration))
         self.preRollSamples = Int(Double(self.sampleRate) * max(0.10, preRollDuration))
         self.overlapSamples = Int(Double(self.sampleRate) * max(0.10, overlapDuration))
+        self.preRoll = FloatRingBuffer(capacity: self.preRollSamples)
     }
 
     public var currentNoiseFloor: Float {
@@ -94,16 +176,13 @@ public final class AdaptiveSpeechSegmenter: @unchecked Sendable {
                     speechActive = true
                     let preRollDur = Double(preRoll.count) / Double(sampleRate)
                     segmentStartElapsed = max(0, elapsed - preRollDur)
-                    self.samples.append(contentsOf: preRoll)
+                    preRoll.appendTo(&self.samples)
                     preRoll.removeAll()
                     self.samples.append(contentsOf: incoming)
                     lastLoudElapsed = elapsed
                     consecutiveQuietSamples = 0
                 } else {
                     preRoll.append(contentsOf: incoming)
-                    if preRoll.count > preRollSamples {
-                        preRoll.removeFirst(preRoll.count - preRollSamples)
-                    }
                 }
             } else {
                 self.samples.append(contentsOf: incoming)
@@ -339,18 +418,18 @@ public final class AdaptiveSpeechSegmenter: @unchecked Sendable {
 
         var bestMidpoint = endIndex - windowSize / 2
         var bestEnergy = Float.greatestFiniteMagnitude
-        var idx = startIndex
-        while idx + windowSize <= endIndex {
-            var sumSq: Float = 0
-            for j in idx..<(idx + windowSize) {
-                let s = samples[j]
-                sumSq += s * s
+        samples.withUnsafeBufferPointer { buf in
+            guard let base = buf.baseAddress else { return }
+            var idx = startIndex
+            while idx + windowSize <= endIndex {
+                var sumSq: Float = 0
+                vDSP_svesq(base + idx, 1, &sumSq, vDSP_Length(windowSize))
+                if sumSq < bestEnergy {
+                    bestEnergy = sumSq
+                    bestMidpoint = idx + windowSize / 2
+                }
+                idx += stepSize
             }
-            if sumSq < bestEnergy {
-                bestEnergy = sumSq
-                bestMidpoint = idx + windowSize / 2
-            }
-            idx += stepSize
         }
         return bestMidpoint
     }

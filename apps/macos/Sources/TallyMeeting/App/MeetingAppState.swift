@@ -47,8 +47,8 @@ public enum MeetingMainSection: String, CaseIterable, Identifiable {
 
     public var title: String {
         switch self {
-        case .meetingAndQA: return "会议与解答"
-        case .knowledgeAndHistory: return "知识与纪要"
+        case .meetingAndQA: return "工作台"
+        case .knowledgeAndHistory: return "历史与知识"
         case .settings: return "设置"
         }
     }
@@ -105,6 +105,10 @@ public final class MeetingAppState {
     public var selectedMainSection: MeetingMainSection = .meetingAndQA
     public var selectedSettingsSection: MeetingSettingsSection = .aiModel
     public var requestedHubSection: ListenHubSection?
+    public var languageRevision: Int = 0
+    public private(set) var loginItemStatus: LoginItemStatus = .disabled
+    public var isShowingPermissionGuide: Bool = false
+    private var hasCheckedStartupPermissions: Bool = false
 
     private let secretStore: KeychainSecretStore
     private let knowledgeStore: LocalKnowledgeFTSStore
@@ -114,14 +118,20 @@ public final class MeetingAppState {
     private var persistTask: Task<Void, Never>?
     private var listenDrawerPanel: ListenDrawerPanel?
     public var onShowMainWindow: ((MeetingMainSection, MeetingSettingsSection?) -> Void)?
+    public var onAppearanceChanged: (() -> Void)?
 
     public var isStealthEnabled: Bool {
         get { persisted.stealthEnabled }
         set {
             persisted.stealthEnabled = newValue
+            persisted.listenConfig.stealthShareHidden = newValue
             listenDrawerPanel?.setStealthEnabled(newValue)
             schedulePersist()
         }
+    }
+
+    public var launchAtLogin: Bool {
+        loginItemStatus == .enabled || loginItemStatus == .requiresApproval || loginItemStatus == .launchAgentFallback
     }
 
     public var isListenActive: Bool {
@@ -134,6 +144,16 @@ public final class MeetingAppState {
 
     public var isLiveQAActive: Bool {
         isListenActive && standaloneListenCoordinator?.activeMode.id == "interview"
+    }
+
+    public var activeElapsedClockText: String {
+        standaloneListenCoordinator?.elapsedClockText ?? "00:00"
+    }
+
+    public var activeModeLabel: String {
+        if isLiveQAActive { return "实时解答" }
+        if isMeetingSummaryActive { return "会议总结" }
+        return "待命"
     }
 
     public init() {
@@ -177,9 +197,68 @@ public final class MeetingAppState {
         ThemeManager.shared.appearanceMode = loaded.appearanceMode
         ThemeManager.shared.preset = loaded.visualThemePreset
         L10n.setOverrideLanguage(loaded.appLanguage)
+        self.loginItemStatus = loginItemManager.status
 
         cloudAccount.startBackgroundLifecycle()
         refreshCalendarConfig()
+    }
+
+    public func setAppearanceMode(_ mode: AppAppearanceMode) {
+        persisted.appearanceMode = mode
+        ThemeManager.shared.appearanceMode = mode
+        onAppearanceChanged?()
+        schedulePersist()
+    }
+
+    public func setAppLanguage(_ lang: AppLanguage) {
+        persisted.appLanguage = lang
+        L10n.setOverrideLanguage(lang)
+        languageRevision += 1
+        schedulePersist()
+    }
+
+    public func setLaunchAtLogin(_ enabled: Bool) {
+        persisted.launchAtLogin = enabled
+        try? loginItemManager.setEnabled(enabled)
+        loginItemStatus = loginItemManager.status
+        schedulePersist()
+    }
+
+    public func openLoginItemsSettings() {
+        loginItemManager.openLoginItemsSettings()
+    }
+
+    public func openKnowledgeHub(section: ListenHubSection) {
+        requestedHubSection = section
+        selectedMainSection = .knowledgeAndHistory
+    }
+
+    public var hasMissingCorePermissions: Bool {
+        if !permissionManager.hasScreenRecordingAccess() { return true }
+        if persisted.listenConfig.micDualTrackEnabled && !permissionManager.hasMicrophoneAccess() { return true }
+        if persisted.listenConfig.sttEngine == .appleNative && !permissionManager.hasSpeechRecognitionAccess() { return true }
+        return false
+    }
+
+    public func runStartupPermissionCheckIfNeeded() {
+        guard !cloudAccount.requiresLoginGate, !hasCheckedStartupPermissions else { return }
+        hasCheckedStartupPermissions = true
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(350))
+            guard let self, !self.cloudAccount.requiresLoginGate else { return }
+            if self.hasMissingCorePermissions {
+                self.isShowingPermissionGuide = true
+            }
+        }
+    }
+
+    public func openPermissionGuide() {
+        isShowingPermissionGuide = true
+    }
+
+    public func relaunchApplication() {
+        persistNow()
+        permissionManager.relaunchApp()
     }
 
     public func resolveListenHubCoordinator() -> ListenSessionCoordinator? {

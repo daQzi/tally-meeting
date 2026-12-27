@@ -52,9 +52,10 @@ public struct CalendarMeetingItem: Identifiable, Sendable, Equatable {
     }
 
     public var timeRangeLabel: String {
-        let df = DateFormatter()
-        df.dateFormat = "HH:mm"
-        return "\(df.string(from: startDate)) - \(df.string(from: endDate))"
+        let cal = Calendar.current
+        let s = cal.dateComponents([.hour, .minute], from: startDate)
+        let e = cal.dateComponents([.hour, .minute], from: endDate)
+        return String(format: "%02d:%02d - %02d:%02d", s.hour ?? 0, s.minute ?? 0, e.hour ?? 0, e.minute ?? 0)
     }
 }
 
@@ -238,6 +239,7 @@ public final class CalendarMeetingService {
                     self?.refresh()
                 }
             }
+            timer.tolerance = 10.0
             RunLoop.main.add(timer, forMode: .common)
             refreshTimer = timer
         }

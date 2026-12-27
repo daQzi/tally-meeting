@@ -14,6 +14,58 @@ enum MarkdownBlock: Equatable {
     case paragraph(text: String)
 }
 
+@MainActor
+private final class MarkdownRenderCache {
+    final class BlocksBox: NSObject {
+        let blocks: [MarkdownBlock]
+        init(_ blocks: [MarkdownBlock]) { self.blocks = blocks }
+    }
+
+    final class AttributedBox: NSObject {
+        let attributed: AttributedString
+        init(_ attributed: AttributedString) { self.attributed = attributed }
+    }
+
+    static let shared = MarkdownRenderCache()
+
+    private let blockCache: NSCache<NSString, BlocksBox> = {
+        let c = NSCache<NSString, BlocksBox>()
+        c.countLimit = 64
+        return c
+    }()
+
+    private let inlineCache: NSCache<NSString, AttributedBox> = {
+        let c = NSCache<NSString, AttributedBox>()
+        c.countLimit = 320
+        return c
+    }()
+
+    func blocks(for markdown: String) -> [MarkdownBlock] {
+        let key = markdown as NSString
+        if let cached = blockCache.object(forKey: key) {
+            return cached.blocks
+        }
+        let parsed = MarkdownRichTextView.parseBlocks(markdown)
+        blockCache.setObject(BlocksBox(parsed), forKey: key)
+        return parsed
+    }
+
+    func inlineAttributed(for source: String) -> AttributedString? {
+        let key = source as NSString
+        if let cached = inlineCache.object(forKey: key) {
+            return cached.attributed
+        }
+        guard let attr = try? AttributedString(
+            markdown: source,
+            options: AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        ) else {
+            return nil
+        }
+        inlineCache.setObject(AttributedBox(attr), forKey: key)
+        return attr
+    }
+}
+
 struct MarkdownRichTextView: View {
     let markdown: String
     var ivoryInk: Color? = nil
@@ -32,7 +84,7 @@ struct MarkdownRichTextView: View {
     private var headerInk: Color { ivoryInk ?? .white }
 
     private var parsedBlocks: [MarkdownBlock] {
-        Self.parseBlocks(markdown)
+        MarkdownRenderCache.shared.blocks(for: markdown)
     }
 
     private var needsCollapse: Bool {
@@ -158,10 +210,7 @@ struct MarkdownRichTextView: View {
     }
 
     private func inlineMarkdownText(_ source: String) -> Text {
-        if let attr = try? AttributedString(
-            markdown: source,
-            options: AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        ) {
+        if let attr = MarkdownRenderCache.shared.inlineAttributed(for: source) {
             return Text(attr)
         }
         return Text(source)

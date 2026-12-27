@@ -55,6 +55,11 @@ public final class SpeechTranscriptionService: @unchecked Sendable {
     private var modernMicSlot = ModernAnalyzerSlot()
 
     private var maintenanceTimer: DispatchSourceTimer?
+    private var lastWindowLevelEmitAt: CFAbsoluteTime = 0
+    private var pendingWindowPeakRMS: Float = 0
+    private var lastMicLevelEmitAt: CFAbsoluteTime = 0
+    private var pendingMicPeakRMS: Float = 0
+    private static let audioLevelEmitInterval: CFAbsoluteTime = 0.075
 
     public var onTranscriptCommitted: (@MainActor @Sendable (TranscriptEntry) -> Void)?
     public var onPartialChanged: (@Sendable (TranscriptSpeaker, TranscriptEntry?) -> Void)?
@@ -173,7 +178,7 @@ public final class SpeechTranscriptionService: @unchecked Sendable {
         do {
             if let req = try await AssetInventory.assetInstallationRequest(supporting: [probe]) {
                 try await req.downloadAndInstall()
-                return (true, "高精度端侧语音包安装完成，下次开始听窗将自动启用")
+                return (true, "高精度端侧语音包安装完成，下次开始听会将自动启用")
             }
             let current = await AssetInventory.status(forModules: [probe])
             if current == .installed {
@@ -210,6 +215,10 @@ public final class SpeechTranscriptionService: @unchecked Sendable {
             micEnabled = enableMicrophone
             isActive = true
             isUsingModernAnalyzer = false
+            lastWindowLevelEmitAt = 0
+            pendingWindowPeakRMS = 0
+            lastMicLevelEmitAt = 0
+            pendingMicPeakRMS = 0
             echoGuard.reset()
             commitTracker.reset()
         }
@@ -235,7 +244,7 @@ public final class SpeechTranscriptionService: @unchecked Sendable {
                     emitError("本地 ONNX 启动失败（\(error.localizedDescription)），已自动切回 Apple 原生识别。")
                 }
             } else {
-                emitError("尚未安装本地 ONNX 模型「\(selectedPreset.name)」，已自动切回 Apple 原生识别，请在「设置 → 听窗与 AI」一键下载安装。")
+                emitError("尚未安装本地 ONNX 模型「\(selectedPreset.name)」，已自动切回 Apple 原生识别，请在「设置 → 语音与会议」一键下载安装。")
             }
         }
 
@@ -342,9 +351,30 @@ public final class SpeechTranscriptionService: @unchecked Sendable {
 
     public func appendAudioChunk(_ chunk: SendablePCMChunk, speaker: TranscriptSpeaker) {
         let rms = chunk.rms
-        let levelCb = lock.withLock { onAudioLevel }
-        if rms > 0.0005 {
-            levelCb?(speaker, rms)
+        let now = CFAbsoluteTimeGetCurrent()
+        let throttledLevel: ((@Sendable (TranscriptSpeaker, Float) -> Void), Float)? = lock.withLock {
+            guard let cb = onAudioLevel else { return nil }
+            if speaker == .window {
+                if rms > pendingWindowPeakRMS { pendingWindowPeakRMS = rms }
+                if now - lastWindowLevelEmitAt >= Self.audioLevelEmitInterval {
+                    let peak = pendingWindowPeakRMS
+                    pendingWindowPeakRMS = 0
+                    lastWindowLevelEmitAt = now
+                    return peak > 0.0005 ? (cb, peak) : nil
+                }
+            } else if speaker == .mic {
+                if rms > pendingMicPeakRMS { pendingMicPeakRMS = rms }
+                if now - lastMicLevelEmitAt >= Self.audioLevelEmitInterval {
+                    let peak = pendingMicPeakRMS
+                    pendingMicPeakRMS = 0
+                    lastMicLevelEmitAt = now
+                    return peak > 0.0005 ? (cb, peak) : nil
+                }
+            }
+            return nil
+        }
+        if let (levelCb, peakRMS) = throttledLevel {
+            levelCb(speaker, peakRMS)
         }
 
         if speaker == .window {
@@ -442,7 +472,7 @@ public final class SpeechTranscriptionService: @unchecked Sendable {
             Task.detached(priority: .background) { [weak self] in
                 if let req = try? await AssetInventory.assetInstallationRequest(supporting: [probeModule]) {
                     try? await req.downloadAndInstall()
-                    self?.emitStatus("SpeechAnalyzer 高精度语料已就绪，下次开启听窗自动启用")
+                    self?.emitStatus("SpeechAnalyzer 高精度语料已就绪，下次开启听会自动启用")
                 }
             }
             return false

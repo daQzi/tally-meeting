@@ -340,7 +340,7 @@ public final class LocalONNXModelManager {
                 try await self.downloadAndInstallSpeakerModel(mirrorPrefix: mirrorPrefix)
 
                 self.refreshInventory()
-                self.feedbackMessage = "「\(spk.name)」已安装，下次开启听窗时自动加载"
+                self.feedbackMessage = "「\(spk.name)」已安装，下次开启听会时自动加载"
             } catch is CancellationError {
                 self.feedbackMessage = "已取消声纹模型下载"
             } catch {

@@ -276,14 +276,13 @@ public final class ListenAudioCaptureService: NSObject, SCStreamOutput, SCStream
 
     public func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
         guard type == .audio, sampleBuffer.isValid else { return }
-        let enabled = stateLock.withLock { isWindowCaptureRunning }
-        guard enabled else { return }
+        let (enabled, cb) = stateLock.withLock { (isWindowCaptureRunning, onWindowPCM) }
+        guard enabled, let cb else { return }
 
         guard let pcmBuffer = makePCMBuffer(from: sampleBuffer) else { return }
         guard let converted = convertToStandard16kMono(pcmBuffer, isWindowTrack: true) else { return }
-        let chunk = makeChunk(from: converted, isWindowTrack: true)
-        let cb = stateLock.withLock { onWindowPCM }
-        cb?(chunk)
+        let chunk = makeChunk(from: converted.buffer, isOwnedBuffer: converted.isOwned, isWindowTrack: true)
+        cb(chunk)
     }
 
     public func stream(_ stream: SCStream, didStopWithError error: Error) {
@@ -300,20 +299,19 @@ public final class ListenAudioCaptureService: NSObject, SCStreamOutput, SCStream
     }
 
     private func processIncomingMicBuffer(_ buffer: AVAudioPCMBuffer) {
-        let enabled = stateLock.withLock { isMicCaptureRunning }
-        guard enabled else { return }
+        let (enabled, cb) = stateLock.withLock { (isMicCaptureRunning, onMicPCM) }
+        guard enabled, let cb else { return }
         guard let converted = convertToStandard16kMono(buffer, isWindowTrack: false) else { return }
-        let chunk = makeChunk(from: converted, isWindowTrack: false)
-        let cb = stateLock.withLock { onMicPCM }
-        cb?(chunk)
+        let chunk = makeChunk(from: converted.buffer, isOwnedBuffer: converted.isOwned, isWindowTrack: false)
+        cb(chunk)
     }
 
-    private func convertToStandard16kMono(_ inputBuffer: AVAudioPCMBuffer, isWindowTrack: Bool) -> AVAudioPCMBuffer? {
+    private func convertToStandard16kMono(_ inputBuffer: AVAudioPCMBuffer, isWindowTrack: Bool) -> (buffer: AVAudioPCMBuffer, isOwned: Bool)? {
         let srcFormat = inputBuffer.format
         if srcFormat.sampleRate == standardFormat.sampleRate,
            srcFormat.channelCount == 1,
            srcFormat.commonFormat == .pcmFormatFloat32 {
-            return inputBuffer
+            return (inputBuffer, false)
         }
 
         let converter: AVAudioConverter? = stateLock.withLock {
@@ -358,7 +356,7 @@ public final class ListenAudioCaptureService: NSObject, SCStreamOutput, SCStream
         guard status != .error, error == nil, outputBuffer.frameLength > 0 else {
             return nil
         }
-        return outputBuffer
+        return (outputBuffer, true)
     }
 
     private func makePCMBuffer(from sampleBuffer: CMSampleBuffer) -> AVAudioPCMBuffer? {
@@ -386,41 +384,48 @@ public final class ListenAudioCaptureService: NSObject, SCStreamOutput, SCStream
         return pcmBuffer
     }
 
-    private func makeChunk(from monoFloatBuffer: AVAudioPCMBuffer, isWindowTrack: Bool) -> SendablePCMChunk {
+    private func makeChunk(from monoFloatBuffer: AVAudioPCMBuffer, isOwnedBuffer: Bool, isWindowTrack: Bool) -> SendablePCMChunk {
         let count = Int(monoFloatBuffer.frameLength)
         var samples: [Float] = []
         var rms: Float = 0
 
-        let outBuffer = AVAudioPCMBuffer(
-            pcmFormat: standardFormat,
-            frameCapacity: AVAudioFrameCount(max(1, count))
-        ) ?? monoFloatBuffer
+        let outBuffer: AVAudioPCMBuffer
+        if isOwnedBuffer {
+            outBuffer = monoFloatBuffer
+        } else {
+            outBuffer = AVAudioPCMBuffer(
+                pcmFormat: standardFormat,
+                frameCapacity: AVAudioFrameCount(max(1, count))
+            ) ?? monoFloatBuffer
+        }
 
-        if let srcData = monoFloatBuffer.floatChannelData?[0], count > 0 {
+        if let srcData = monoFloatBuffer.floatChannelData?[0],
+           let dstData = outBuffer.floatChannelData?[0],
+           count > 0 {
             outBuffer.frameLength = AVAudioFrameCount(count)
-            let dstData = outBuffer.floatChannelData?[0]
-            samples = [Float](repeating: 0, count: count)
 
             var preprocess = stateLock.withLock {
                 isWindowTrack ? windowPreprocess : micPreprocess
             }
 
-            // 1. ~80Hz 一阶高通滤波（去除直流偏移与低频轰鸣），保持原始能量包络供 VAD 准确切句
-            //    注：不在逐帧级别做 4x AGC（会造成字词间底噪抽吸并干扰 SenseVoice/Whisper），
-            //    改由下游 STT 服务在整段切分后做温和的整段 RMS 归一化。
+            // 1. ~80Hz 一阶高通滤波（去除直流偏移与低频轰鸣），原地写入已拥有缓冲，再整块拷贝到 [Float]
             let hpAlpha: Float = 0.969
+            var hpPrevX = preprocess.hpPrevX
+            var hpPrevY = preprocess.hpPrevY
             var outSumSq: Float = 0
             for i in 0..<count {
                 let x = srcData[i]
-                let y = hpAlpha * (preprocess.hpPrevY + x - preprocess.hpPrevX)
-                preprocess.hpPrevX = x
-                preprocess.hpPrevY = y
+                let y = hpAlpha * (hpPrevY + x - hpPrevX)
+                hpPrevX = x
+                hpPrevY = y
                 let limited = LocalONNXModelCatalog.softLimit(y)
-                samples[i] = limited
-                dstData?[i] = limited
+                dstData[i] = limited
                 outSumSq += limited * limited
             }
+            preprocess.hpPrevX = hpPrevX
+            preprocess.hpPrevY = hpPrevY
             rms = sqrt(outSumSq / Float(count))
+            samples = Array(UnsafeBufferPointer(start: dstData, count: count))
 
             stateLock.withLock {
                 if isWindowTrack {

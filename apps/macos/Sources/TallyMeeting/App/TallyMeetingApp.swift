@@ -13,6 +13,9 @@ final class TallyMeetingAppDelegate: NSObject, NSApplicationDelegate {
         appState.onShowMainWindow = { [weak self] section, settingsSection in
             self?.showMainWindow(section: section, settingsSection: settingsSection)
         }
+        appState.onAppearanceChanged = { [weak self] in
+            self?.refreshAppearance()
+        }
         showMainWindow(section: .meetingAndQA, settingsSection: nil)
     }
 
@@ -27,6 +30,12 @@ final class TallyMeetingAppDelegate: NSObject, NSApplicationDelegate {
         appState.shutdown()
     }
 
+    func refreshAppearance() {
+        let appearance = ThemeManager.shared.preferredNSAppearance
+        NSApp.appearance = appearance
+        mainWindow?.appearance = appearance
+    }
+
     func showMainWindow(section: MeetingMainSection, settingsSection: MeetingSettingsSection?) {
         appState.selectedMainSection = section
         if let settingsSection {
@@ -39,7 +48,7 @@ final class TallyMeetingAppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         let win = NSWindow(
-            contentRect: CGRect(x: 0, y: 0, width: 1020, height: 688),
+            contentRect: CGRect(x: 0, y: 0, width: 1000, height: 680),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -49,12 +58,12 @@ final class TallyMeetingAppDelegate: NSObject, NSApplicationDelegate {
         win.titlebarAppearsTransparent = true
         win.isMovableByWindowBackground = true
         win.appearance = ThemeManager.shared.preferredNSAppearance
-        win.minSize = NSSize(width: 840, height: 560)
+        win.minSize = NSSize(width: 820, height: 560)
         win.isReleasedWhenClosed = false
         let hosting = NSHostingController(rootView: MeetingMainRootView(appState: appState))
         hosting.sizingOptions = []
         win.contentViewController = hosting
-        win.setContentSize(NSSize(width: 1020, height: 688))
+        win.setContentSize(NSSize(width: 1000, height: 680))
         win.center()
         mainWindow = win
         NSApp.activate(ignoringOtherApps: true)
