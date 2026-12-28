@@ -97,9 +97,19 @@ jobs:
           python3 -c 'import json; json.load(open("shared/brand/theme_tokens.json"))'
 
   build-macos:
-    name: macOS Meeting (Universal arm64+x64 DMG)
+    name: macOS Meeting (${{ matrix.label }})
     needs: validate-shared
-    runs-on: macos-15-intel
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            label: Apple Silicon arm64
+            runner: macos-15
+          - arch: x86_64
+            label: Intel x86_64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
     env:
       TALLY_IGNORE_LOCAL_ENDPOINTS: "1"
     steps:
@@ -159,14 +169,21 @@ jobs:
             echo "APPLE_NOTARY_PROFILE=tally-notary" >> "$GITHUB_ENV"
           fi
 
-      - name: Run macOS unit tests & package Tally Meeting Universal DMG
+      - name: Run macOS unit tests & package Tally Meeting ${{ matrix.arch }} DMG
+        env:
+          TARGET_ARCH: ${{ matrix.arch }}
         run: |
           (
             cd apps/macos
             ./Scripts/run_tests.sh
-            ./Scripts/package_meeting_dmg.sh --universal
+            ./Scripts/package_meeting_dmg.sh --arch "$TARGET_ARCH"
+            ARCHS="$(lipo -archs "build/Tally Meeting.app/Contents/MacOS/TallyMeeting")"
+            if [[ "$ARCHS" != "$TARGET_ARCH" ]]; then
+              echo "ERROR: Expected single-arch $TARGET_ARCH Meeting binary (got: $ARCHS)" >&2
+              exit 1
+            fi
             codesign --verify --deep --strict "build/Tally Meeting.app"
-            if otool -L "build/Tally Meeting.app/Contents/MacOS/TallyMeeting" | grep -qi openuu; then
+            if otool -arch "$TARGET_ARCH" -L "build/Tally Meeting.app/Contents/MacOS/TallyMeeting" | grep -qi openuu; then
               echo "ERROR: Tally Meeting must not link openuu" >&2
               exit 1
             fi
@@ -177,21 +194,23 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/tally-custom-ca.pem"
 
-      - name: Stage macOS release artifacts
+      - name: Stage macOS ${{ matrix.arch }} release artifacts
         if: needs.validate-shared.outputs.tag != ''
+        env:
+          TARGET_ARCH: ${{ matrix.arch }}
         run: |
           mkdir -p dist
-          cp apps/macos/build/Tally-Meeting-v*-macOS-universal.dmg dist/
+          cp "apps/macos/build/Tally-Meeting-v"*"-macOS-${TARGET_ARCH}.dmg" dist/
 
       - uses: actions/upload-artifact@v4
         if: needs.validate-shared.outputs.tag != ''
         with:
-          name: tally-macos
+          name: tally-macos-${{ matrix.arch }}
           retention-days: 7
           compression-level: 0
           if-no-files-found: error
           path: |
-            dist/Tally-Meeting-v*-macOS-universal.dmg
+            dist/Tally-Meeting-v*-macOS-${{ matrix.arch }}.dmg
 
   build-windows:
     name: Windows Meeting (.NET 8 WPF)
@@ -293,12 +312,13 @@ jobs:
           pattern: tally-*
           path: release-packages
           merge-multiple: true
-      - name: Verify both installers and create checksums
+      - name: Verify all installers and create checksums
         run: |
-          mac="Tally-Meeting-$TAG-macOS-universal.dmg"
+          mac_arm="Tally-Meeting-$TAG-macOS-arm64.dmg"
+          mac_x64="Tally-Meeting-$TAG-macOS-x86_64.dmg"
           win="Tally-Meeting-$TAG-Windows-Setup-x64.exe"
           mkdir release
-          for name in "$mac" "$win"; do
+          for name in "$mac_arm" "$mac_x64" "$win"; do
             test -s "release-packages/$name"
             mv "release-packages/$name" release/
           done

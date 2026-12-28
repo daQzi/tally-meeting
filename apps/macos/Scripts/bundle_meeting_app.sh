@@ -12,17 +12,33 @@ if [[ -z "${SDKROOT:-}" ]] && [[ "$(xcode-select -p 2>/dev/null || true)" == "/L
 fi
 
 CONFIG="debug"
-UNIVERSAL=0
+TARGET_ARCH="$(uname -m)"
 LOCAL_TALLY=0
 
-for arg in "$@"; do
-  case "$arg" in
+while [[ $# -gt 0 ]]; do
+  case "$1" in
     --release) CONFIG="release" ;;
-    --universal) UNIVERSAL=1 ;;
+    --universal) TARGET_ARCH="universal" ;;
+    --arm64) TARGET_ARCH="arm64" ;;
+    --x86_64|--x64) TARGET_ARCH="x86_64" ;;
+    --arch)
+      shift
+      TARGET_ARCH="${1:-}"
+      ;;
+    --arch=*)
+      TARGET_ARCH="${1#*=}"
+      ;;
     --local-tally) LOCAL_TALLY=1 ;;
-    *) echo "Unknown option: $arg" >&2; exit 1 ;;
+    *) echo "Unknown option: $1 (supported: --release, --arch <arm64|x86_64|universal>, --arm64, --x86_64, --universal, --local-tally)" >&2; exit 1 ;;
   esac
+  shift
 done
+
+case "$TARGET_ARCH" in
+  arm64|x86_64|universal) ;;
+  x64) TARGET_ARCH="x86_64" ;;
+  *) echo "Unsupported architecture: '$TARGET_ARCH' (expected arm64, x86_64, or universal)" >&2; exit 1 ;;
+esac
 
 DEFAULT_LOCAL_SIGN_IDENTITY="${TALLY_LOCAL_SIGN_IDENTITY:-Tally Local Dev}"
 if [[ "$LOCAL_TALLY" -eq 1 ]]; then
@@ -33,17 +49,17 @@ if [[ "$LOCAL_TALLY" -eq 1 ]]; then
   CODESIGN_IDENTITY="$DEFAULT_LOCAL_SIGN_IDENTITY"
 fi
 
-echo "[bundle_meeting_app] Building TallyMeeting ($CONFIG, universal=$UNIVERSAL)..."
+echo "[bundle_meeting_app] Building TallyMeeting ($CONFIG, arch=$TARGET_ARCH)..."
 EXTRA_LINK_FLAGS=()
 if [[ "$CONFIG" == "release" ]]; then
   EXTRA_LINK_FLAGS=(-Xlinker -dead_strip)
 fi
-if [[ "$UNIVERSAL" -eq 1 ]]; then
+if [[ "$TARGET_ARCH" == "universal" ]]; then
   swift build -c "$CONFIG" --arch arm64 --arch x86_64 ${EXTRA_LINK_FLAGS[@]+"${EXTRA_LINK_FLAGS[@]}"} --product TallyMeeting
   BIN_DIR="$(swift build -c "$CONFIG" --arch arm64 --arch x86_64 --show-bin-path)"
 else
-  swift build -c "$CONFIG" ${EXTRA_LINK_FLAGS[@]+"${EXTRA_LINK_FLAGS[@]}"} --product TallyMeeting
-  BIN_DIR="$(swift build -c "$CONFIG" --show-bin-path)"
+  swift build -c "$CONFIG" --arch "$TARGET_ARCH" ${EXTRA_LINK_FLAGS[@]+"${EXTRA_LINK_FLAGS[@]}"} --product TallyMeeting
+  BIN_DIR="$(swift build -c "$CONFIG" --arch "$TARGET_ARCH" --show-bin-path)"
 fi
 
 BIN_PATH="$BIN_DIR/TallyMeeting"
@@ -65,13 +81,19 @@ if [[ "$CONFIG" == "release" ]]; then
   strip -x "$MACOS_DIR/TallyMeeting" || true
 fi
 
-if [[ "$UNIVERSAL" -eq 1 ]]; then
-  APP_ARCHS="$(lipo -archs "$MACOS_DIR/TallyMeeting")"
+APP_ARCHS="$(lipo -archs "$MACOS_DIR/TallyMeeting")"
+if [[ "$TARGET_ARCH" == "universal" ]]; then
   if [[ "$APP_ARCHS" != *"arm64"* || "$APP_ARCHS" != *"x86_64"* ]]; then
     echo "ERROR: Universal binary missing arm64/x86_64 (got: $APP_ARCHS)" >&2
     exit 1
   fi
+else
+  if [[ "$APP_ARCHS" != "$TARGET_ARCH" ]]; then
+    echo "ERROR: Expected single-arch $TARGET_ARCH binary (got: $APP_ARCHS)" >&2
+    exit 1
+  fi
 fi
+lipo -info "$MACOS_DIR/TallyMeeting"
 
 # Verify zero openuu linkage in standalone Tally Meeting binary
 if otool -L "$MACOS_DIR/TallyMeeting" | grep -iq "openuu"; then

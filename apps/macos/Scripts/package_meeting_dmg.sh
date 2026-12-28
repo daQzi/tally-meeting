@@ -7,21 +7,44 @@ cd "$PROJECT_DIR"
 
 PASS_ARGS=("--release")
 ARCH="$(uname -m)"
-for arg in "$@"; do
-  case "$arg" in
+while [[ $# -gt 0 ]]; do
+  case "$1" in
     --universal)
-      PASS_ARGS+=("--universal")
       ARCH="universal"
+      ;;
+    --arm64)
+      ARCH="arm64"
+      ;;
+    --x86_64|--x64)
+      ARCH="x86_64"
+      ;;
+    --arch)
+      shift
+      ARCH="${1:-}"
+      ;;
+    --arch=*)
+      ARCH="${1#*=}"
       ;;
     --local-tally)
       PASS_ARGS+=("--local-tally")
       ;;
     *)
-      echo "Unknown option: $arg" >&2
+      echo "Unknown option: $1 (supported: --arch <arm64|x86_64|universal>, --arm64, --x86_64, --universal, --local-tally)" >&2
       exit 1
       ;;
   esac
+  shift
 done
+
+case "$ARCH" in
+  arm64|x86_64|universal) ;;
+  x64) ARCH="x86_64" ;;
+  *)
+    echo "Unsupported architecture: '$ARCH' (expected arm64, x86_64, or universal)" >&2
+    exit 1
+    ;;
+esac
+PASS_ARGS+=("--arch" "$ARCH")
 
 "$SCRIPT_DIR/bundle_meeting_app.sh" "${PASS_ARGS[@]}"
 
