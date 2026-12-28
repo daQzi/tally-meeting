@@ -541,9 +541,9 @@ private struct ListenDrawerActiveView: View {
                     Button(action: onStopAndSummarize) {
                         Image(systemName: "doc.text.magnifyingglass")
                             .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(darkPaper.meetingAccentInk)
                             .frame(width: 24, height: 24)
-                            .background(darkPaper.selectedViolet, in: Circle())
+                            .background(darkPaper.meetingAccent, in: Circle())
                     }
                     .buttonStyle(TactilePressButtonStyle())
                     .help(coordinator.activeMode.id == "study" ? "结束监听并整理整节课程笔记" : "结束监听并整理整场会议纪要")
@@ -760,13 +760,13 @@ private struct ListenDrawerActiveView: View {
                 .lineLimit(2)
             Spacer(minLength: 4)
             if isWarning && text.contains("语音识别") {
-                hudMiniAction("去授权", fill: darkPaper.selectedViolet) { onOpenPermissionSettings("speech") }
+                hudMiniAction("去授权", fill: darkPaper.meetingAccent) { onOpenPermissionSettings("speech") }
                     .help("前往系统设置授予语音识别权限")
             } else if isWarning && text.contains("麦克风") {
-                hudMiniAction("去授权", fill: darkPaper.selectedViolet) { onOpenPermissionSettings("mic") }
+                hudMiniAction("去授权", fill: darkPaper.meetingAccent) { onOpenPermissionSettings("mic") }
                     .help("前往系统设置授予麦克风权限")
             } else if isWarning && (text.contains("屏幕录制") || text.contains("录屏") || text.contains("系统录音") || text.localizedCaseInsensitiveContains("TCC")) {
-                hudMiniAction("去授权", fill: darkPaper.selectedViolet) { onOpenPermissionSettings("screen") }
+                hudMiniAction("去授权", fill: darkPaper.meetingAccent) { onOpenPermissionSettings("screen") }
                     .help("前往系统设置授予录屏与系统录音权限")
             }
             Button {
@@ -786,14 +786,15 @@ private struct ListenDrawerActiveView: View {
     }
 
     private func hudMiniAction(_ title: String, symbol: String? = nil, fill: Color? = nil, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        let fg: Color = fill != nil ? darkPaper.meetingAccentInk : .white
+        return Button(action: action) {
             HStack(spacing: 3) {
                 if let symbol {
                     Image(systemName: symbol).font(.system(size: 9.5, weight: .semibold))
                 }
                 Text(title).font(.system(size: 10, weight: .semibold))
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(fg)
             .padding(.horizontal, 8)
             .padding(.vertical, 3.5)
             .background(fill ?? darkPaper.stagePanel, in: Capsule())
@@ -961,16 +962,16 @@ private struct ListenDrawerActiveView: View {
                         if badgeCount > 0 {
                             Text("\(badgeCount)")
                                 .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                                .foregroundStyle(selected ? drawerButtonInk : drawerInk.opacity(0.65))
+                                .foregroundStyle(selected ? darkPaper.meetingAccentInk.opacity(0.85) : drawerInk.opacity(0.65))
                                 .contentTransition(.numericText())
                         }
                     }
-                    .foregroundStyle(selected ? .white : drawerInk.opacity(0.72))
+                    .foregroundStyle(selected ? darkPaper.meetingAccentInk : drawerInk.opacity(0.76))
                     .padding(.horizontal, 9)
                     .padding(.vertical, 3.5)
                     .background(
                         selected
-                            ? darkPaper.selectedViolet
+                            ? darkPaper.meetingAccent
                             : darkPaper.stagePanel,
                         in: Capsule()
                     )
@@ -1233,7 +1234,7 @@ private struct ListenDrawerActiveView: View {
 
             if isSelected {
                 HStack(spacing: 6) {
-                    hudMiniAction("针对这句回答", symbol: "sparkles", fill: darkPaper.selectedViolet) {
+                    hudMiniAction("针对这句回答", symbol: "sparkles", fill: darkPaper.meetingAccent) {
                         coordinator.triggerQuickAction(.answerNow, focusEntry: entry)
                         selectedTranscriptID = nil
                         renamingEntryID = nil
@@ -1283,7 +1284,7 @@ private struct ListenDrawerActiveView: View {
                             .frame(maxWidth: 220)
                             .help("输入姓名并按回车保存，整场同声纹发言都会同步更新")
 
-                        hudMiniAction("保存", fill: darkPaper.selectedViolet) {
+                        hudMiniAction("保存", fill: darkPaper.meetingAccent) {
                             commitRename(for: entry)
                         }
                         .disabled(renameDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -1365,12 +1366,11 @@ private struct ListenDrawerActiveView: View {
         switch entry.speaker {
         case .window:
             let speakers: [Color] = [
-                darkPaper.selectedViolet,
-                Color(red: 0.49, green: 0.68, blue: 0.96),
-                Color(red: 0.45, green: 0.78, blue: 0.72),
+                darkPaper.meetingAccent,
+                darkPaper.stateInfo,
                 darkPaper.stateCaution,
-                Color(red: 0.76, green: 0.62, blue: 0.94),
-                Color(red: 0.71, green: 0.71, blue: 0.76)
+                darkPaper.selectedViolet,
+                darkPaper.stageSecondary
             ]
             let idx = coordinator.speakerColorIndex(for: entry.speakerClusterID)
             return speakers[abs(idx) % speakers.count]
@@ -1399,7 +1399,7 @@ private struct ListenDrawerActiveView: View {
             } else {
                 Image(systemName: "camera.viewfinder")
                     .font(.system(size: 10))
-                    .foregroundStyle(.blue)
+                    .foregroundStyle(darkPaper.stateInfo)
             }
             Text("已追加 \(count) 屏画面（提问时将连同原图交给 AI 分析）")
                 .font(.system(size: 10.5))
@@ -1417,7 +1417,7 @@ private struct ListenDrawerActiveView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 5)
-        .background(Color.blue.opacity(0.14))
+        .background(darkPaper.stateInfo.opacity(0.14))
     }
 
     private var bottomDockSection: some View {
@@ -1458,7 +1458,7 @@ private struct ListenDrawerActiveView: View {
                     .textFieldStyle(.plain)
                     .font(.system(size: 12))
                     .foregroundStyle(drawerInk)
-                    .tint(darkPaper.selectedViolet)
+                    .tint(darkPaper.meetingAccent)
                     .onSubmit {
                         coordinator.submitCustomQuestion()
                     }
@@ -1728,12 +1728,15 @@ private struct CopilotRichAnswerCardView: View {
                     .padding(.horizontal, 11)
                     .padding(.vertical, 6)
                     .background(
-                        paperInk.map { $0.opacity(0.08) } ?? Color(red: 0.21, green: 0.29, blue: 0.47).opacity(0.75),
+                        paperInk.map { $0.opacity(0.08) } ?? BrushedReelTokens.dark.stagePanel,
                         in: RoundedRectangle(cornerRadius: 11, style: .continuous)
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: 11, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.75)
+                            .strokeBorder(
+                                paperInk != nil ? Color.primary.opacity(0.10) : BrushedReelTokens.dark.meetingAccent.opacity(0.32),
+                                lineWidth: 0.75
+                            )
                     )
                     .help(card.questionSummary)
             }
@@ -1742,10 +1745,10 @@ private struct CopilotRichAnswerCardView: View {
                 HStack(spacing: 4) {
                     Image(systemName: "books.vertical")
                         .font(.system(size: 9.5))
-                        .foregroundStyle(BrushedReelTokens.dark.selectedViolet)
+                        .foregroundStyle(BrushedReelTokens.dark.meetingAccent)
                     Text("引用资料：\(card.citedSources.joined(separator: "、"))")
                         .font(.system(size: 10))
-                        .foregroundStyle(BrushedReelTokens.dark.selectedViolet)
+                        .foregroundStyle(BrushedReelTokens.dark.meetingAccent)
                 }
             }
 
@@ -1935,7 +1938,7 @@ private struct ListenInlineSettingsCard: View {
                                     Spacer()
                                     Text(String(format: "%.1f 秒", Double(config.silenceTailMs) / 1000.0))
                                         .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
-                                        .foregroundStyle(BrushedReelTokens.dark.selectedViolet)
+                                        .foregroundStyle(BrushedReelTokens.dark.meetingAccent)
                                 }
                                 Slider(
                                     value: Binding(
@@ -1957,7 +1960,7 @@ private struct ListenInlineSettingsCard: View {
                                     Spacer()
                                     Text("\(Int(config.autoAnswerCooldownSeconds.rounded())) 秒")
                                         .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
-                                        .foregroundStyle(BrushedReelTokens.dark.selectedViolet)
+                                        .foregroundStyle(BrushedReelTokens.dark.meetingAccent)
                                 }
                                 Slider(
                                     value: Binding(

@@ -20,8 +20,8 @@ public partial class MeetingMainWindow : Window
     private readonly CloudAccountService _cloudAccount;
     private readonly ListenEngine _listenEngine;
 
-    private static readonly SolidColorBrush CockpitReadyBrush = CreateFrozenBrush(0x1D, 0xB9, 0x54);
-    private static readonly SolidColorBrush CockpitRecordingBrush = CreateFrozenBrush(0xE5, 0x38, 0x3B);
+    private static readonly SolidColorBrush CockpitReadyBrush = CreateFrozenBrush(0x22, 0xC5, 0x5E);
+    private static readonly SolidColorBrush CockpitRecordingBrush = CreateFrozenBrush(0xEF, 0x44, 0x44);
 
     private static SolidColorBrush CreateFrozenBrush(byte r, byte g, byte b)
     {
@@ -225,15 +225,21 @@ public partial class MeetingMainWindow : Window
         if (latestCard is not null)
         {
             var body = latestCard.IsStreaming ? "正在生成实时要点…" : latestCard.MarkdownAnswer;
-            ListenPreviewText.Text = $"{latestCard.QuestionSummary}\n\n{body}";
+            var markdown = $"### {latestCard.QuestionSummary}\n\n{body}";
+            ListenPreviewHost.Children.Clear();
+            ListenPreviewHost.Children.Add(DingPin.Windows.UI.Controls.MarkdownBlockRenderer.Render(markdown, fontSize: 12.5));
         }
         else if (snap.RecentEntries.Count > 0)
         {
+            ListenPreviewHost.Children.Clear();
             ListenPreviewText.Text = string.Join("\n", snap.RecentEntries.Select(ListenEngine.FormatEntry));
+            ListenPreviewHost.Children.Add(ListenPreviewText);
         }
         else if (!busy)
         {
+            ListenPreviewHost.Children.Clear();
             ListenPreviewText.Text = "开始「会议总结」或「实时解答」后，实时转写与 AI 解答要点将自动显示在这里。";
+            ListenPreviewHost.Children.Add(ListenPreviewText);
         }
     }
 

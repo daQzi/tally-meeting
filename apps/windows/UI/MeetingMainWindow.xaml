@@ -26,16 +26,20 @@
                         Content="隐身开" Style="{StaticResource FluidGhostButtonStyle}"
                         Padding="10,4" Margin="10,0,0,0" FontSize="11.5" VerticalAlignment="Center" />
 
-                <WrapPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                    <Button x:Name="NavListenBtn" Tag="listen" Click="OnNavClicked" Content="工作台"
-                            Style="{StaticResource FluidGhostButtonStyle}" Padding="12,4" Margin="0,0,5,0" />
-                    <Button x:Name="NavSpeechBtn" Tag="speech" Click="OnNavClicked" Content="本地语音"
-                            Style="{StaticResource FluidGhostButtonStyle}" Padding="12,4" Margin="0,0,5,0" />
-                    <Button x:Name="NavAiBtn" Tag="ai" Click="OnNavClicked" Content="AI 模型"
-                            Style="{StaticResource FluidGhostButtonStyle}" Padding="12,4" Margin="0,0,5,0" />
-                    <Button x:Name="NavAccountBtn" Tag="account" Click="OnNavClicked" Content="设置与账号"
-                            Style="{StaticResource FluidGhostButtonStyle}" Padding="12,4" />
-                </WrapPanel>
+                <Border HorizontalAlignment="Center" VerticalAlignment="Center"
+                        Background="{DynamicResource DpRecessedBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
+                        BorderThickness="1" CornerRadius="10" Padding="3">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="NavListenBtn" Tag="listen" Click="OnNavClicked" Content="工作台"
+                                Style="{StaticResource FluidGhostButtonStyle}" Padding="12,4" Margin="0,0,2,0" />
+                        <Button x:Name="NavSpeechBtn" Tag="speech" Click="OnNavClicked" Content="本地语音"
+                                Style="{StaticResource FluidGhostButtonStyle}" Padding="12,4" Margin="0,0,2,0" />
+                        <Button x:Name="NavAiBtn" Tag="ai" Click="OnNavClicked" Content="AI 模型"
+                                Style="{StaticResource FluidGhostButtonStyle}" Padding="12,4" Margin="0,0,2,0" />
+                        <Button x:Name="NavAccountBtn" Tag="account" Click="OnNavClicked" Content="设置与账号"
+                                Style="{StaticResource FluidGhostButtonStyle}" Padding="12,4" />
+                    </StackPanel>
+                </Border>
             </DockPanel>
         </Border>
 
@@ -46,59 +50,73 @@
             <!-- 1. Flight Deck Meeting Summary & Live Q&A Workbench -->
             <ScrollViewer x:Name="ListenPanel" VerticalScrollBarVisibility="Auto">
                 <StackPanel MaxWidth="920">
-                    <!-- Dark Cockpit Stage Header -->
-                    <Border CornerRadius="16" BorderBrush="#3A3A3F" BorderThickness="1" Padding="20,16" Margin="0,0,0,16">
+                    <!-- Tally Instrument Dark Cockpit Stage Header -->
+                    <Border CornerRadius="18" BorderBrush="{DynamicResource DpStageHairlineBrush}" BorderThickness="1" Padding="20,16" Margin="0,0,0,16">
                         <Border.Background>
                             <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                <GradientStop Color="#262436" Offset="0.0" />
-                                <GradientStop Color="#1C1C1E" Offset="0.6" />
-                                <GradientStop Color="#1C1C1E" Offset="1.0" />
+                                <GradientStop Color="#1B2032" Offset="0.0" />
+                                <GradientStop Color="#141518" Offset="0.58" />
+                                <GradientStop Color="#111216" Offset="1.0" />
                             </LinearGradientBrush>
                         </Border.Background>
                         <DockPanel>
-                            <Border DockPanel.Dock="Right" Background="#2A2A2E" BorderBrush="#3A3A3F" BorderThickness="1"
-                                    CornerRadius="12" Padding="10,4" VerticalAlignment="Center">
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Ellipse x:Name="CockpitStateDot" Width="7" Height="7" Fill="#1DB954" Stroke="#FFFFFF" StrokeThickness="1" Margin="0,0,6,0" />
-                                    <TextBlock x:Name="CockpitStateText" Text="FREE · READY" FontSize="11" FontWeight="SemiBold" Foreground="#FFFFFF" />
-                                </StackPanel>
-                            </Border>
+                            <StackPanel DockPanel.Dock="Right" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                <Border Background="{DynamicResource DpStagePanelBrush}" BorderBrush="{DynamicResource DpStageHairlineBrush}" BorderThickness="1"
+                                        CornerRadius="12" Padding="10,4" HorizontalAlignment="Right">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Ellipse x:Name="CockpitStateDot" Width="7" Height="7" Fill="#22C55E" Stroke="#FFFFFF" StrokeThickness="1" Margin="0,0,6,0" />
+                                        <TextBlock x:Name="CockpitStateText" Text="FREE · READY" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource DpStageInkBrush}" />
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
                             <StackPanel>
-                                <TextBlock Text="DUAL-TRACK MEETING STUDIO" FontSize="10" FontWeight="Medium" Foreground="#77768A" Margin="0,0,0,4" />
-                                <TextBlock Text="随时开听，安静出纪要" FontSize="20" FontWeight="Bold" Foreground="#FFFFFF" />
+                                <TextBlock Text="DUAL-TRACK MEETING STUDIO" FontSize="10" FontWeight="Medium" Foreground="{DynamicResource DpStageTertiaryBrush}" Margin="0,0,0,4" />
+                                <TextBlock Text="随时开听，安静出纪要" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource DpStageInkBrush}" />
                                 <TextBlock Text="系统声音与麦克风双轨端侧转写 · 结构化纪要 · 防录屏隐身实时解答"
-                                           FontSize="12" Foreground="#B5B4C2" Margin="0,4,0,0" TextWrapping="Wrap" />
+                                           FontSize="12" Foreground="{DynamicResource DpStageSecondaryBrush}" Margin="0,4,0,0" TextWrapping="Wrap" />
                             </StackPanel>
                         </DockPanel>
                     </Border>
 
-                    <!-- Dual Hero Mode Cards -->
+                    <!-- Dual Hero Mode Cards (aligned bottom buttons) -->
                     <UniformGrid Columns="2" Margin="0,0,0,14">
                         <Border Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
-                                BorderThickness="1" CornerRadius="16" Padding="18" Margin="0,0,7,0">
-                            <StackPanel>
-                                <TextBlock Text="MEETING SUMMARY" FontSize="10" FontWeight="Medium" Foreground="{DynamicResource DpMutedBrush}" Margin="0,0,0,2" />
-                                <TextBlock Text="会议总结" FontSize="16.5" FontWeight="Bold" />
-                                <TextBlock Text="听完自动出结构化纪要、待办清单与跟进要点，支持系统声音与麦克风双轨端侧转写。"
-                                           Foreground="{DynamicResource DpMutedBrush}" FontSize="12.5" TextWrapping="Wrap" Margin="0,6,0,14" />
-                                <Button x:Name="StartSummaryBtn" Content="开始会议总结" Click="OnStartSummaryClicked" Style="{StaticResource FluidPrimaryButtonStyle}" />
-                            </StackPanel>
+                                BorderThickness="1" CornerRadius="14" Padding="18" Margin="0,0,7,0">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <StackPanel Grid.Row="0" Margin="0,0,0,14">
+                                    <TextBlock Text="MEETING SUMMARY" FontSize="10" FontWeight="Medium" Foreground="{DynamicResource DpMutedBrush}" Margin="0,0,0,2" />
+                                    <TextBlock Text="会议总结" FontSize="16.5" FontWeight="Bold" />
+                                    <TextBlock Text="听完自动出结构化纪要、待办清单与跟进要点，支持系统声音与麦克风双轨端侧转写。"
+                                               Foreground="{DynamicResource DpMutedBrush}" FontSize="12.5" TextWrapping="Wrap" Margin="0,6,0,0" />
+                                </StackPanel>
+                                <Button x:Name="StartSummaryBtn" Grid.Row="1" Content="开始会议总结" Click="OnStartSummaryClicked" Style="{StaticResource FluidPrimaryButtonStyle}" />
+                            </Grid>
                         </Border>
                         <Border Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
-                                BorderThickness="1" CornerRadius="16" Padding="18" Margin="7,0,0,0">
-                            <StackPanel>
-                                <TextBlock Text="STEALTH LIVE Q&amp;A" FontSize="10" FontWeight="Medium" Foreground="{DynamicResource DpMutedBrush}" Margin="0,0,0,2" />
-                                <TextBlock Text="实时解答" FontSize="16.5" FontWeight="Bold" />
-                                <TextBlock Text="边听边出答案，关键提问不卡壳；支持开启防共享隐身避免出现在屏幕录制中。"
-                                           Foreground="{DynamicResource DpMutedBrush}" FontSize="12.5" TextWrapping="Wrap" Margin="0,6,0,14" />
-                                <Button x:Name="StartLiveQaBtn" Content="开启实时解答（边听边答）" Click="OnStartLiveQaClicked" Style="{StaticResource FluidPrimaryButtonStyle}" />
-                            </StackPanel>
+                                BorderThickness="1" CornerRadius="14" Padding="18" Margin="7,0,0,0">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <StackPanel Grid.Row="0" Margin="0,0,0,14">
+                                    <TextBlock Text="STEALTH LIVE Q&amp;A" FontSize="10" FontWeight="Medium" Foreground="{DynamicResource DpMutedBrush}" Margin="0,0,0,2" />
+                                    <TextBlock Text="实时解答" FontSize="16.5" FontWeight="Bold" />
+                                    <TextBlock Text="边听边出答案，关键提问不卡壳；支持开启防共享隐身避免出现在屏幕录制中。"
+                                               Foreground="{DynamicResource DpMutedBrush}" FontSize="12.5" TextWrapping="Wrap" Margin="0,6,0,0" />
+                                </StackPanel>
+                                <Button x:Name="StartLiveQaBtn" Grid.Row="1" Content="开启实时解答（边听边答）" Click="OnStartLiveQaClicked" Style="{StaticResource FluidPrimaryButtonStyle}" />
+                            </Grid>
                         </Border>
                     </UniformGrid>
 
                     <!-- Live Transcript & Answer Surface -->
                     <Border Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
-                            BorderThickness="1" CornerRadius="16" Padding="18">
+                            BorderThickness="1" CornerRadius="14" Padding="18">
                         <StackPanel>
                             <DockPanel Margin="0,0,0,10">
                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
@@ -113,11 +131,13 @@
                                                FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,2,0,0" />
                                 </StackPanel>
                             </DockPanel>
-                            <Border Background="{DynamicResource DpRecessedBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
-                                    BorderThickness="1" CornerRadius="12" Padding="14" MinHeight="200">
-                                <TextBlock x:Name="ListenPreviewText"
-                                           Text="开始「会议总结」或「实时解答」后，实时转写与 AI 解答要点将自动显示在这里。"
-                                           Foreground="{DynamicResource DpMutedBrush}" FontSize="12.5" LineHeight="20" TextWrapping="Wrap" />
+                            <Border Background="{DynamicResource DpElevatedBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
+                                    BorderThickness="1" CornerRadius="10" Padding="14" MinHeight="200">
+                                <StackPanel x:Name="ListenPreviewHost">
+                                    <TextBlock x:Name="ListenPreviewText"
+                                               Text="开始「会议总结」或「实时解答」后，实时转写与 AI 解答要点将自动显示在这里。"
+                                               Foreground="{DynamicResource DpMutedBrush}" FontSize="12.5" LineHeight="20" TextWrapping="Wrap" />
+                                </StackPanel>
                             </Border>
                         </StackPanel>
                     </Border>
@@ -236,76 +256,137 @@
             </ScrollViewer>
         </Grid>
 
-        <!-- Native Full-Window Flight Deck Login-First Gate (Free-tier, zero paywall; aligned with Tally Agent) -->
-        <Grid x:Name="CloudLoginGate" Grid.RowSpan="2" Background="{DynamicResource DpCanvasBrush}"
+        <!-- Native Full-Window 45/55 Architectural Split Login Gate (Free-tier, Acoustic Teal) -->
+        <Grid x:Name="CloudLoginGate" Grid.RowSpan="2" Background="{DynamicResource DpSurfaceBrush}"
               Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle">
-            <Border HorizontalAlignment="Center" VerticalAlignment="Center" Width="416" Margin="18"
-                    Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
-                    BorderThickness="1" CornerRadius="18">
-                <StackPanel>
-                    <!-- Flight Deck Dark Cockpit Stage Header -->
-                    <Border CornerRadius="17,17,0,0" Padding="20,18">
-                        <Border.Background>
-                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                <GradientStop Color="#262436" Offset="0.0" />
-                                <GradientStop Color="#1C1C1E" Offset="0.6" />
-                                <GradientStop Color="#1C1C1E" Offset="1.0" />
-                            </LinearGradientBrush>
-                        </Border.Background>
-                        <StackPanel>
-                            <DockPanel Margin="0,0,0,6">
-                                <Border DockPanel.Dock="Right" Background="#2A2A2E" BorderBrush="#3A3A3F" BorderThickness="1"
-                                        CornerRadius="10" Padding="8,2" VerticalAlignment="Center">
-                                    <StackPanel Orientation="Horizontal">
-                                        <Ellipse Width="6" Height="6" Fill="#1DB954" Stroke="#FFFFFF" StrokeThickness="1" Margin="0,0,5,0" />
-                                        <TextBlock Text="FREE · Online" FontSize="10.5" FontWeight="SemiBold" Foreground="#FFFFFF" />
-                                    </StackPanel>
-                                </Border>
-                                <TextBlock Text="MEETING &amp; LIVE QA" FontSize="10" FontWeight="Medium" Foreground="#77768A" VerticalAlignment="Center" />
-                            </DockPanel>
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <Image Source="pack://application:,,,/Resources/TallyMeeting.png" Height="26" Width="26" Margin="0,0,9,0" Stretch="Uniform"
-                                       RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="Tally Meeting" />
-                                <TextBlock Text="Tally Meeting" FontSize="23" FontWeight="Bold" Foreground="#FFFFFF" VerticalAlignment="Center" />
-                            </StackPanel>
-                            <TextBlock Text="与 Tally Agent 共用账号 · 会议总结与隐身实时解答全量免费" FontSize="12"
-                                       Foreground="#B5B4C2" Margin="0,4,0,0" TextWrapping="Wrap" />
-                        </StackPanel>
-                    </Border>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="45*" MinWidth="320" MaxWidth="430" />
+                <ColumnDefinition Width="55*" />
+            </Grid.ColumnDefinitions>
 
-                    <!-- Capsule Mode Switcher -->
-                    <Border Background="{DynamicResource DpElevatedBrush}" CornerRadius="12" Margin="20,16,20,0" Padding="3">
+            <!-- Left 45% Matte Studio Stage -->
+            <Border Grid.Column="0" BorderBrush="#18FFFFFF" BorderThickness="0,0,1,0">
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="#161A24" Offset="0.0" />
+                        <GradientStop Color="#111216" Offset="0.62" />
+                        <GradientStop Color="#0F1115" Offset="1.0" />
+                    </LinearGradientBrush>
+                </Border.Background>
+                <Grid>
+                    <Rectangle IsHitTestVisible="False">
+                        <Rectangle.Fill>
+                            <RadialGradientBrush Center="0.86,0.12" GradientOrigin="0.86,0.12" RadiusX="0.75" RadiusY="0.62">
+                                <GradientStop Color="#242DD4A8" Offset="0.0" />
+                                <GradientStop Color="#002DD4A8" Offset="1.0" />
+                            </RadialGradientBrush>
+                        </Rectangle.Fill>
+                    </Rectangle>
+                    <DockPanel Margin="30,36,30,28" LastChildFill="True">
+                        <!-- Top Brand Lockup -->
+                        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Image Source="pack://application:,,,/Resources/TallyMeeting.png" Height="36" Width="36" Margin="0,0,11,0" Stretch="Uniform"
+                                   RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="Tally Meeting" />
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Tally Meeting" FontSize="15.5" FontWeight="SemiBold" Foreground="#F4F5F8" />
+                                <TextBlock Text="随时开听，安静出纪要" FontSize="11.5" Foreground="#8C919F" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <!-- Bottom 2 Clean Bullets -->
+                        <StackPanel DockPanel.Dock="Bottom" Margin="0,18,0,0">
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                <Ellipse Width="5" Height="5" Fill="#2DD4A8" VerticalAlignment="Top" Margin="0,6,8,0" />
+                                <TextBlock Text="系统声音与麦克风双轨端侧离线转写，录音不离开本机" FontSize="12" Foreground="#A3A8B8" TextWrapping="Wrap" Width="280" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <Ellipse Width="5" Height="5" Fill="#2DD4A8" VerticalAlignment="Top" Margin="0,6,8,0" />
+                                <TextBlock Text="与 Tally Agent 共用免费账号 · 支持防共享隐身实时解答" FontSize="12" Foreground="#A3A8B8" TextWrapping="Wrap" Width="280" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <!-- Middle One Crafted Acoustic Moment Card -->
+                        <Border VerticalAlignment="Center" Background="#0AFFFFFF" BorderBrush="#18FFFFFF"
+                                BorderThickness="1" CornerRadius="14" Padding="16" Margin="0,20">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,14">
+                                    <TextBlock DockPanel.Dock="Right" Text="00:18:42" FontFamily="Consolas" FontSize="11.5" Foreground="#8C919F" />
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Ellipse Width="6" Height="6" Fill="#2DD4A8" Margin="0,0,6,0" />
+                                        <TextBlock Text="双轨实时转写 · 端侧离线" FontSize="11.5" FontWeight="Medium" Foreground="#D6DAE6" />
+                                    </StackPanel>
+                                </DockPanel>
+                                <UniformGrid Rows="1" Height="34" Margin="0,0,0,14">
+                                    <Border Width="4" Height="10" CornerRadius="2" Background="#38FFFFFF" VerticalAlignment="Center" />
+                                    <Border Width="4" Height="22" CornerRadius="2" Background="#38FFFFFF" VerticalAlignment="Center" />
+                                    <Border Width="4" Height="16" CornerRadius="2" Background="#38FFFFFF" VerticalAlignment="Center" />
+                                    <Border Width="4" Height="30" CornerRadius="2" Background="#2DD4A8" VerticalAlignment="Center" />
+                                    <Border Width="4" Height="18" CornerRadius="2" Background="#38FFFFFF" VerticalAlignment="Center" />
+                                    <Border Width="4" Height="26" CornerRadius="2" Background="#38FFFFFF" VerticalAlignment="Center" />
+                                    <Border Width="4" Height="34" CornerRadius="2" Background="#2DD4A8" VerticalAlignment="Center" />
+                                    <Border Width="4" Height="14" CornerRadius="2" Background="#38FFFFFF" VerticalAlignment="Center" />
+                                    <Border Width="4" Height="24" CornerRadius="2" Background="#38FFFFFF" VerticalAlignment="Center" />
+                                    <Border Width="4" Height="28" CornerRadius="2" Background="#2DD4A8" VerticalAlignment="Center" />
+                                    <Border Width="4" Height="16" CornerRadius="2" Background="#38FFFFFF" VerticalAlignment="Center" />
+                                    <Border Width="4" Height="22" CornerRadius="2" Background="#38FFFFFF" VerticalAlignment="Center" />
+                                    <Border Width="4" Height="28" CornerRadius="2" Background="#2DD4A8" VerticalAlignment="Center" />
+                                    <Border Width="4" Height="12" CornerRadius="2" Background="#38FFFFFF" VerticalAlignment="Center" />
+                                    <Border Width="4" Height="18" CornerRadius="2" Background="#38FFFFFF" VerticalAlignment="Center" />
+                                    <Border Width="4" Height="10" CornerRadius="2" Background="#38FFFFFF" VerticalAlignment="Center" />
+                                </UniformGrid>
+                                <TextBlock Text="要点 · 本周发布 v0.2，确认端侧语音识别准确率与会后纪要模板。"
+                                           FontSize="12" Foreground="#A3A8B8" TextWrapping="Wrap" LineHeight="18" />
+                            </StackPanel>
+                        </Border>
+                    </DockPanel>
+                </Grid>
+            </Border>
+
+            <!-- Right 55% Calm Focused Auth Surface -->
+            <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
+                <StackPanel Width="320" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="32">
+                    <TextBlock Text="登录账号" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource DpInkBrush}" />
+                    <TextBlock Text="使用 Tally 账号登录，会议总结与隐身实时解答全量免费" FontSize="13"
+                               Foreground="{DynamicResource DpMutedBrush}" TextWrapping="Wrap" Margin="0,5,0,22" />
+
+                    <!-- Clean Recessed Mode Switcher -->
+                    <Border Background="{DynamicResource DpRecessedBrush}" CornerRadius="10" Margin="0,0,0,18" Padding="3">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
                             <RadioButton x:Name="LoginSignInRadio" Grid.Column="0" Content="登录账号" IsChecked="True"
-                                         Checked="OnLoginModeChanged" HorizontalContentAlignment="Center" Padding="0,7" FontWeight="SemiBold" />
+                                         Style="{StaticResource FluidSegmentedRadioStyle}" Checked="OnLoginModeChanged" />
                             <RadioButton x:Name="LoginRegisterRadio" Grid.Column="1" Content="注册新账号"
-                                         Checked="OnLoginModeChanged" HorizontalContentAlignment="Center" Padding="0,7" FontWeight="SemiBold" />
+                                         Style="{StaticResource FluidSegmentedRadioStyle}" Checked="OnLoginModeChanged" />
                         </Grid>
                     </Border>
 
-                    <StackPanel Margin="20,14,20,20">
-                        <TextBlock Text="用户名（4-32 位字母 / 数字 / 下划线）" FontSize="11.5" FontWeight="Medium" Foreground="{DynamicResource DpMutedBrush}" Margin="0,0,0,5" />
-                        <TextBox x:Name="LoginUserBox" Padding="10,8" Margin="0,0,0,12" BorderBrush="{DynamicResource DpBorderBrush}" BorderThickness="1"
-                                 Background="{DynamicResource DpCanvasBrush}" Foreground="{DynamicResource DpInkBrush}" />
-                        <TextBlock Text="密码（6-18 位字符）" FontSize="11.5" FontWeight="Medium" Foreground="{DynamicResource DpMutedBrush}" Margin="0,0,0,5" />
-                        <PasswordBox x:Name="LoginPasswordBox" Padding="10,8" Margin="0,0,0,12" BorderBrush="{DynamicResource DpBorderBrush}" BorderThickness="1"
-                                     Background="{DynamicResource DpCanvasBrush}" Foreground="{DynamicResource DpInkBrush}" />
-                        <StackPanel x:Name="LoginConfirmRow" Visibility="Collapsed" Margin="0,0,0,12">
-                            <TextBlock Text="确认密码" FontSize="11.5" FontWeight="Medium" Foreground="{DynamicResource DpMutedBrush}" Margin="0,0,0,5" />
-                            <PasswordBox x:Name="LoginConfirmBox" Padding="10,8" BorderBrush="{DynamicResource DpBorderBrush}" BorderThickness="1"
-                                         Background="{DynamicResource DpCanvasBrush}" Foreground="{DynamicResource DpInkBrush}" />
-                        </StackPanel>
-                        <TextBlock x:Name="LoginStatusText" FontSize="12" FontWeight="Medium" Foreground="#E5383B"
-                                   Margin="0,0,0,12" TextWrapping="Wrap" />
-                        <Button x:Name="LoginSubmitBtn" Content="登录并进入工作台" Click="OnSubmitLoginClicked"
-                                Style="{StaticResource FluidPrimaryButtonStyle}" Padding="14,10" />
+                    <TextBlock Text="用户名" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource DpMutedBrush}" Margin="0,0,0,5" />
+                    <TextBox x:Name="LoginUserBox" Padding="11,9" Margin="0,0,0,14" BorderBrush="{DynamicResource DpBorderBrush}" BorderThickness="1"
+                             Background="{DynamicResource DpElevatedBrush}" Foreground="{DynamicResource DpInkBrush}" />
+
+                    <TextBlock Text="密码" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource DpMutedBrush}" Margin="0,0,0,5" />
+                    <PasswordBox x:Name="LoginPasswordBox" Padding="11,9" Margin="0,0,0,14" BorderBrush="{DynamicResource DpBorderBrush}" BorderThickness="1"
+                                 Background="{DynamicResource DpElevatedBrush}" Foreground="{DynamicResource DpInkBrush}" />
+
+                    <StackPanel x:Name="LoginConfirmRow" Visibility="Collapsed" Margin="0,0,0,14">
+                        <TextBlock Text="确认密码" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource DpMutedBrush}" Margin="0,0,0,5" />
+                        <PasswordBox x:Name="LoginConfirmBox" Padding="11,9" BorderBrush="{DynamicResource DpBorderBrush}" BorderThickness="1"
+                                     Background="{DynamicResource DpElevatedBrush}" Foreground="{DynamicResource DpInkBrush}" />
                     </StackPanel>
+
+                    <TextBlock x:Name="LoginStatusText" FontSize="12" FontWeight="Medium" Foreground="#E5484D"
+                               Margin="0,0,0,10" TextWrapping="Wrap" />
+
+                    <Button x:Name="LoginSubmitBtn" Content="登录并进入工作台" Click="OnSubmitLoginClicked"
+                            Style="{StaticResource FluidPrimaryButtonStyle}" Padding="14,11" Margin="0,2,0,0" />
+
+                    <TextBlock Text="四端共享 Tally Cloud 账号 · 不占用远控主机名额" FontSize="11.5"
+                               Foreground="{DynamicResource DpMutedBrush}" Opacity="0.78" Margin="0,20,0,0" />
                 </StackPanel>
-            </Border>
+            </ScrollViewer>
         </Grid>
     </Grid>
 </Window>

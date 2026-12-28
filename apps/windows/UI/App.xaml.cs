@@ -20,6 +20,7 @@ public partial class App : Application
         _settings = new MeetingSettingsStore();
         _secrets = new DpapiSecretStore("TallyMeeting");
         L10nService.Instance.SetLanguageCode(_settings.Current.LanguageCode);
+        ThemeService.Instance.UseMeetingAccent = true;
         ThemeService.Instance.Apply(_settings.Current.AppearanceMode, _settings.Current.ThemePreset);
 
         // Tally Meeting shares Tally Cloud login as a free-tier client and NEVER registers remote hosts.

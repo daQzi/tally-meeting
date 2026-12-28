@@ -61,10 +61,10 @@ struct MeetingSettingsView: View {
                                 Text(sec.title)
                                     .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
                             }
-                            .foregroundStyle(selected ? .white : paper.secondary)
+                            .foregroundStyle(selected ? paper.meetingAccentInk : paper.secondary)
                             .padding(.horizontal, 11)
                             .frame(height: 28)
-                            .background(selected ? paper.selectedViolet : Color.clear, in: Capsule())
+                            .background(selected ? paper.meetingAccent : Color.clear, in: Capsule())
                         }
                         .buttonStyle(.plain)
                     }
@@ -210,11 +210,11 @@ struct MeetingSettingsView: View {
                                         Spacer()
                                         Text(hasStored ? "已存 Key" : preset.badge)
                                             .font(.system(size: 9.5, weight: .semibold))
-                                            .foregroundStyle(selected ? .white : (hasStored ? paper.stateOk : paper.selectedViolet))
+                                            .foregroundStyle(selected ? paper.meetingAccentInk : (hasStored ? paper.stateOk : paper.meetingAccent))
                                             .padding(.horizontal, 6)
                                             .padding(.vertical, 2)
                                             .background(
-                                                selected ? paper.selectedViolet : (hasStored ? paper.stateOk.opacity(0.14) : paper.selectedViolet.opacity(0.14)),
+                                                selected ? paper.meetingAccent : (hasStored ? paper.stateOk.opacity(0.14) : paper.meetingAccentSoft),
                                                 in: Capsule()
                                             )
                                     }
@@ -226,12 +226,12 @@ struct MeetingSettingsView: View {
                                 .padding(11)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .background(
-                                    selected ? paper.selectedViolet.opacity(colorScheme == .dark ? 0.16 : 0.08) : paper.plateTop,
+                                    selected ? paper.meetingAccentSoft : paper.plateTop,
                                     in: RoundedRectangle(cornerRadius: 10, style: .continuous)
                                 )
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .strokeBorder(selected ? paper.selectedViolet : paper.engraveDark, lineWidth: selected ? 1.2 : 0.7)
+                                        .strokeBorder(selected ? paper.meetingAccent : paper.engraveDark, lineWidth: selected ? 1.2 : 0.7)
                                 )
                             }
                             .buttonStyle(TactilePressButtonStyle())
@@ -585,12 +585,12 @@ struct MeetingSettingsView: View {
             ) {
                 HStack(spacing: 12) {
                     Circle()
-                        .fill(paper.selectedViolet.opacity(colorScheme == .dark ? 0.22 : 0.14))
+                        .fill(paper.meetingAccentSoft)
                         .frame(width: 34, height: 34)
                         .overlay {
                             Text(initial.isEmpty ? "T" : initial)
                                 .font(.system(size: 13, weight: .bold))
-                                .foregroundStyle(paper.selectedViolet)
+                                .foregroundStyle(paper.meetingAccent)
                         }
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 8) {
@@ -867,7 +867,7 @@ struct MeetingSettingsView: View {
                     }
                     ProgressView(value: manager.downloadProgress)
                         .progressViewStyle(.linear)
-                        .tint(paper.selectedViolet)
+                        .tint(paper.meetingAccent)
                 }
             }
 

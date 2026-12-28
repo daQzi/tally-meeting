@@ -149,7 +149,7 @@ struct MeetingAndQAHomeView: View {
                     let activeBar = idx == 4 || idx == 8
                     ctx.fill(
                         Path(roundedRect: rect, cornerRadius: 1.5),
-                        with: .color(activeBar ? stateColor.opacity(listening ? 0.92 : 0.62) : Color.white.opacity(0.18 + Double(idx % 3) * 0.08))
+                        with: .color(activeBar ? BrushedReelTokens.dark.meetingAccent.opacity(listening ? 0.96 : 0.72) : Color.white.opacity(0.18 + Double(idx % 3) * 0.08))
                     )
                 }
             }
@@ -160,7 +160,7 @@ struct MeetingAndQAHomeView: View {
                     Text("DUAL-TRACK MEETING STUDIO")
                         .font(.system(size: 10, weight: .medium))
                         .tracking(0.8)
-                        .foregroundStyle(Color(red: 0.47, green: 0.46, blue: 0.54))
+                        .foregroundStyle(BrushedReelTokens.dark.stageTertiary)
 
                     HStack(spacing: 10) {
                         Text(listening ? "\(appState.activeModeLabel)进行中" : "随时开听，安静出纪要")
@@ -185,15 +185,15 @@ struct MeetingAndQAHomeView: View {
 
                     HStack(spacing: 12) {
                         Label(sttEngineDisplayName, systemImage: "waveform")
-                        Text("·").foregroundStyle(Color(red: 0.47, green: 0.46, blue: 0.54))
+                        Text("·").foregroundStyle(BrushedReelTokens.dark.stageTertiary)
                         Label(aiProviderDisplayName, systemImage: "cpu")
                         if appState.isStealthEnabled {
-                            Text("·").foregroundStyle(Color(red: 0.47, green: 0.46, blue: 0.54))
+                            Text("·").foregroundStyle(BrushedReelTokens.dark.stageTertiary)
                             Label("共享隐身已开启", systemImage: "eye.slash")
                         }
                     }
                     .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(Color(red: 0.71, green: 0.71, blue: 0.76))
+                    .foregroundStyle(BrushedReelTokens.dark.stageSecondary)
                 }
 
                 Spacer(minLength: 12)
@@ -299,9 +299,9 @@ struct MeetingAndQAHomeView: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, minHeight: 214, alignment: .topLeading)
-        .background(paper.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(paper.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .strokeBorder(isRunning ? paper.stateAlert.opacity(0.5) : paper.engraveDark, lineWidth: isRunning ? 1 : 0.6)
         )
     }
@@ -360,10 +360,10 @@ struct MeetingAndQAHomeView: View {
                         } label: {
                             Text(len.displayName)
                                 .font(.system(size: 11, weight: selected ? .semibold : .medium))
-                                .foregroundStyle(selected ? .white : paper.secondary)
+                                .foregroundStyle(selected ? paper.meetingAccentInk : paper.secondary)
                                 .padding(.horizontal, 8)
                                 .frame(height: 22)
-                                .background(selected ? paper.selectedViolet : Color.clear, in: Capsule())
+                                .background(selected ? paper.meetingAccent : Color.clear, in: Capsule())
                         }
                         .buttonStyle(.plain)
                     }
@@ -387,10 +387,10 @@ struct MeetingAndQAHomeView: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, minHeight: 214, alignment: .topLeading)
-        .background(paper.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(paper.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(isRunning ? paper.stateOk.opacity(0.55) : paper.engraveDark, lineWidth: isRunning ? 1 : 0.6)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(isRunning ? paper.meetingAccent.opacity(0.55) : paper.engraveDark, lineWidth: isRunning ? 1 : 0.6)
         )
     }
 
@@ -445,7 +445,7 @@ struct MeetingAndQAHomeView: View {
                         } label: {
                             HStack(spacing: 10) {
                                 Circle()
-                                    .fill(paper.selectedViolet.opacity(0.75))
+                                    .fill(paper.meetingAccent.opacity(0.85))
                                     .frame(width: 6, height: 6)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(session.windowTitle)
@@ -483,11 +483,11 @@ struct MeetingAndQAHomeView: View {
                         HStack {
                             Text("查看全部历史会议（\(coordinator.pastSessions.count)）")
                                 .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                                .foregroundStyle(paper.selectedViolet)
+                                .foregroundStyle(paper.meetingAccent)
                             Spacer()
                             Image(systemName: "arrow.right")
                                 .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(paper.selectedViolet)
+                                .foregroundStyle(paper.meetingAccent)
                         }
                         .padding(.horizontal, 16)
                         .frame(height: 40)
@@ -497,9 +497,9 @@ struct MeetingAndQAHomeView: View {
                 }
             }
         }
-        .background(paper.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(paper.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .strokeBorder(paper.engraveDark, lineWidth: 0.6)
         )
     }

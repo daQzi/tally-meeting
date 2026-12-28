@@ -73,9 +73,16 @@ struct MarkdownRichTextView: View {
     var collapsible: Bool = false
     var collapsedBlockLimit: Int = 6
 
+    @Environment(\.colorScheme) private var colorScheme
     @State private var expanded = false
 
-    private var readingDesign: Font.Design { ivoryInk == nil ? .default : .rounded }
+    private var paper: BrushedReelTokens.Palette {
+        ThemeManager.shared.effectiveIsDark(systemScheme: colorScheme)
+            ? BrushedReelTokens.dark
+            : BrushedReelTokens.light
+    }
+
+    private var readingDesign: Font.Design { .default }
     private var bodySize: CGFloat {
         if let fontSize { return fontSize }
         return ivoryInk == nil ? 12.5 : 13.5
@@ -167,7 +174,7 @@ struct MarkdownRichTextView: View {
         case let .quote(text):
             HStack(alignment: .top, spacing: 8) {
                 RoundedRectangle(cornerRadius: 1)
-                    .fill(ThemeManager.shared.palette.accentMid.opacity(0.88))
+                    .fill(paper.meetingAccent.opacity(0.85))
                     .frame(width: 2.5)
                 inlineMarkdownText(text)
                     .font(.system(size: bodySize, design: readingDesign))
@@ -180,7 +187,7 @@ struct MarkdownRichTextView: View {
             HStack(alignment: .top, spacing: 7) {
                 Text("•")
                     .font(.system(size: bodySize, weight: .bold, design: readingDesign))
-                    .foregroundStyle(ivoryInk ?? ThemeManager.shared.palette.darkSurfaceHighlight)
+                    .foregroundStyle(ivoryInk ?? BrushedReelTokens.dark.meetingAccent)
                 inlineMarkdownText(text)
                     .font(.system(size: bodySize, design: readingDesign))
                     .foregroundStyle(primaryInk)
@@ -191,7 +198,7 @@ struct MarkdownRichTextView: View {
             HStack(alignment: .top, spacing: 6) {
                 Text(index + ".")
                     .font(.system(size: bodySize, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(ivoryInk?.opacity(0.72) ?? ThemeManager.shared.palette.darkSurfaceHighlight)
+                    .foregroundStyle(ivoryInk?.opacity(0.72) ?? BrushedReelTokens.dark.meetingAccent)
                 inlineMarkdownText(text)
                     .font(.system(size: bodySize, design: readingDesign))
                     .foregroundStyle(primaryInk)

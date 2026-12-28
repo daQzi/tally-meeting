@@ -121,12 +121,12 @@ struct MeetingPermissionGuideSheet: View {
                 } label: {
                     HStack(spacing: 10) {
                         RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .fill(screenGranted ? paper.stateOk.opacity(0.14) : paper.selectedViolet.opacity(0.14))
+                            .fill(screenGranted ? paper.stateOk.opacity(0.14) : paper.meetingAccentSoft)
                             .frame(width: 32, height: 32)
                             .overlay(
                                 Image(systemName: "waveform.badge.mic")
                                     .font(.system(size: 13.5, weight: .semibold))
-                                    .foregroundStyle(screenGranted ? paper.stateOk : paper.selectedViolet)
+                                    .foregroundStyle(screenGranted ? paper.stateOk : paper.meetingAccent)
                             )
 
                         VStack(alignment: .leading, spacing: 2) {
@@ -155,10 +155,10 @@ struct MeetingPermissionGuideSheet: View {
                         } else {
                             Text("去开启")
                                 .font(.system(size: 10.5, weight: .semibold))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(paper.meetingAccentInk)
                                 .padding(.horizontal, 9)
                                 .padding(.vertical, 4)
-                                .background(paper.selectedViolet, in: Capsule())
+                                .background(paper.meetingAccent, in: Capsule())
                         }
                     }
                     .padding(.horizontal, 12)
@@ -167,7 +167,7 @@ struct MeetingPermissionGuideSheet: View {
                     .overlay(
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
                             .strokeBorder(
-                                screenGranted ? paper.stateOk.opacity(0.4) : paper.selectedViolet.opacity(0.65),
+                                screenGranted ? paper.stateOk.opacity(0.4) : paper.meetingAccent.opacity(0.65),
                                 lineWidth: screenGranted ? 0.8 : 1.2
                             )
                     )
@@ -198,7 +198,7 @@ struct MeetingPermissionGuideSheet: View {
                             waitingScreenToggle = true
                         }
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(paper.selectedViolet)
+                        .foregroundStyle(paper.meetingAccent)
                         .buttonStyle(.plain)
                     }
 
@@ -218,7 +218,7 @@ struct MeetingPermissionGuideSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Circle()
-                    .fill(allPromptablesReady ? paper.stateOk : paper.selectedViolet)
+                    .fill(allPromptablesReady ? paper.stateOk : paper.meetingAccent)
                     .frame(width: 7, height: 7)
                 Text("1. 应用内弹窗权限（一键触发）")
                     .font(.system(size: 11.5, weight: .semibold))
@@ -241,10 +241,10 @@ struct MeetingPermissionGuideSheet: View {
                     } label: {
                         Text(requestingPromptables ? "请求中…" : "一键授权")
                             .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(paper.meetingAccentInk)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 4)
-                            .background(paper.selectedViolet, in: Capsule())
+                            .background(paper.meetingAccent, in: Capsule())
                     }
                     .buttonStyle(.plain)
                     .disabled(requestingPromptables)
@@ -348,7 +348,7 @@ struct MeetingPermissionGuideSheet: View {
                         }
                     }
                     .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(paper.selectedViolet)
+                    .foregroundStyle(paper.meetingAccent)
                     .buttonStyle(.plain)
                 }
             }
@@ -498,11 +498,11 @@ struct MeetingPermissionGuideSheet: View {
                         } label: {
                             Label("重置授权记录并重新勾选", systemImage: "arrow.counterclockwise")
                                 .font(.system(size: 10.5, weight: .medium))
-                                .foregroundStyle(paper.selectedViolet)
+                                .foregroundStyle(paper.meetingAccent)
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 5)
                                 .background(paper.surface, in: Capsule())
-                                .overlay(Capsule().strokeBorder(paper.selectedViolet.opacity(0.4), lineWidth: 0.7))
+                                .overlay(Capsule().strokeBorder(paper.meetingAccent.opacity(0.4), lineWidth: 0.7))
                         }
                         .buttonStyle(.plain)
                     }

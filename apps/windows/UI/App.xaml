@@ -6,43 +6,52 @@
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="pack://application:,,,/Tally.Shared;component/UI/Styles/FluidStyles.xaml" />
             </ResourceDictionary.MergedDictionaries>
-            <SolidColorBrush x:Key="DpCanvasBrush" Color="#F5F5F7" />
-            <SolidColorBrush x:Key="DpSidebarBrush" Color="#ECECF0" />
-            <SolidColorBrush x:Key="DpTopbarBrush" Color="#F5F5F7" />
+            <SolidColorBrush x:Key="DpCanvasBrush" Color="#F4F5F7" />
+            <SolidColorBrush x:Key="DpSidebarBrush" Color="#ECEEF2" />
+            <SolidColorBrush x:Key="DpTopbarBrush" Color="#F4F5F7" />
             <SolidColorBrush x:Key="DpSurfaceBrush" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="DpElevatedBrush" Color="#ECECF0" />
-            <SolidColorBrush x:Key="DpRecessedBrush" Color="#F5F5F7" />
-            <SolidColorBrush x:Key="DpCapsuleBgBrush" Color="#1C1C1E" />
-            <SolidColorBrush x:Key="DpCapsuleInkBrush" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="DpCapsuleMutedBrush" Color="#B5B4C2" />
-            <SolidColorBrush x:Key="DpCapsuleBorderBrush" Color="#3A3A3F" />
+            <SolidColorBrush x:Key="DpElevatedBrush" Color="#F8F9FB" />
+            <SolidColorBrush x:Key="DpRecessedBrush" Color="#ECEEF2" />
+            <SolidColorBrush x:Key="DpStageBgBrush" Color="#111216" />
+            <SolidColorBrush x:Key="DpStageLiftBrush" Color="#1B2032" />
+            <SolidColorBrush x:Key="DpStagePanelBrush" Color="#1E2027" />
+            <SolidColorBrush x:Key="DpStageHairlineBrush" Color="#2F333D" />
+            <SolidColorBrush x:Key="DpStageInkBrush" Color="#F4F5F8" />
+            <SolidColorBrush x:Key="DpStageSecondaryBrush" Color="#A3A8B8" />
+            <SolidColorBrush x:Key="DpStageTertiaryBrush" Color="#6C7182" />
+            <SolidColorBrush x:Key="DpCapsuleBgBrush" Color="#141518" />
+            <SolidColorBrush x:Key="DpCapsuleInkBrush" Color="#F4F5F8" />
+            <SolidColorBrush x:Key="DpCapsuleMutedBrush" Color="#A3A8B8" />
+            <SolidColorBrush x:Key="DpCapsuleBorderBrush" Color="#2F333D" />
             <SolidColorBrush x:Key="DpHomeCapsuleBgBrush" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="DpHomeCapsuleInkBrush" Color="#111114" />
-            <SolidColorBrush x:Key="DpHomeCapsuleMutedBrush" Color="#6B6B73" />
-            <SolidColorBrush x:Key="DpHomeCapsuleBorderBrush" Color="#E6E6EA" />
-            <SolidColorBrush x:Key="DpHomeCapsuleTabHoverBrush" Color="#ECECF0" />
-            <SolidColorBrush x:Key="DpHomeCapsuleTabActiveBrush" Color="#ECECF0" />
-            <SolidColorBrush x:Key="DpHomeCapsuleTabActiveBorderBrush" Color="#6355E8" />
-            <SolidColorBrush x:Key="DpHomeCapsuleDividerBrush" Color="#E6E6EA" />
-            <SolidColorBrush x:Key="DpBorderBrush" Color="#E6E6EA" />
-            <SolidColorBrush x:Key="DpBorderStrongBrush" Color="#D1D1D8" />
-            <SolidColorBrush x:Key="DpInkBrush" Color="#111114" />
-            <SolidColorBrush x:Key="DpMutedBrush" Color="#6B6B73" />
-            <SolidColorBrush x:Key="DpAccentBrush" Color="#111114" />
+            <SolidColorBrush x:Key="DpHomeCapsuleInkBrush" Color="#111216" />
+            <SolidColorBrush x:Key="DpHomeCapsuleMutedBrush" Color="#5C606C" />
+            <SolidColorBrush x:Key="DpHomeCapsuleBorderBrush" Color="#E2E5EC" />
+            <SolidColorBrush x:Key="DpHomeCapsuleTabHoverBrush" Color="#ECEEF2" />
+            <SolidColorBrush x:Key="DpHomeCapsuleTabActiveBrush" Color="#ECEEF2" />
+            <SolidColorBrush x:Key="DpHomeCapsuleTabActiveBorderBrush" Color="#0F8A6C" />
+            <SolidColorBrush x:Key="DpHomeCapsuleDividerBrush" Color="#E2E5EC" />
+            <SolidColorBrush x:Key="DpBorderBrush" Color="#E2E5EC" />
+            <SolidColorBrush x:Key="DpBorderStrongBrush" Color="#CBD0DC" />
+            <SolidColorBrush x:Key="DpInkBrush" Color="#111216" />
+            <SolidColorBrush x:Key="DpMutedBrush" Color="#5C606C" />
+            <SolidColorBrush x:Key="DpAccentBrush" Color="#111216" />
             <SolidColorBrush x:Key="DpAccentInkBrush" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="DpAccentSoftBrush" Color="#ECECF0" />
-            <SolidColorBrush x:Key="DpInteractiveAccentBrush" Color="#6355E8" />
-            <SolidColorBrush x:Key="DpInteractiveAccentSoftBrush" Color="#EEF0FF" />
-            <SolidColorBrush x:Key="DpSuccessBrush" Color="#147A38" />
-            <SolidColorBrush x:Key="DpSuccessSoftBrush" Color="#EAF9EF" />
-            <SolidColorBrush x:Key="DpAlertBrush" Color="#E5383B" />
-            <SolidColorBrush x:Key="DpAlertSoftBrush" Color="#1FE5383B" />
-            <SolidColorBrush x:Key="DpLiveVermilionBrush" Color="#E5383B" />
-            <SolidColorBrush x:Key="DpUpdateAmberBrush" Color="#9A5B00" />
-            <SolidColorBrush x:Key="DpUpdateAmberSoftBrush" Color="#FFF4E0" />
-            <SolidColorBrush x:Key="DpSkyBrush" Color="#F5F5F7" />
+            <SolidColorBrush x:Key="DpAccentSoftBrush" Color="#ECEEF2" />
+            <SolidColorBrush x:Key="DpInteractiveAccentBrush" Color="#0F8A6C" />
+            <SolidColorBrush x:Key="DpInteractiveAccentSoftBrush" Color="#E6F5F0" />
+            <SolidColorBrush x:Key="DpMeetingAccentBrush" Color="#0F8A6C" />
+            <SolidColorBrush x:Key="DpMeetingAccentSoftBrush" Color="#E6F5F0" />
+            <SolidColorBrush x:Key="DpSuccessBrush" Color="#16A34A" />
+            <SolidColorBrush x:Key="DpSuccessSoftBrush" Color="#E8F8EE" />
+            <SolidColorBrush x:Key="DpAlertBrush" Color="#DC2626" />
+            <SolidColorBrush x:Key="DpAlertSoftBrush" Color="#1FDC2626" />
+            <SolidColorBrush x:Key="DpLiveVermilionBrush" Color="#E5484D" />
+            <SolidColorBrush x:Key="DpUpdateAmberBrush" Color="#D97706" />
+            <SolidColorBrush x:Key="DpUpdateAmberSoftBrush" Color="#FEF3DC" />
+            <SolidColorBrush x:Key="DpSkyBrush" Color="#F4F5F7" />
             <SolidColorBrush x:Key="DpKnobBrush" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="DpGrooveBrush" Color="#E6E6EA" />
+            <SolidColorBrush x:Key="DpGrooveBrush" Color="#E2E5EC" />
         </ResourceDictionary>
     </Application.Resources>
 </Application>

@@ -77,10 +77,10 @@ struct MeetingKnowledgeHubView: View {
                                 Text(sec.title)
                                     .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
                             }
-                            .foregroundStyle(selected ? .white : paper.secondary)
+                            .foregroundStyle(selected ? paper.meetingAccentInk : paper.secondary)
                             .padding(.horizontal, 10)
                             .frame(height: 28)
-                            .background(selected ? paper.selectedViolet : Color.clear, in: Capsule())
+                            .background(selected ? paper.meetingAccent : Color.clear, in: Capsule())
                         }
                         .buttonStyle(.plain)
                     }
@@ -224,9 +224,9 @@ private struct HubCard<Content: View>: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(paper.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(paper.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .strokeBorder(paper.engraveDark, lineWidth: 0.6)
         )
     }
@@ -559,7 +559,7 @@ private struct HubKnowledgeBaseView: View {
                                 HStack(spacing: 10) {
                                     Image(systemName: src.kind == "pdf" ? "doc.richtext" : "doc.text")
                                         .font(.system(size: 14, weight: .medium))
-                                        .foregroundStyle(paper.selectedViolet)
+                                        .foregroundStyle(paper.meetingAccent)
                                         .frame(width: 24)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(src.title)
@@ -760,7 +760,7 @@ private struct HubPastMeetingsView: View {
                             .overlay {
                                 if selected {
                                     RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .strokeBorder(paper.selectedViolet.opacity(0.6), lineWidth: 0.9)
+                                        .strokeBorder(paper.meetingAccent.opacity(0.65), lineWidth: 0.9)
                                 }
                             }
                             .contentShape(Rectangle())
@@ -885,7 +885,7 @@ private struct HubPastMeetingsView: View {
     }
 
     private func speakerChip(_ label: String, isMine: Bool) -> some View {
-        let tint = isMine ? paper.stateInfo : paper.selectedViolet
+        let tint = isMine ? paper.stateInfo : paper.meetingAccent
         return Text(label)
             .font(.system(size: 10, weight: .semibold))
             .foregroundStyle(tint)

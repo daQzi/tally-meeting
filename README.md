@@ -26,7 +26,7 @@ macOS 15.2+ · Swift 6
 ~~~sh
 cd apps/macos
 ./Scripts/run_tests.sh
-./Scripts/package_meeting_dmg.sh --universal
+./Scripts/package_meeting_dmg.sh --arm64   # Intel: --x86_64
 ~~~
 
 Windows x64 · .NET 8 · Inno Setup 6

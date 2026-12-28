@@ -57,7 +57,20 @@ private final class MermaidRenderCache {
 /// 零 WebView / 零外链 CDN 的纯 SwiftUI + Canvas 离线 Mermaid 图表渲染器
 struct MermaidDiagramCanvasView: View {
     let mermaidCode: String
+    @Environment(\.colorScheme) private var colorScheme
     @State private var showSourceCode: Bool = false
+
+    private var isDark: Bool {
+        ThemeManager.shared.effectiveIsDark(systemScheme: colorScheme)
+    }
+
+    private var paper: BrushedReelTokens.Palette {
+        isDark ? BrushedReelTokens.dark : BrushedReelTokens.light
+    }
+
+    private var palette: PrismPalette {
+        ThemeManager.shared.resolvedPalette(for: colorScheme)
+    }
 
     private var parsed: ParsedMermaidDiagram? {
         MermaidRenderCache.shared.parse(mermaidCode)
@@ -68,7 +81,7 @@ struct MermaidDiagramCanvasView: View {
             HStack(spacing: 6) {
                 Label("架构 / 时序图", systemImage: "flowchart")
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(BrushedReelTokens.dark.selectedViolet)
+                    .foregroundStyle(paper.meetingAccent)
 
                 Spacer()
 
@@ -88,9 +101,7 @@ struct MermaidDiagramCanvasView: View {
                     pb.clearContents()
                     pb.setString("```mermaid\n\(mermaidCode)\n```", forType: .string)
                 }
-                .font(.system(size: 9.5))
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
+                .buttonStyle(DingPinButtonStyle(.subtle, size: .compact, palette: palette))
                 .help("复制标准 Mermaid 代码块以便粘贴到笔记或文档中")
             }
 
@@ -98,7 +109,7 @@ struct MermaidDiagramCanvasView: View {
                 ScrollView(.horizontal, showsIndicators: true) {
                     Text(mermaidCode)
                         .font(.system(size: 10, design: .monospaced))
-                        .foregroundStyle(Color.white.opacity(0.86))
+                        .foregroundStyle(paper.ink.opacity(0.88))
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -106,11 +117,11 @@ struct MermaidDiagramCanvasView: View {
                 diagramBody(diagram)
             }
         }
-        .padding(8)
-        .background(BrushedReelTokens.dark.stagePanel, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(10)
+        .background(isDark ? paper.stagePanel : paper.elevated, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(BrushedReelTokens.dark.stageHairline, lineWidth: 0.75)
+                .strokeBorder(isDark ? paper.stageHairline : paper.engraveDark, lineWidth: 0.75)
         )
     }
 
@@ -118,9 +129,9 @@ struct MermaidDiagramCanvasView: View {
     private func diagramBody(_ diagram: ParsedMermaidDiagram) -> some View {
         switch diagram.kind {
         case .flowchartTopDown, .flowchartLeftRight:
-            FlowchartNativeCanvas(cacheKey: mermaidCode, diagram: diagram)
+            FlowchartNativeCanvas(cacheKey: mermaidCode, diagram: diagram, paper: paper, isDark: isDark)
         case .sequenceDiagram:
-            SequenceNativeCanvas(diagram: diagram)
+            SequenceNativeCanvas(diagram: diagram, paper: paper, isDark: isDark)
         }
     }
 }
@@ -128,6 +139,8 @@ struct MermaidDiagramCanvasView: View {
 private struct FlowchartNativeCanvas: View {
     let cacheKey: String
     let diagram: ParsedMermaidDiagram
+    let paper: BrushedReelTokens.Palette
+    let isDark: Bool
 
     private struct LayoutResult {
         let frames: [String: CGRect]
@@ -178,9 +191,9 @@ private struct FlowchartNativeCanvas: View {
 
     private func nodeBubble(_ node: MermaidNode, rect: CGRect) -> some View {
         let strokeColor: Color = switch node.shape {
-        case .diamond: BrushedReelTokens.dark.stateCaution.opacity(0.85)
-        case .circle: BrushedReelTokens.dark.selectedViolet.opacity(0.9)
-        default: BrushedReelTokens.dark.stateInfo.opacity(0.8)
+        case .diamond: paper.stateCaution.opacity(0.85)
+        case .circle: paper.meetingAccent.opacity(0.9)
+        default: paper.stateInfo.opacity(0.8)
         }
         let cornerRadius: CGFloat = switch node.shape {
         case .rectangle: 5
@@ -193,10 +206,10 @@ private struct FlowchartNativeCanvas: View {
             .font(.system(size: 10, weight: .medium))
             .multilineTextAlignment(.center)
             .lineLimit(2)
-            .foregroundStyle(.white)
+            .foregroundStyle(paper.ink)
             .padding(.horizontal, 6)
             .frame(width: rect.width, height: rect.height)
-            .background(Color.black.opacity(0.45), in: RoundedRectangle(cornerRadius: cornerRadius))
+            .background(isDark ? Color.black.opacity(0.45) : paper.surface, in: RoundedRectangle(cornerRadius: cornerRadius))
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius)
                     .strokeBorder(strokeColor, lineWidth: 1.1)
@@ -321,7 +334,7 @@ private struct FlowchartNativeCanvas: View {
         path.addLine(to: end)
 
         let style = StrokeStyle(lineWidth: 1.25, dash: isDashed ? [4, 3] : [])
-        ctx.stroke(path, with: .color(BrushedReelTokens.dark.selectedViolet.opacity(0.8)), style: style)
+        ctx.stroke(path, with: .color(paper.meetingAccent.opacity(0.85)), style: style)
 
         // 箭头
         let angle = atan2(end.y - start.y, end.x - start.x)
@@ -339,18 +352,18 @@ private struct FlowchartNativeCanvas: View {
         head.addLine(to: p1)
         head.addLine(to: p2)
         head.closeSubpath()
-        ctx.fill(head, with: .color(BrushedReelTokens.dark.selectedViolet))
+        ctx.fill(head, with: .color(paper.meetingAccent))
 
         if !label.isEmpty {
             let mid = CGPoint(x: (start.x + end.x) / 2, y: (start.y + end.y) / 2)
             let resolved = ctx.resolve(
                 Text(label)
                     .font(.system(size: 8.5, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(paper.ink)
             )
             let size = resolved.measure(in: CGSize(width: 90, height: 18))
             let bg = CGRect(x: mid.x - size.width / 2 - 4, y: mid.y - size.height / 2 - 2, width: size.width + 8, height: size.height + 4)
-            ctx.fill(Path(roundedRect: bg, cornerRadius: 4), with: .color(.black.opacity(0.75)))
+            ctx.fill(Path(roundedRect: bg, cornerRadius: 4), with: .color(isDark ? .black.opacity(0.75) : paper.surface))
             ctx.draw(resolved, at: mid, anchor: .center)
         }
     }
@@ -358,6 +371,8 @@ private struct FlowchartNativeCanvas: View {
 
 private struct SequenceNativeCanvas: View {
     let diagram: ParsedMermaidDiagram
+    let paper: BrushedReelTokens.Palette
+    let isDark: Bool
 
     var body: some View {
         let count = max(1, diagram.nodes.count)
@@ -384,7 +399,7 @@ private struct SequenceNativeCanvas: View {
                         var line = Path()
                         line.move(to: CGPoint(x: x, y: padding + headerH))
                         line.addLine(to: CGPoint(x: x, y: totalHeight - padding))
-                        ctx.stroke(line, with: .color(.white.opacity(0.28)), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                        ctx.stroke(line, with: .color(paper.ink.opacity(0.24)), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
                     }
 
                     // 时序消息箭头
@@ -399,14 +414,14 @@ private struct SequenceNativeCanvas: View {
                             loop.addLine(to: CGPoint(x: x1 + 24, y: y - 6))
                             loop.addLine(to: CGPoint(x: x1 + 24, y: y + 8))
                             loop.addLine(to: CGPoint(x: x1, y: y + 8))
-                            ctx.stroke(loop, with: .color(BrushedReelTokens.dark.selectedViolet), lineWidth: 1.2)
+                            ctx.stroke(loop, with: .color(paper.meetingAccent), lineWidth: 1.2)
                         } else {
                             var arrow = Path()
                             arrow.move(to: CGPoint(x: x1, y: y))
                             arrow.addLine(to: CGPoint(x: x2, y: y))
                             ctx.stroke(
                                 arrow,
-                                with: .color(BrushedReelTokens.dark.selectedViolet.opacity(0.85)),
+                                with: .color(paper.meetingAccent.opacity(0.88)),
                                 style: StrokeStyle(lineWidth: 1.25, dash: edge.isDashed ? [4, 3] : [])
                             )
                             let dir: CGFloat = x2 > x1 ? 1 : -1
@@ -415,7 +430,7 @@ private struct SequenceNativeCanvas: View {
                             head.addLine(to: CGPoint(x: x2 - 6 * dir, y: y - 3.5))
                             head.addLine(to: CGPoint(x: x2 - 6 * dir, y: y + 3.5))
                             head.closeSubpath()
-                            ctx.fill(head, with: .color(BrushedReelTokens.dark.selectedViolet))
+                            ctx.fill(head, with: .color(paper.meetingAccent))
                         }
 
                         if !edge.label.isEmpty {
@@ -423,7 +438,7 @@ private struct SequenceNativeCanvas: View {
                             let text = ctx.resolve(
                                 Text(edge.label)
                                     .font(.system(size: 9))
-                                    .foregroundStyle(.white.opacity(0.95))
+                                    .foregroundStyle(paper.ink.opacity(0.92))
                             )
                             ctx.draw(text, at: CGPoint(x: midX, y: y - 9), anchor: .center)
                         }
@@ -436,13 +451,13 @@ private struct SequenceNativeCanvas: View {
                         Text(node.label)
                             .font(.system(size: 10, weight: .semibold))
                             .lineLimit(1)
-                            .foregroundStyle(.white)
+                            .foregroundStyle(paper.ink)
                             .padding(.horizontal, 6)
                             .frame(width: colW - 14, height: headerH)
-                            .background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 7))
+                            .background(isDark ? Color.black.opacity(0.55) : paper.surface, in: RoundedRectangle(cornerRadius: 7))
                             .overlay(
                                 RoundedRectangle(cornerRadius: 7)
-                                    .strokeBorder(BrushedReelTokens.dark.selectedViolet.opacity(0.75), lineWidth: 1)
+                                    .strokeBorder(paper.meetingAccent.opacity(0.75), lineWidth: 1)
                             )
                             .position(x: cx, y: padding + headerH / 2)
                     }
