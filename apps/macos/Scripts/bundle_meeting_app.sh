@@ -56,14 +56,18 @@ if [[ "$CONFIG" == "release" ]]; then
 fi
 if [[ "$TARGET_ARCH" == "universal" ]]; then
   swift build -c "$CONFIG" --arch arm64 --arch x86_64 ${EXTRA_LINK_FLAGS[@]+"${EXTRA_LINK_FLAGS[@]}"} --product TallyMeeting
+  swift build -c "$CONFIG" --arch arm64 --arch x86_64 ${EXTRA_LINK_FLAGS[@]+"${EXTRA_LINK_FLAGS[@]}"} --product tally-meeting-cli
   BIN_DIR="$(swift build -c "$CONFIG" --arch arm64 --arch x86_64 --show-bin-path)"
 else
   swift build -c "$CONFIG" --arch "$TARGET_ARCH" ${EXTRA_LINK_FLAGS[@]+"${EXTRA_LINK_FLAGS[@]}"} --product TallyMeeting
+  swift build -c "$CONFIG" --arch "$TARGET_ARCH" ${EXTRA_LINK_FLAGS[@]+"${EXTRA_LINK_FLAGS[@]}"} --product tally-meeting-cli
   BIN_DIR="$(swift build -c "$CONFIG" --arch "$TARGET_ARCH" --show-bin-path)"
 fi
 
 BIN_PATH="$BIN_DIR/TallyMeeting"
+CLI_BIN_PATH="$BIN_DIR/tally-meeting-cli"
 [[ -f "$BIN_PATH" ]] || { echo "ERROR: Built binary not found at $BIN_PATH" >&2; exit 1; }
+[[ -f "$CLI_BIN_PATH" ]] || { echo "ERROR: Built CLI binary not found at $CLI_BIN_PATH" >&2; exit 1; }
 
 mkdir -p "$PROJECT_DIR/build"
 LOCAL_STAGE="$(mktemp -d "$PROJECT_DIR/build/.tally-meeting.XXXXXX")"
@@ -76,9 +80,12 @@ mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 
 cp "$BIN_PATH" "$MACOS_DIR/TallyMeeting"
 chmod +x "$MACOS_DIR/TallyMeeting"
+cp "$CLI_BIN_PATH" "$MACOS_DIR/tally-meeting-cli"
+chmod +x "$MACOS_DIR/tally-meeting-cli"
 
 if [[ "$CONFIG" == "release" ]]; then
   strip -x "$MACOS_DIR/TallyMeeting" || true
+  strip -x "$MACOS_DIR/tally-meeting-cli" || true
 fi
 
 APP_ARCHS="$(lipo -archs "$MACOS_DIR/TallyMeeting")"
@@ -94,9 +101,22 @@ else
   fi
 fi
 lipo -info "$MACOS_DIR/TallyMeeting"
+CLI_ARCHS="$(lipo -archs "$MACOS_DIR/tally-meeting-cli")"
+if [[ "$TARGET_ARCH" == "universal" ]]; then
+  if [[ "$CLI_ARCHS" != *"arm64"* || "$CLI_ARCHS" != *"x86_64"* ]]; then
+    echo "ERROR: Universal CLI binary missing arm64/x86_64 (got: $CLI_ARCHS)" >&2
+    exit 1
+  fi
+else
+  if [[ "$CLI_ARCHS" != "$TARGET_ARCH" ]]; then
+    echo "ERROR: Expected single-arch $TARGET_ARCH CLI binary (got: $CLI_ARCHS)" >&2
+    exit 1
+  fi
+fi
+lipo -info "$MACOS_DIR/tally-meeting-cli"
 
-# Verify zero openuu linkage in standalone Tally Meeting binary
-if otool -L "$MACOS_DIR/TallyMeeting" | grep -iq "openuu"; then
+# Verify zero openuu linkage in standalone Tally Meeting binaries
+if otool -L "$MACOS_DIR/TallyMeeting" "$MACOS_DIR/tally-meeting-cli" | grep -iq "openuu"; then
   echo "ERROR: TallyMeeting binary unexpectedly links openuu!" >&2
   exit 1
 fi
@@ -134,12 +154,15 @@ fi
 echo "[bundle_meeting_app] Signing $APP_DIR with '$SIGN_IDENTITY' (identifier=app.tally.meeting)..."
 case "$SIGN_IDENTITY" in
   "-")
+    codesign --force --sign - --identifier "app.tally.meeting.cli" "$MACOS_DIR/tally-meeting-cli"
     codesign --force --sign - --identifier "app.tally.meeting" "$APP_DIR"
     ;;
   "Developer ID Application"*|"Apple Development"*|"Mac Developer"*|"3rd Party Mac Developer"*)
+    codesign --force --options runtime --sign "$SIGN_IDENTITY" --identifier "app.tally.meeting.cli" --timestamp "$MACOS_DIR/tally-meeting-cli"
     codesign --force --options runtime --entitlements "$PROJECT_DIR/Resources/TallyMeeting.entitlements" --sign "$SIGN_IDENTITY" --identifier "app.tally.meeting" --timestamp "$APP_DIR"
     ;;
   *)
+    codesign --force --sign "$SIGN_IDENTITY" --identifier "app.tally.meeting.cli" --timestamp=none "$MACOS_DIR/tally-meeting-cli"
     codesign --force --entitlements "$PROJECT_DIR/Resources/TallyMeeting.entitlements" --sign "$SIGN_IDENTITY" --identifier "app.tally.meeting" --timestamp=none "$APP_DIR"
     ;;
 esac

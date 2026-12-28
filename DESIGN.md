@@ -80,7 +80,7 @@ spacing:
 
 ## Project overrides
 
-- **Scope**: Applied across **Tally Meeting** (macOS & Windows), sharing the exact **Flight Deck v5.0** visual grammar and tokens (`shared/brand/brushed-reel.tokens.json`) with sibling product **Tally Agent** while keeping Tally Meeting 100% free, standalone (zero `openuu` / remote control / host quota / paywall), and optimized for wide-format reading and live audio transcription.
+- **Scope**: Applied across **Tally Meeting** (macOS & Windows), sharing the exact **Flight Deck** visual grammar and tokens (`shared/brand/brushed-reel.tokens.json`) with sibling product **Tally Agent** while keeping all local & BYOK capabilities 100% free and standalone (zero `openuu` / remote control / host quota / intrusive upgrade banners); optional Tally Cloud managed AI/STT reuses the unified Tally Pro entitlement via contextual soft-gating in Settings.
 - **Unified Desktop Shell**: Both macOS (`1000×680`, resizable) and Windows (`980×660`, resizable) adopt Tally Agent's 40pt integrated top segmented navigation bar (`工作台 / 历史与知识 / 设置` + quick `隐身开/关` and live recording clock pill), replacing legacy sidebars to maximize horizontal reading space for transcripts, Markdown summaries, and local knowledge base search.
 - **Cockpit Stage + Hairline Reading Surfaces**: The home workbench opens with a compact dark cockpit stage banner (`#262436` → `#1C1C1E`, 18pt radius, 0.6pt `#3A3A3F` hairline) carrying a subtle dual-track acoustic waveform visual, live recording badge, and tabular timer. Mode cards, history lists, knowledge base cards, and settings groups use crisp `14–16pt` surfaces (`#FFFFFF` light / `#2A2A2E` dark) with `0.6pt` hairlines (`#E6E6EA` / `#3A3A3F`), zero heavy drop shadows, and zero system grouped `Form` tables.
 - **Stealth Floating Listening HUD**: The macOS floating listening panel (`ListenDrawerPanel`) and minimized top pill align with Tally Agent's dark cockpit capsule (`#1C1C1E` / `#2A2A2E`, `0.75pt` `#3A3A3F` border, `#1DB954` / `#E5383B` live state indicator, `#8E7CF8` selected filter pill, tabular elapsed clock) so it stays crisp over arbitrary apps while remaining excluded from screen capture when stealth is enabled.
@@ -129,7 +129,7 @@ Colour is state only: OK `#1DB954`, Caution `#F5A623`, Alert `#E5383B`, Info `#2
 
 **Do**
 - Use tabular digits for every elapsed clock, timestamp, chunk count, and model size.
-- Keep Meeting 100% free of paywalls, Pro upgrade banners, and remote-control toggles.
+- Keep all local & BYOK workflows permanently free with zero blocking paywalls, nag banners, or remote-control toggles; surface optional Tally Cloud managed AI/STT (Tally Pro) only contextually inside AI/Account settings.
 - Refresh both SwiftUI `.preferredColorScheme` and AppKit/Win32 window appearance immediately when appearance mode changes.
 
 **Don't**

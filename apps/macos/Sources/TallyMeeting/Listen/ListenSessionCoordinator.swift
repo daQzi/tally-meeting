@@ -41,7 +41,7 @@ public final class ListenSessionCoordinator {
 
     public var entries: [TranscriptEntry] = []
     // 浮窗只渲染最近的 400 条，较早的对话仍供整场总结和导出使用。
-    private var earlierEntries: [TranscriptEntry] = []
+    internal var earlierEntries: [TranscriptEntry] = []
     public var activeWindowPartial: TranscriptEntry?
     public var activeMicPartial: TranscriptEntry?
     // 本地预览只用于浮窗显示，不进入自动接话、总结或历史记录。
@@ -98,35 +98,58 @@ public final class ListenSessionCoordinator {
     public var selectedPastSessionTranscripts: [TranscriptEntry] = []
     public var isPushingWebhook: Bool = false
 
+    // Phase 1: 单会议三视图、模板、文件夹、软删除撤销、提案审阅与历史多轮 Chat 状态
+    public var activeTemplateID: String = "auto"
+    public var activeFolderPath: String = ""
+    public var activeCalendarSeriesID: String = ""
+    public var preMeetingMemoSnapshot: String = ""
+    public var activeAudioFilePath: String = ""
+    public var availableFolders: [String] = []
+    public var selectedFolderFilter: String? = nil
+    public var pendingUndoDeletedSession: (id: String, title: String)? = nil
+    public var pendingProposals: [MeetingProposalRecord] = []
+    public var lastProposalUndoBackup: (sessionId: String, kind: String, previousContent: String)? = nil
+    public var historyChatMessages: [MeetingChatMessage] = []
+    public var historyChatSentHistory: [String] = []
+    public var isHistoryChatStreaming: Bool = false
+    public var isTransformingSession: Bool = false
+    public var lastTranscriptPatchBackup: (sessionId: String, entries: [TranscriptEntry], count: Int)? = nil
+    public var requestedNoteSubtab: String? = nil
+
+    internal var undoDeleteDismissTask: Task<Void, Never>?
+    internal var historyChatTask: Task<Void, Never>?
+    internal var sessionTransformTask: Task<Void, Never>?
+
     private var frameSnapshotProvider: (@MainActor () -> MeetingFrameSnapshot?)?
     private let ocrService: OCREyedropperService
     @ObservationIgnored private var isClosed = false
     @ObservationIgnored private var ocrGeneration: UInt64 = 0
     @ObservationIgnored private var lastScreenRead: (sequence: UInt64, luma: [UInt8]?, text: String, at: Date)?
-    private let knowledgeStore: LocalKnowledgeFTSStore
+    internal let knowledgeStore: LocalKnowledgeFTSStore
     // 同一气泡先写入、后合并；避免两条音轨几乎同时返回时，旧内容最后落盘。
-    private let transcriptWrites = DispatchQueue(label: "app.tally.listen.transcripts", qos: .utility)
-    private let reasoningRouter: ReasoningRouter
-    private let keychainStore: KeychainSecretStore
-    private let permissionManager: MeetingPermissionManager
-    private let configProvider: @MainActor () -> ListenSettingsConfig
-    private let updateListenConfig: @MainActor ((inout ListenSettingsConfig) -> Void) -> Void
+    internal let transcriptWrites = DispatchQueue(label: "app.tally.listen.transcripts", qos: .utility)
+    internal let reasoningRouter: ReasoningRouter
+    internal let keychainStore: KeychainSecretStore
+    internal let permissionManager: MeetingPermissionManager
+    internal let configProvider: @MainActor () -> ListenSettingsConfig
+    internal let updateListenConfig: @MainActor ((inout ListenSettingsConfig) -> Void) -> Void
 
     private let echoGuard = MicEchoGuard()
     private let autoGate = AutoAnswerGate()
-    private let audioCapture = ListenAudioCaptureService()
+    internal let audioCapture = ListenAudioCaptureService()
+    private let sessionRecorder = SessionAudioRecorder()
     private let speechService: SpeechTranscriptionService
-    private let speakerTracker = RemoteSpeakerTracker()
+    internal let speakerTracker = RemoteSpeakerTracker()
     private let visualSpeakerService: ActiveSpeakerVisualService
 
     private var latestVisualSpeakerName: String?
     private var latestVisualSpeakerDetectedAt: Date = .distantPast
     private var isDetectingVisualSpeaker: Bool = false
 
-    private var sessionStartDate: Date?
-    private var pausedAt: Date?
-    private var accumulatedElapsedBeforePause: TimeInterval = 0
-    private var currentSessionID: String = UUID().uuidString
+    internal var sessionStartDate: Date?
+    internal var pausedAt: Date?
+    internal var accumulatedElapsedBeforePause: TimeInterval = 0
+    internal var currentSessionID: String = UUID().uuidString
     private var tickerTask: Task<Void, Never>?
     private var answerTask: Task<Void, Never>?
     private var speculativePrefetchTask: Task<Void, Never>?
@@ -179,6 +202,7 @@ public final class ListenSessionCoordinator {
         self.preBriefNotes = cfg.preBriefNotes
         self.customDictionaryTerms = cfg.customDictionaryTerms
         self.customActionButtons = cfg.customActionButtons
+        self.activeTemplateID = cfg.defaultSummaryTemplateId
         self.activeEngineBadge = cfg.sttEngine.shortLabel
         self.speechService = SpeechTranscriptionService(echoGuard: echoGuard)
         self.visualSpeakerService = ActiveSpeakerVisualService(ocrService: ocrService)
@@ -246,6 +270,9 @@ public final class ListenSessionCoordinator {
             clearCurrentSession()
             userNotepadText = ""
             nextSessionIsNew = false
+        }
+        if accumulatedElapsedBeforePause == 0 && entries.isEmpty && earlierEntries.isEmpty {
+            preMeetingMemoSnapshot = userNotepadText
         }
         resetScreenRead()
         cancelledStart = false
@@ -342,6 +369,29 @@ public final class ListenSessionCoordinator {
             if onFinalBotUtterance == nil { saveHistory { try $0.saveMeetingSession(sessionRecord) } }
 
             wireSpeechCallbacks()
+            let savedProfiles = (try? knowledgeStore.listSpeakerProfiles()) ?? []
+            speakerTracker.loadKnownProfiles(savedProfiles)
+            AutoArchiveAndHooksService.dispatchHook(
+                event: .beforeListeningStarted,
+                sessionID: currentSessionID,
+                title: windowTitle
+            )
+            if config.retainLocalAudioRecording {
+                SessionAudioRecorder.pruneExpiredRecordings(retentionDays: config.localAudioRetentionDays)
+                let isResuming = accumulatedElapsedBeforePause > 0 && !activeAudioFilePath.isEmpty
+                if let url = try? sessionRecorder.start(
+                    sessionID: currentSessionID,
+                    micEnabled: effectiveMic,
+                    appendSuffixIfExists: isResuming
+                ) {
+                    activeAudioFilePath = url.path
+                    let sid = currentSessionID
+                    let path = url.path
+                    saveHistory { try $0.updateSessionFields(id: sid, audioFilePath: path) }
+                }
+            } else {
+                activeAudioFilePath = ""
+            }
             if LocalONNXModelManager.isSpeakerModelInstalled() {
                 if let embedder = await LocalONNXModelManager.loadSpeakerEmbedder() {
                     speakerTracker.setCustomEmbeddingExtractor { samples, sampleRate in
@@ -362,11 +412,15 @@ public final class ListenSessionCoordinator {
             guard !isClosed, !cancelledStart else { throw CancellationError() }
             let speech = speechService
             let diarizer = speakerTracker
+            let recorder = sessionRecorder
+            let recordLocalAudio = config.retainLocalAudioRecording
             audioCapture.onWindowPCM = { chunk in
+                if recordLocalAudio { recorder.append(samples: chunk.monoSamples, isMic: false) }
                 diarizer.ingestWindowAudioSamples(chunk.monoSamples, rms: chunk.rms)
                 speech.appendAudioChunk(chunk, speaker: .window)
             }
             audioCapture.onMicPCM = { chunk in
+                if recordLocalAudio { recorder.append(samples: chunk.monoSamples, isMic: true) }
                 speech.appendAudioChunk(chunk, speaker: .mic)
             }
             audioCapture.onStatusError = { [weak self] msg in
@@ -473,6 +527,9 @@ public final class ListenSessionCoordinator {
 
         Task { @MainActor in
             await audioCapture.stopAll()
+            if let recordedURL = sessionRecorder.stop(), FileManager.default.fileExists(atPath: recordedURL.path) {
+                activeAudioFilePath = recordedURL.path
+            }
             await speechService.stop()
             await pendingCommitTask?.value
             pendingCommitTask = nil
@@ -509,10 +566,44 @@ public final class ListenSessionCoordinator {
             appBundleId: bundleID,
             modeId: activeMode.id,
             summaryMarkdown: summary,
-            notepadText: userNotepadText
+            notepadText: userNotepadText,
+            folderPath: activeFolderPath,
+            templateId: activeTemplateID,
+            calendarSeriesId: activeCalendarSeriesID,
+            preMeetingMemo: preMeetingMemoSnapshot,
+            audioFilePath: activeAudioFilePath,
+            updatedAt: stoppedAt
         )
         saveHistory { try $0.saveMeetingSession(endedRecord) }
+        persistNamedSpeakerProfiles()
+        AutoArchiveAndHooksService.dispatchHook(
+            event: .afterListeningStopped,
+            sessionID: currentSessionID,
+            title: windowTitle
+        )
         reloadPastSessions()
+    }
+
+    private func persistNamedSpeakerProfiles() {
+        let named = speakerTracker.exportNamedProfileEmbeddings()
+        guard !named.isEmpty else { return }
+        saveHistory { store in
+            let existing = (try? store.listSpeakerProfiles()) ?? []
+            for item in named {
+                if var matched = existing.first(where: { !$0.isSelf && $0.displayName.caseInsensitiveCompare(item.name) == .orderedSame }) {
+                    matched.embedding = item.embedding
+                    matched.sampleCount += 1
+                    matched.updatedAt = Date()
+                    try store.upsertSpeakerProfile(matched)
+                } else {
+                    try store.upsertSpeakerProfile(SpeakerProfileRecord(
+                        displayName: item.name,
+                        embedding: item.embedding,
+                        sampleCount: 1
+                    ))
+                }
+            }
+        }
     }
 
     public func clearCurrentSession() {
@@ -536,6 +627,8 @@ public final class ListenSessionCoordinator {
         sessionStartDate = isListening ? Date() : nil
         elapsedClockText = "00:00"
         currentSessionID = UUID().uuidString
+        preMeetingMemoSnapshot = ""
+        activeAudioFilePath = ""
         knowledgeStore.clearTrackedTranscriptRowIDs()
         resetScreenRead()
         autoGate.reset()
@@ -691,7 +784,8 @@ public final class ListenSessionCoordinator {
 
         let sid = currentSessionID
         saveHistory { try $0.updateSpeakerNameInSession(sessionId: sid, clusterID: targetCluster, newName: clean) }
-        exportFeedback = "已将说话人「\(clean)」应用于本场同声纹全部记录"
+        persistNamedSpeakerProfiles()
+        exportFeedback = "已将说话人「\(clean)」应用于本场同声纹全部记录，并记住跨会议声纹"
     }
 
     public func toggleAutoAnswer() {
@@ -719,6 +813,7 @@ public final class ListenSessionCoordinator {
 
     public func disableMicrophoneImmediately() {
         micEnabled = false
+        sessionRecorder.setMicEnabled(false)
         audioCapture.stopMicrophoneCapture()
         Task { @MainActor in
             await speechService.setMicrophoneEnabled(false)
@@ -742,6 +837,7 @@ public final class ListenSessionCoordinator {
             return false
         }
         micEnabled = true
+        sessionRecorder.setMicEnabled(true)
         await speechService.setMicrophoneEnabled(true)
         if isListening {
             do {
@@ -947,21 +1043,21 @@ public final class ListenSessionCoordinator {
         updateListenConfig { $0.customActionButtons = snapshot }
     }
 
-    public private(set) var historyError: String?
-    public private(set) var saveError: String?
-    public private(set) var moreSessions = false
-    public private(set) var moreLines = false
-    public private(set) var lineOffset = 0
-    public private(set) var highlightedLine: UUID?
-    public private(set) var loadingLines = false
-    public private(set) var loadingSessions = false
-    public private(set) var selectedRecord: MeetingSessionRecord?
-    private var searchTask: Task<Void, Never>?
-    private var listGeneration = 0
-    private var lineGeneration = 0
+    public internal(set) var historyError: String?
+    public internal(set) var saveError: String?
+    public internal(set) var moreSessions = false
+    public internal(set) var moreLines = false
+    public internal(set) var lineOffset = 0
+    public internal(set) var highlightedLine: UUID?
+    public internal(set) var loadingLines = false
+    public internal(set) var loadingSessions = false
+    public internal(set) var selectedRecord: MeetingSessionRecord?
+    internal var searchTask: Task<Void, Never>?
+    internal var listGeneration = 0
+    internal var lineGeneration = 0
 
     // Queue reads behind pending writes, including the last utterance at stop.
-    private func historyOperation<T: Sendable>(
+    internal func historyOperation<T: Sendable>(
         _ work: @escaping @Sendable (LocalKnowledgeFTSStore) throws -> T,
         completion: @escaping @MainActor (Result<T, Error>) -> Void
     ) {
@@ -972,7 +1068,7 @@ public final class ListenSessionCoordinator {
         }
     }
 
-    private func saveHistory(_ work: @escaping @Sendable (LocalKnowledgeFTSStore) throws -> Void) {
+    internal func saveHistory(_ work: @escaping @Sendable (LocalKnowledgeFTSStore) throws -> Void) {
         historyOperation(work) { [weak self] result in
             if case let .failure(error) = result {
                 self?.saveError = "保存失败，请先导出当前记录：\(error.localizedDescription)"
@@ -988,15 +1084,31 @@ public final class ListenSessionCoordinator {
         listGeneration += 1
         let generation = listGeneration
         let cursor = more ? pastSessions.last : nil
-        historyOperation({ try $0.listMeetingSessions(limit: 31, after: cursor) }) { [weak self] result in
+        let folderFilter = selectedFolderFilter
+        historyOperation({ store in
+            let records = try store.listMeetingSessions(limit: 31, after: cursor, folderPath: folderFilter)
+            let folders = try store.listFolders()
+            return (records, folders)
+        }) { [weak self] result in
             guard let self, generation == self.listGeneration else { return }
             self.loadingSessions = false
             do {
-                let records = try result.get()
+                let (records, folders) = try result.get()
+                self.availableFolders = folders
                 self.moreSessions = records.count > 30
                 self.pastSessions = (more ? self.pastSessions : []) + Array(records.prefix(30))
+                if let currentSelected = self.selectedPastSessionID,
+                   let fresh = self.pastSessions.first(where: { $0.id == currentSelected }) {
+                    self.selectedRecord = fresh
+                }
             } catch { self.historyError = error.localizedDescription }
         }
+    }
+
+    public func setFolderFilter(_ folder: String?) {
+        let clean = folder?.trimmingCharacters(in: .whitespacesAndNewlines)
+        selectedFolderFilter = (clean?.isEmpty == false) ? clean : nil
+        reloadPastSessions(more: false)
     }
 
     public func searchPastMeetings(_ query: String) {
@@ -1016,8 +1128,12 @@ public final class ListenSessionCoordinator {
         }
     }
 
+    /// 软删除历史会议并展示 6 秒底部撤销 Toast（防止误删不可恢复）
     public func deletePastSession(id: String) {
-        historyOperation({ try $0.deleteMeetingSession(id: id) }) { [weak self] result in
+        let deletedTitle = pastSessions.first(where: { $0.id == id })?.windowTitle
+            ?? (selectedRecord?.id == id ? selectedRecord?.windowTitle : nil)
+            ?? "未命名会议"
+        historyOperation({ try $0.softDeleteMeetingSession(id: id) }) { [weak self] result in
             guard let self else { return }
             if case let .failure(error) = result { self.historyError = error.localizedDescription; return }
             if self.selectedPastSessionID == id {
@@ -1026,10 +1142,45 @@ public final class ListenSessionCoordinator {
                 self.selectedPastSessionID = nil
                 self.selectedRecord = nil
                 self.selectedPastSessionTranscripts = []
+                self.pendingProposals = []
+                self.historyChatMessages = []
+            }
+            self.pendingUndoDeletedSession = (id: id, title: deletedTitle)
+            self.undoDeleteDismissTask?.cancel()
+            self.undoDeleteDismissTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(6))
+                guard !Task.isCancelled, let self else { return }
+                if self.pendingUndoDeletedSession?.id == id {
+                    self.pendingUndoDeletedSession = nil
+                }
             }
             self.reloadPastSessions()
             self.searchPastMeetings(self.pastSearchQuery)
         }
+    }
+
+    public func undoDeletePastSession() {
+        guard let pending = pendingUndoDeletedSession else { return }
+        undoDeleteDismissTask?.cancel()
+        undoDeleteDismissTask = nil
+        pendingUndoDeletedSession = nil
+        historyOperation({ try $0.restoreMeetingSession(id: pending.id) }) { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .success:
+                self.exportFeedback = "已撤销删除「\(pending.title)」"
+                self.reloadPastSessions()
+                self.loadLines(id: pending.id)
+            case let .failure(error):
+                self.historyError = error.localizedDescription
+            }
+        }
+    }
+
+    public func dismissUndoDeleteToast() {
+        undoDeleteDismissTask?.cancel()
+        undoDeleteDismissTask = nil
+        pendingUndoDeletedSession = nil
     }
 
     public func selectPastSession(_ session: MeetingSessionRecord) {
@@ -1038,6 +1189,7 @@ public final class ListenSessionCoordinator {
 
     public func openHit(_ hit: PastMeetingHit) {
         searchPastMeetings("")
+        requestedNoteSubtab = "transcript"
         loadLines(id: hit.sessionId, hit: hit)
     }
 
@@ -1052,14 +1204,20 @@ public final class ListenSessionCoordinator {
         else if let id = selectedPastSessionID { loadLines(id: id, offset: lineOffset) }
     }
 
-    private func loadLines(id: String, offset: Int = 0, hit: PastMeetingHit? = nil) {
+    internal func loadLines(id: String, offset: Int = 0, hit: PastMeetingHit? = nil) {
         historyError = nil
         lineGeneration += 1
         let generation = lineGeneration
         loadingLines = true
-        if selectedPastSessionID != id {
+        let switchedSession = selectedPastSessionID != id
+        if switchedSession {
             selectedRecord = nil
             selectedPastSessionTranscripts = []
+            pendingProposals = []
+            historyChatTask?.cancel()
+            historyChatTask = nil
+            isHistoryChatStreaming = false
+            historyChatMessages = []
             lineOffset = 0
         }
         selectedPastSessionID = id
@@ -1070,17 +1228,19 @@ public final class ListenSessionCoordinator {
             let target = try hit.map { try store.transcriptOffset(for: $0) }
             let start = target.map { max(0, $0 - 4) } ?? offset
             let rows = try store.fetchTranscriptLines(sessionId: id, limit: 251, offset: start)
-            return (session, start, rows, target.map { $0 - start })
+            let proposals = (try? store.listProposals(meetingId: id, status: "pending", limit: 10)) ?? []
+            return (session, start, rows, target.map { $0 - start }, proposals)
         }) { [weak self] result in
             guard let self, self.lineGeneration == generation else { return }
             self.loadingLines = false
             do {
-                let (session, start, rows, index) = try result.get()
+                let (session, start, rows, index, proposals) = try result.get()
                 self.selectedRecord = session
                 self.lineOffset = start
                 self.moreLines = rows.count > 250
                 self.selectedPastSessionTranscripts = Array(rows.prefix(250))
                 self.highlightedLine = index.flatMap { rows.indices.contains($0) ? rows[$0].id : nil }
+                self.pendingProposals = proposals
             } catch { self.historyError = error.localizedDescription }
         }
     }
@@ -1354,6 +1514,7 @@ public final class ListenSessionCoordinator {
                 } else {
                     resolved = nil
                 }
+                let selfLabel = self.configProvider().selfSpeakerDisplayName.trimmingCharacters(in: .whitespacesAndNewlines)
                 let adjusted = TranscriptEntry(
                     id: entry.id,
                     timestamp: entry.timestamp,
@@ -1363,7 +1524,7 @@ public final class ListenSessionCoordinator {
                     isFinal: true,
                     isTodo: entry.isTodo,
                     speakerClusterID: resolved?.clusterID,
-                    speakerName: resolved?.displayName
+                    speakerName: entry.speaker == .mic ? (selfLabel.isEmpty ? nil : selfLabel) : resolved?.displayName
                 )
                 if entry.speaker == .window {
                     self.autoGate.ingestWindowSpeech(entry.text, isFinal: true)
@@ -1761,9 +1922,17 @@ public final class ListenSessionCoordinator {
                     case .ollama: budget = 2_400
                     case .openAICompatible, .localCLIAgent: budget = 6_000
                     }
-                    let summary = ListenSessionSummary(modeID: mode.id)
+                    let summary = ListenSessionSummary(
+                        modeID: mode.id,
+                        template: cfg.resolvedSummaryTemplate(id: self.activeTemplateID),
+                        autoFormatDirective: cfg.autoSummaryFormatInstruction
+                    )
                     fused = try await summary.makePrompt(
-                        entries: merged, notepad: notepad, dictionaryTerms: terms, characterBudget: budget
+                        entries: merged,
+                        notepad: notepad,
+                        preMeetingMemo: self.preMeetingMemoSnapshot,
+                        dictionaryTerms: terms,
+                        characterBudget: budget
                     ) { prompt, part, count in
                         if let idx = self.cards.firstIndex(where: { $0.id == cardID }) {
                             self.cards[idx].contextSummary = "正在整理第 \(part)/\(count) 段"
@@ -1948,10 +2117,53 @@ public final class ListenSessionCoordinator {
                             appBundleId: self.bundleID,
                             modeId: self.activeMode.id,
                             summaryMarkdown: parsed.cleanMarkdown,
-                            notepadText: self.userNotepadText
+                            notepadText: self.userNotepadText,
+                            folderPath: self.activeFolderPath,
+                            templateId: self.activeTemplateID,
+                            calendarSeriesId: self.activeCalendarSeriesID,
+                            preMeetingMemo: self.preMeetingMemoSnapshot,
+                            audioFilePath: self.activeAudioFilePath,
+                            updatedAt: Date()
                         )
                         self.saveHistory { try $0.saveMeetingSession(summaryRecord) }
-                        if persistSummaryOnFinish { self.onSummary?(parsed.cleanMarkdown) }
+                        if persistSummaryOnFinish {
+                            self.onSummary?(parsed.cleanMarkdown)
+                            var exportedPath: String?
+                            if effectiveCfg.autoExportMarkdownOnSummary {
+                                let dirURL: URL = {
+                                    let custom = effectiveCfg.obsidianExportDirectory.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    if !custom.isEmpty {
+                                        return URL(fileURLWithPath: (custom as NSString).expandingTildeInPath, isDirectory: true)
+                                    }
+                                    let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+                                        ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Documents", isDirectory: true)
+                                    return docs.appendingPathComponent("Tally Notes", isDirectory: true)
+                                }()
+                                if let saved = try? AutoArchiveAndHooksService.exportCollisionSafeMarkdown(
+                                    session: summaryRecord,
+                                    modeName: self.activeMode.name,
+                                    transcripts: merged,
+                                    directory: dirURL,
+                                    pattern: effectiveCfg.autoExportFilenamePattern
+                                ) {
+                                    exportedPath = saved.path
+                                    self.exportFeedback = "纪要已自动归档至 \(saved.lastPathComponent)"
+                                }
+                            }
+                            AutoArchiveAndHooksService.dispatchHook(
+                                event: .afterSummaryReady,
+                                sessionID: self.currentSessionID,
+                                title: self.windowTitle,
+                                exportPath: exportedPath
+                            )
+                            self.autoGenerateTitleIfGeneric(
+                                sessionId: self.currentSessionID,
+                                currentTitle: self.windowTitle,
+                                summaryMarkdown: parsed.cleanMarkdown,
+                                notepad: self.userNotepadText,
+                                entries: merged
+                            )
+                        }
                         self.reloadPastSessions()
                     }
                 }

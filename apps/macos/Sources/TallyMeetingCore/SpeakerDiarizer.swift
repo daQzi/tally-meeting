@@ -171,6 +171,81 @@ public enum SpeakerDiarizer {
     }
 }
 
+/// 跨会议持久化声纹双向唯一匹配器（借鉴 Anarlog `voiceprint` margin 策略，严格防止多人音色接近时误认）：
+/// 仅当某说话人与某档案互为第一候选、且分数 >= `minScore`、领先各自第二候选 >= `minMargin` 时才自动绑定。
+public enum VoiceprintMatcher {
+    public static let defaultMinScore: Float = 0.62
+    public static let defaultMinMargin: Float = 0.08
+
+    public struct CandidateScore: Sendable, Equatable {
+        public let speakerKey: String
+        public let profileID: String
+        public let score: Float
+
+        public init(speakerKey: String, profileID: String, score: Float) {
+            self.speakerKey = speakerKey
+            self.profileID = profileID
+            self.score = score
+        }
+    }
+
+    public struct Assignment: Sendable, Equatable {
+        public let speakerKey: String
+        public let profileID: String
+        public let score: Float
+    }
+
+    public static func pickUniqueAssignments(
+        scores: [CandidateScore],
+        minScore: Float = defaultMinScore,
+        minMargin: Float = defaultMinMargin
+    ) -> [Assignment] {
+        var bestBySpeaker: [String: (bestID: String, best: Float, second: Float)] = [:]
+        var bestByProfile: [String: (bestKey: String, best: Float, second: Float)] = [:]
+
+        for item in scores {
+            if var entry = bestBySpeaker[item.speakerKey] {
+                if item.score > entry.best {
+                    entry.second = entry.best
+                    entry.best = item.score
+                    entry.bestID = item.profileID
+                } else if item.score > entry.second {
+                    entry.second = item.score
+                }
+                bestBySpeaker[item.speakerKey] = entry
+            } else {
+                bestBySpeaker[item.speakerKey] = (item.profileID, item.score, -Float.greatestFiniteMagnitude)
+            }
+
+            if var entry = bestByProfile[item.profileID] {
+                if item.score > entry.best {
+                    entry.second = entry.best
+                    entry.best = item.score
+                    entry.bestKey = item.speakerKey
+                } else if item.score > entry.second {
+                    entry.second = item.score
+                }
+                bestByProfile[item.profileID] = entry
+            } else {
+                bestByProfile[item.profileID] = (item.speakerKey, item.score, -Float.greatestFiniteMagnitude)
+            }
+        }
+
+        var assignments: [Assignment] = []
+        for (speakerKey, spkBest) in bestBySpeaker {
+            guard spkBest.best >= minScore else { continue }
+            guard spkBest.best - spkBest.second >= minMargin else { continue }
+            guard let profBest = bestByProfile[spkBest.bestID],
+                  profBest.bestKey == speakerKey,
+                  profBest.best - profBest.second >= minMargin else {
+                continue
+            }
+            assignments.append(Assignment(speakerKey: speakerKey, profileID: spkBest.bestID, score: spkBest.best))
+        }
+        return assignments.sorted { $0.score > $1.score }
+    }
+}
+
 /// 在线对方说话人追踪器：结合“会议画面正在讲话姓名 + Accelerate 本机声纹聚类”自动区分并命名发言人
 public final class RemoteSpeakerTracker: @unchecked Sendable {
     public struct ResolvedSpeaker: Sendable, Equatable {
@@ -203,6 +278,7 @@ public final class RemoteSpeakerTracker: @unchecked Sendable {
     private let neuralSimilarityThreshold: Float
     private let maxClusters: Int
     private var customEmbeddingExtractor: (@Sendable ([Float], Double) -> [Float]?)?
+    private var knownProfiles: [SpeakerProfileRecord] = []
 
     public init(
         similarityThreshold: Float = 0.86,
@@ -214,6 +290,24 @@ public final class RemoteSpeakerTracker: @unchecked Sendable {
         self.neuralSimilarityThreshold = neuralSimilarityThreshold
         self.maxClusters = maxClusters
         self.customEmbeddingExtractor = customEmbeddingExtractor
+    }
+
+    /// 开会前加载本地已保存的跨会议声纹档案（支持老熟人自动识别）
+    public func loadKnownProfiles(_ profiles: [SpeakerProfileRecord]) {
+        lock.withLock {
+            knownProfiles = profiles.filter { !$0.isSelf && !$0.embedding.isEmpty && !$0.displayName.isEmpty }
+        }
+    }
+
+    /// 导出本场已手动/画面确认姓名且带有有效声纹向量的发言人，用于持久化到 `speaker_profiles`
+    public func exportNamedProfileEmbeddings() -> [(name: String, embedding: [Float])] {
+        lock.withLock {
+            clusters.compactMap { cluster in
+                let name = (cluster.customName ?? cluster.visualName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !name.isEmpty, !cluster.embedding.isEmpty else { return nil }
+                return (name, cluster.embedding)
+            }
+        }
     }
 
     /// 运行时注入或清除深度声纹提取器，未配置时自动回退至 Accelerate 16 维声学特征
@@ -331,15 +425,28 @@ public final class RemoteSpeakerTracker: @unchecked Sendable {
                     return ResolvedSpeaker(clusterID: c.id, displayName: c.displayName, colorIndex: c.colorIndex)
                 }
 
-                // 3. 发现新声音（或达到上限前创建新聚类）
+                // 3. 发现新声音（或达到上限前创建新聚类）；先尝试与跨会议持久化声纹档案做 margin 唯一匹配
                 if clusters.count < maxClusters {
+                    var matchedKnownName = validVisual
+                    if matchedKnownName == nil && !knownProfiles.isEmpty {
+                        let usedNames = Set(clusters.map(\.displayName))
+                        let candidates = knownProfiles.compactMap { prof -> VoiceprintMatcher.CandidateScore? in
+                            guard prof.embedding.count == embedding.count, !usedNames.contains(prof.displayName) else { return nil }
+                            let sim = SpeakerDiarizer.cosineSimilarity(prof.embedding, embedding)
+                            return VoiceprintMatcher.CandidateScore(speakerKey: "incoming", profileID: prof.id, score: sim)
+                        }
+                        if let best = VoiceprintMatcher.pickUniqueAssignments(scores: candidates).first,
+                           let prof = knownProfiles.first(where: { $0.id == best.profileID }) {
+                            matchedKnownName = prof.displayName
+                        }
+                    }
                     let newIdx = clusters.count
                     let id = "spk-\(newIdx + 1)"
                     let letter = String(UnicodeScalar(65 + newIdx) ?? "A")
                     let created = Cluster(
                         id: id,
                         defaultName: "对方 \(letter)",
-                        visualName: validVisual,
+                        visualName: matchedKnownName,
                         customName: nil,
                         embedding: embedding,
                         colorIndex: newIdx

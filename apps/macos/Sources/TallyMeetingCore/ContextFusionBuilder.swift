@@ -244,9 +244,17 @@ public enum ObsidianNoteExporter {
         var lines: [String] = [
             "---",
             "title: \"\(safeTitle)\"",
+            "session_id: \"\(session.id)\"",
             "date: \(isoFormatter.string(from: session.startedAt))",
             "source_app: \"\(session.appBundleId)\"",
             "listen_mode: \"\(modeName)\"",
+            "template_id: \"\(session.templateId)\""
+        ]
+        if !session.folderPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let safeFolder = session.folderPath.replacingOccurrences(of: "\"", with: "'")
+            lines.append("folder: \"\(safeFolder)\"")
+        }
+        lines.append(contentsOf: [
             "tags:",
             "  - dingpin",
             "  - listen-notes",
@@ -254,7 +262,7 @@ public enum ObsidianNoteExporter {
             "",
             "# 会议速记：\(session.windowTitle)",
             ""
-        ]
+        ])
 
         let effectiveNotepad = notepadText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? session.notepadText.trimmingCharacters(in: .whitespacesAndNewlines)

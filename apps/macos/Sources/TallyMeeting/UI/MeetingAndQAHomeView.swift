@@ -55,6 +55,10 @@ struct MeetingAndQAHomeView: View {
                     inlinePermissionsBanner
                 }
 
+                if let suggestion = appState.meetingDetector.pendingMeetingSuggestion {
+                    detectedCallBanner(suggestion)
+                }
+
                 // Dual Hero Mode Cards: 会议总结 + 实时解答
                 HStack(alignment: .top, spacing: 14) {
                     summaryModeCard
@@ -116,6 +120,53 @@ struct MeetingAndQAHomeView: View {
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(paper.stateCaution.opacity(0.45), lineWidth: 0.8)
+        )
+    }
+
+    private func detectedCallBanner(_ banner: MeetingQuickStartBanner) -> some View {
+        HStack(spacing: 12) {
+            Circle()
+                .fill(paper.meetingAccent)
+                .frame(width: 8, height: 8)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(banner.title)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(paper.ink)
+                    if let countdown = appState.meetingDetector.autoStartCountdownRemaining {
+                        Text("\(countdown)s 后自动开录")
+                            .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(paper.meetingAccentInk)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(paper.meetingAccent, in: Capsule())
+                    }
+                }
+                Text(banner.subtitle)
+                    .font(.system(size: 11))
+                    .foregroundStyle(paper.secondary)
+            }
+            Spacer(minLength: 8)
+            Button("取消") {
+                appState.meetingDetector.dismissCurrentSuggestion()
+            }
+            .buttonStyle(DingPinButtonStyle(.subtle, size: .compact, palette: palette))
+            Button("立即开始") {
+                appState.meetingDetector.cancelAutoCountdown()
+                if let item = banner.meetingItem, let coord = activeCoordinator {
+                    coord.applyCalendarMeetingContext(item, preBrief: appState.calendarService.buildPreBriefMarkdown(for: item))
+                }
+                appState.meetingDetector.dismissCurrentSuggestion()
+                appState.toggleDualLineListen(modeID: "meeting")
+            }
+            .buttonStyle(DingPinButtonStyle(.primary, size: .compact, palette: palette))
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .background(paper.meetingAccentSoft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(paper.meetingAccent.opacity(0.45), lineWidth: 0.8)
         )
     }
 
@@ -427,10 +478,15 @@ struct MeetingAndQAHomeView: View {
                     Image(systemName: "clock.arrow.circlepath")
                         .font(.system(size: 14))
                         .foregroundStyle(paper.tertiary)
-                    Text("暂无历史会议记录。点击上方任意模式开启听会，结束后会自动沉淀完整对话与纪要。")
+                    Text("暂无历史会议记录。点击上方任意模式开启听会，或先跑一次 30 秒本地私密演示。")
                         .font(.system(size: 12.5))
                         .foregroundStyle(paper.secondary)
                     Spacer()
+                    Button("体验 30 秒演示") {
+                        PrivateDemoService.launchOfflineDemo(into: coordinator)
+                        appState.openKnowledgeHub(section: .pastMeetings)
+                    }
+                    .buttonStyle(DingPinButtonStyle(.secondary, size: .compact, palette: palette))
                 }
                 .padding(16)
             } else {

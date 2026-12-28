@@ -2,7 +2,9 @@
 
 Free native meeting transcription, summaries and live Q&A for macOS and Windows. [Download](https://github.com/daQzi/tally-meeting/releases/latest) · [Website](https://tally.code1024.cc) · [Tally Agent](https://github.com/daQzi/tally-agent)
 
-Tally Meeting 是免费、独立的桌面会议助手。分别采集麦克风和系统声音，支持本地语音识别、会议纪要和实时问答。与 Tally Agent 共用账号，不占远程电脑名额。录音与本地资料独立存储。启用第三方模型时，相关内容会发送给所选服务，费用由服务商决定。
+Tally Meeting 是独立的桌面会议助手。分别采集麦克风和系统声音，支持本机离线语音识别、单会议三视图（速记 / 模板增强纪要 / 音频回放与重转写）、隐身实时问答、跨会议声纹复用、防碰撞 Markdown 自动归档，以及面向外部 Coding Agent 的本地 CLI 与零端口 Stdio MCP（`docs/skills/tally-meeting/SKILL.md`）。
+
+**免费与 Tally Pro（一卡双享）**：全部本地能力（离线 ONNX / Apple 语音转写、本地双轨音频留存与重转写、纪要模板、AI 术语纠错、隐身实时问答、本地 CLI/MCP 与自带 API Key / Ollama）永久免费且不占用远程电脑名额。若账号已开通 Tally Pro（与 Tally Agent 共用会员），可额外可选启用免配 Key 的 Tally Cloud 托管 AI / 转写额度；Pro 到期后自动平滑回退到自有 Key 或本地模型，不锁定任何本机数据。
 
 官方安装包已配置云服务，首次使用请登录 Tally 账号。自行编译时，默认不连接官方云端。
 

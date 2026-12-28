@@ -16,6 +16,10 @@ let package = Package(
         .executable(
             name: "TallyMeeting",
             targets: ["TallyMeeting"]
+        ),
+        .executable(
+            name: "tally-meeting-cli",
+            targets: ["TallyMeetingCLI"]
         )
     ],
     dependencies: [
@@ -70,6 +74,20 @@ let package = Package(
                 .linkedFramework("Security"),
                 .linkedFramework("OSLog"),
                 .linkedFramework("UserNotifications")
+            ]
+        ),
+        .executableTarget(
+            name: "TallyMeetingCLI",
+            dependencies: [
+                "TallyMeetingCore"
+            ],
+            path: "Sources/TallyMeetingCLI",
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ],
+            linkerSettings: [
+                .linkedFramework("Foundation"),
+                .linkedLibrary("sqlite3")
             ]
         ),
         .testTarget(

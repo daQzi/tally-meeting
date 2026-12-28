@@ -8,5 +8,7 @@
   <ItemGroup>
     <Compile Include="../../apps/windows/Services/SpeechSegmenter.cs" />
     <Compile Include="../../apps/windows/Services/ListenSessionSummary.cs" />
+    <Compile Include="../../apps/windows/Services/UnifiedDiffBuilder.cs" />
+    <Compile Include="../../apps/windows/Services/SubtitleParser.cs" />
   </ItemGroup>
 </Project>

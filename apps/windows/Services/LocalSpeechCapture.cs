@@ -1,10 +1,127 @@
 using System.Diagnostics;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading.Channels;
 using NAudio.CoreAudioApi;
+using NAudio.CoreAudioApi.Interfaces;
 using NAudio.Wave;
 
 namespace DingPin.Windows.Services;
+
+/// <summary>
+/// Listens for Windows CoreAudio default input/output device changes with debounce so Bluetooth/headset
+/// switches trigger seamless WASAPI stream rebind instead of terminating the whole meeting.
+/// </summary>
+internal sealed class WasapiDeviceChangeWatcher : IMMNotificationClient, IDisposable
+{
+    private readonly MMDeviceEnumerator _enumerator;
+    private readonly Action _onDefaultDeviceChanged;
+    private long _lastSignalTicks;
+    private bool _disposed;
+
+    public WasapiDeviceChangeWatcher(Action onDefaultDeviceChanged)
+    {
+        _onDefaultDeviceChanged = onDefaultDeviceChanged;
+        _enumerator = new MMDeviceEnumerator();
+        _enumerator.RegisterEndpointNotificationCallback(this);
+    }
+
+    public void OnDefaultDeviceChanged(DataFlow flow, Role role, string defaultDeviceId)
+    {
+        if (role != Role.Console && role != Role.Communications) return;
+        var now = Environment.TickCount64;
+        var prev = Interlocked.Read(ref _lastSignalTicks);
+        if (now - prev < 400) return;
+        Interlocked.Exchange(ref _lastSignalTicks, now);
+        _onDefaultDeviceChanged();
+    }
+
+    public void OnDeviceAdded(string pwstrDeviceId) { }
+    public void OnDeviceRemoved(string deviceId) { }
+    public void OnDeviceStateChanged(string deviceId, DeviceState newState) { }
+    public void OnPropertyValueChanged(string pwstrDeviceId, PropertyKey key) { }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        try { _enumerator.UnregisterEndpointNotificationCallback(this); } catch { }
+        _enumerator.Dispose();
+    }
+}
+
+/// <summary>
+/// Thread-safe streaming stereo 16kHz PCM16 WAV writer (Left = system audio, Right = microphone)
+/// for local recording retention and post-meeting click-to-seek playback / re-transcription.
+/// </summary>
+internal sealed class DualTrackWavRecorder : IDisposable
+{
+    private readonly object _lock = new();
+    private readonly WaveFileWriter _writer;
+    private readonly Queue<short> _left = new();
+    private readonly Queue<short> _right = new();
+    private readonly bool _hasMic;
+    private bool _disposed;
+
+    public string FilePath { get; }
+
+    public DualTrackWavRecorder(string filePath, bool hasMic)
+    {
+        FilePath = filePath;
+        _hasMic = hasMic;
+        var dir = Path.GetDirectoryName(filePath);
+        if (!string.IsNullOrWhiteSpace(dir)) Directory.CreateDirectory(dir);
+        _writer = new WaveFileWriter(filePath, new WaveFormat(SpeechSegmenter.Rate, 16, 2));
+    }
+
+    public void WriteTrack(bool isMic, ReadOnlySpan<short> samples)
+    {
+        if (samples.Length == 0) return;
+        lock (_lock)
+        {
+            if (_disposed) return;
+            var target = isMic ? _right : _left;
+            for (var i = 0; i < samples.Length; i++) target.Enqueue(samples[i]);
+            DrainLocked(flushAll: false);
+        }
+    }
+
+    private void DrainLocked(bool flushAll)
+    {
+        var count = flushAll
+            ? Math.Max(_left.Count, _right.Count)
+            : (_hasMic ? Math.Min(_left.Count, _right.Count) : _left.Count);
+        if (!flushAll && _hasMic && Math.Abs(_left.Count - _right.Count) > SpeechSegmenter.Rate)
+        {
+            count = Math.Max(_left.Count, _right.Count) - SpeechSegmenter.Rate / 2;
+        }
+        if (count <= 0) return;
+
+        var buf = new byte[count * 4];
+        var pos = 0;
+        for (var i = 0; i < count; i++)
+        {
+            var l = _left.Count > 0 ? _left.Dequeue() : (short)0;
+            var r = _right.Count > 0 ? _right.Dequeue() : (short)0;
+            buf[pos++] = (byte)(l & 0xFF);
+            buf[pos++] = (byte)((l >> 8) & 0xFF);
+            buf[pos++] = (byte)(r & 0xFF);
+            buf[pos++] = (byte)((r >> 8) & 0xFF);
+        }
+        _writer.Write(buf, 0, buf.Length);
+    }
+
+    public void Dispose()
+    {
+        lock (_lock)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            try { DrainLocked(flushAll: true); } catch { }
+            _writer.Dispose();
+        }
+    }
+}
 
 // Each source has its own WASAPI client; the remote host's playback stream stays independent.
 internal sealed class LocalSpeechCapture
@@ -13,6 +130,7 @@ internal sealed class LocalSpeechCapture
     private readonly Channel<SpeechSegment> _queue = Channel.CreateBounded<SpeechSegment>(64);
     private readonly Stopwatch _clock = new();
     private int _pending;
+    private int _rebindRequested;
     private Exception? _error;
 
     public void Stop() => _stop.TrySetResult();
@@ -33,30 +151,38 @@ internal sealed class LocalSpeechCapture
         if (segment.IsFinal) Fail(new InvalidOperationException("识别积压，已停止录音，末尾可能不完整。请改用轻量模型。"));
     }
 
-    private void Start(WasapiCapture source, SpeechSegmenter segmenter)
+    private void Start(WasapiCapture source, SpeechSegmenter segmenter, bool isMic, DualTrackWavRecorder? recorder)
     {
         // Shared-mode WASAPI does channel mixing and rate conversion with AutoConvertPcm.
         source.WaveFormat = new WaveFormat(SpeechSegmenter.Rate, 16, 1);
         source.DataAvailable += (_, e) =>
         {
             if (e.BytesRecorded == 0) return;
+            var span = MemoryMarshal.Cast<byte, short>(e.Buffer.AsSpan(0, e.BytesRecorded));
+            recorder?.WriteTrack(isMic, span);
             lock (segmenter)
-                segmenter.Feed(MemoryMarshal.Cast<byte, short>(e.Buffer.AsSpan(0, e.BytesRecorded)), _clock.Elapsed.TotalSeconds);
+                segmenter.Feed(span, _clock.Elapsed.TotalSeconds);
         };
         source.RecordingStopped += (_, e) =>
         {
-            if (!_stop.Task.IsCompleted) Fail(e.Exception ?? new InvalidOperationException("音频设备已断开。"));
+            if (!_stop.Task.IsCompleted && Volatile.Read(ref _rebindRequested) == 0)
+            {
+                Interlocked.Exchange(ref _rebindRequested, 1);
+            }
         };
         source.StartRecording();
     }
 
     public async Task<bool> RunAsync(LocalSpeechModel model, string terms, bool microphone, bool meeting, bool autoFinish,
-        Action started, Action stopping, Action<SpeechSegment, string> publish, ulong? window = null)
+        Action started, Action stopping, Action<SpeechSegment, string> publish, ulong? window = null, string? recordingOutputPath = null)
     {
         using var recognizer = model.Open(terms);
         if (_stop.Task.IsCompleted) return false;
         var output = new SpeechSegmenter("Remote", meeting, Enqueue);
         var mic = new SpeechSegmenter("Me", meeting, Enqueue);
+        using var recorder = string.IsNullOrWhiteSpace(recordingOutputPath)
+            ? null
+            : new DualTrackWavRecorder(recordingOutputPath, microphone);
         var idle = false;
         var decode = Task.Run(async () =>
         {
@@ -74,21 +200,53 @@ internal sealed class LocalSpeechCapture
             }
             catch (Exception e) { Fail(e); }
         });
+        WasapiLoopbackCapture? systemAudio = null;
+        WasapiCapture? microphoneAudio = null;
+        using var watcher = window.HasValue ? null : new WasapiDeviceChangeWatcher(() => Interlocked.Exchange(ref _rebindRequested, 1));
         try
         {
             using var samples = new AutoResetEvent(false);
             var pid = window.HasValue ? ApplicationAudio.Process(window.Value) : 0;
             using var app = window.HasValue ? await ApplicationAudio.OpenAsync(pid, samples) : null;
-            using var systemAudio = window.HasValue ? null : new WasapiLoopbackCapture();
-            using var microphoneAudio = microphone ? new WasapiCapture() : null;
+
+            void OpenDefaultStreams()
+            {
+                try { systemAudio?.StopRecording(); systemAudio?.Dispose(); } catch { }
+                try { microphoneAudio?.StopRecording(); microphoneAudio?.Dispose(); } catch { }
+                systemAudio = window.HasValue ? null : new WasapiLoopbackCapture();
+                microphoneAudio = microphone ? new WasapiCapture() : null;
+                if (systemAudio != null) Start(systemAudio, output, isMic: false, recorder);
+                if (microphoneAudio != null) Start(microphoneAudio, mic, isMic: true, recorder);
+            }
+
             _clock.Start();
             if (_stop.Task.IsCompleted) return false;
-            if (systemAudio != null) Start(systemAudio, output);
-            else app!.Start();
-            if (microphoneAudio != null) Start(microphoneAudio, mic);
+            if (app != null)
+            {
+                app.Start();
+                if (microphone)
+                {
+                    microphoneAudio = new WasapiCapture();
+                    Start(microphoneAudio, mic, isMic: true, recorder);
+                }
+            }
+            else
+            {
+                OpenDefaultStreams();
+            }
             started();
+
             while (!_stop.Task.IsCompleted)
             {
+                if (Interlocked.Exchange(ref _rebindRequested, 0) == 1 && app == null && !_stop.Task.IsCompleted)
+                {
+                    await Task.Delay(350);
+                    if (!_stop.Task.IsCompleted)
+                    {
+                        try { OpenDefaultStreams(); }
+                        catch (Exception ex) { Fail(new InvalidOperationException($"音频设备热切换恢复失败：{ex.Message}", ex)); break; }
+                    }
+                }
                 if (app != null)
                 {
                     if (samples.WaitOne(100)) ApplicationAudio.Drain(app.AudioCaptureClient, output, _clock.Elapsed.TotalSeconds);
@@ -107,6 +265,8 @@ internal sealed class LocalSpeechCapture
         }
         finally
         {
+            try { systemAudio?.StopRecording(); systemAudio?.Dispose(); } catch { }
+            try { microphoneAudio?.StopRecording(); microphoneAudio?.Dispose(); } catch { }
             stopping();
             output.Flush();
             mic.Flush();

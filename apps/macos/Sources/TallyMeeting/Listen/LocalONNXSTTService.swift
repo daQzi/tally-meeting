@@ -242,6 +242,25 @@ public final class LocalONNXSTTService: @unchecked Sendable {
         _ = try await transcribeOverWebSocket(port: port, samples: silentHalfSecond)
     }
 
+    /// 供离线音频导入与事后高精度重转写逐段调用本地常驻 ONNX 服务
+    public func transcribeBatchSegment(_ samples: [Float]) async throws -> String {
+        let port = lock.withLock { isActive ? activePort : 0 }
+        guard port > 0 else {
+            throw NSError(
+                domain: "app.tally.local-onnx",
+                code: -12,
+                userInfo: [NSLocalizedDescriptionKey: "本地 ONNX 服务未启动"]
+            )
+        }
+        guard let prepared = LocalONNXModelCatalog.prepareSegmentForInference(samples: samples, appendTrailingSilence: true) else {
+            return ""
+        }
+        let raw = try await transcribeOverWebSocket(port: port, samples: prepared)
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if LocalONNXModelCatalog.isLikelyHallucinationOrLoop(trimmed) { return "" }
+        return trimmed
+    }
+
     public func stop() {
         let state = lock.withLock { () -> (timer: DispatchSourceTimer?, proc: Process?, out: Pipe?, err: Pipe?) in
             isActive = false

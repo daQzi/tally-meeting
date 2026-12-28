@@ -443,7 +443,7 @@ private struct ListenDrawerActiveView: View {
                 )
                 .contentShape(Capsule())
                 .gesture(
-                    DragGesture(minimumDistance: 2)
+                    DragGesture(minimumDistance: 4)
                         .onChanged { _ in onHeaderDrag() }
                 )
 
@@ -491,7 +491,7 @@ private struct ListenDrawerActiveView: View {
                 }
                 .contentShape(Rectangle())
                 .gesture(
-                    DragGesture(minimumDistance: 2)
+                    DragGesture(minimumDistance: 4)
                         .onChanged { _ in onHeaderDrag() }
                 )
                 .help("按住此处可自由拖动顶部悬浮胶囊位置")

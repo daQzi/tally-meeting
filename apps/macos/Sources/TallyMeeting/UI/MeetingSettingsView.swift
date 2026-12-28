@@ -21,6 +21,10 @@ struct MeetingSettingsView: View {
     @State private var showONNXMirrorInput = false
     @State private var newDictionaryTermInput = ""
     @State private var permissionRefreshNonce = 0
+    @State private var redeemCodeInput = ""
+    @State private var isRedeemingCode = false
+    @State private var redeemFeedback: (ok: Bool, message: String)?
+    @State private var mcpCopiedFeedback = false
 
     private var paper: BrushedReelTokens.Palette {
         ThemeManager.shared.effectiveIsDark(systemScheme: colorScheme)
@@ -163,10 +167,76 @@ struct MeetingSettingsView: View {
     // MARK: - 1. AI 模型
 
     private var aiModelSection: some View {
-        settingsGroup(
-            "模型配置（自带 Key / 本地免费使用）",
-            subtitle: "用于会议总结与实时解答，API Key 仅保存在本机 TallyMeeting 加密库。"
-        ) {
+        VStack(alignment: .leading, spacing: 16) {
+            settingsGroup(
+                "Tally Cloud 托管 AI（可选 · Tally Pro 一卡双享）",
+                subtitle: "本地离线模型与自带 API Key 永久免费；开通 Tally Pro 后额外享免配 Key 的月度云端托管 AI 与转写额度。"
+            ) {
+                SettingsIconRow(
+                    symbol: "sparkles",
+                    title: "优先使用 Tally Cloud 托管 AI（免配 Key）",
+                    subtitle: appState.hasMeetingCloudProAccess
+                        ? "已开通 Tally Pro，开启后直接通过官方加密通道推理，无需填写第三方 Key。"
+                        : "当前账号为 Free，开启后在未激活 Pro 时会自动回退到下方自带 Key 或本机模型，不锁任何本地数据。",
+                    palette: palette
+                ) {
+                    Toggle("", isOn: Binding(
+                        get: { appState.persisted.listenConfig.useTallyCloudManagedAI },
+                        set: {
+                            appState.persisted.listenConfig.useTallyCloudManagedAI = $0
+                            appState.schedulePersist()
+                            connectionResult = nil
+                        }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .tint(palette.homeSwitchAccent)
+                }
+
+                SettingsRowDivider(palette: palette)
+
+                HStack(spacing: 10) {
+                    Circle()
+                        .fill(appState.hasMeetingCloudProAccess ? paper.stateOk : paper.meetingAccent)
+                        .frame(width: 6.5, height: 6.5)
+                    if appState.hasMeetingCloudProAccess {
+                        Text(appState.cloudAccount.planExpiresAtText.isEmpty
+                            ? "Tally Pro 已生效 · 共享 Agent 与 Meeting 云端额度"
+                            : "Tally Pro 已生效（有效期至 \(appState.cloudAccount.planExpiresAtText)）")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(paper.stateOk)
+                    } else if !appState.cloudAccount.isFeatureEnabled {
+                        Text("开源本地构建 · 全量免费使用自带 API Key、Ollama 或 Apple 端侧模型")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(paper.secondary)
+                    } else {
+                        Text("FREE · 本地录音、离线转写、模板与自带 Key 永久免费")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(paper.secondary)
+                    }
+                    Spacer()
+                    if appState.cloudAccount.isFeatureEnabled && appState.cloudAccount.isAuthenticated && !appState.hasMeetingCloudProAccess {
+                        if appState.cloudAccount.trialAvailable {
+                            Button("领取 7 天 Pro 试用") {
+                                claimProTrial()
+                            }
+                            .buttonStyle(DingPinButtonStyle(.secondary, size: .compact, palette: palette))
+                            .disabled(isRedeemingCode)
+                        }
+                        Button("兑换 Pro 卡密") {
+                            appState.selectedSettingsSection = .generalAndAccount
+                        }
+                        .buttonStyle(DingPinButtonStyle(.subtle, size: .compact, palette: palette))
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+            }
+
+            settingsGroup(
+                "自带 API Key 与本地模型（永久免费）",
+                subtitle: "用于会议总结与实时解答，API Key 仅保存在本机 TallyMeeting 加密库。"
+            ) {
             SettingsIconRow(symbol: "cpu", title: "主推理通道", palette: palette) {
                 Picker("", selection: Binding(
                     get: { appState.persisted.listenConfig.preferredProvider },
@@ -375,6 +445,7 @@ struct MeetingSettingsView: View {
                 .padding(14)
             }
         }
+        }
     }
 
     // MARK: - 2. 语音转写与会议
@@ -494,6 +565,92 @@ struct MeetingSettingsView: View {
                 }
             }
 
+            settingsGroup(
+                "本地录音留存与自动归档",
+                subtitle: "录音默认保存在本机，用于双轨波形回放与事后换模型重转写；可随时关闭或在单场会议中仅删音频。"
+            ) {
+                SettingsIconRow(
+                    symbol: "waveform.badge.mic",
+                    title: "录音时本地留存双声道音频（.m4a）",
+                    subtitle: "默认开启，仅保存在本机 TallyMeeting 目录，绝不自动上传。",
+                    palette: palette
+                ) {
+                    Toggle("", isOn: Binding(
+                        get: { appState.persisted.listenConfig.retainLocalAudioRecording },
+                        set: {
+                            appState.persisted.listenConfig.retainLocalAudioRecording = $0
+                            appState.schedulePersist()
+                        }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .tint(palette.homeSwitchAccent)
+                }
+
+                if appState.persisted.listenConfig.retainLocalAudioRecording {
+                    SettingsRowDivider(palette: palette)
+                    SettingsIconRow(symbol: "calendar.badge.clock", title: "本地音频自动保留时长", palette: palette) {
+                        Picker("", selection: Binding(
+                            get: { appState.persisted.listenConfig.localAudioRetentionDays },
+                            set: {
+                                appState.persisted.listenConfig.localAudioRetentionDays = $0
+                                appState.schedulePersist()
+                            }
+                        )) {
+                            Text("7 天").tag(7)
+                            Text("30 天（默认）").tag(30)
+                            Text("90 天").tag(90)
+                            Text("永久保留").tag(0)
+                        }
+                        .labelsHidden()
+                        .frame(width: 148)
+                    }
+                }
+
+                SettingsRowDivider(palette: palette)
+
+                SettingsIconRow(
+                    symbol: "doc.text.fill",
+                    title: "生成纪要后自动归档 Markdown",
+                    subtitle: "按 YAML session_id 防同名覆盖保护，可直接指向 Obsidian Vault。",
+                    palette: palette
+                ) {
+                    Toggle("", isOn: Binding(
+                        get: { appState.persisted.listenConfig.autoExportMarkdownOnSummary },
+                        set: {
+                            appState.persisted.listenConfig.autoExportMarkdownOnSummary = $0
+                            appState.schedulePersist()
+                        }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .tint(palette.homeSwitchAccent)
+                }
+
+                if appState.persisted.listenConfig.autoExportMarkdownOnSummary {
+                    SettingsRowDivider(palette: palette)
+                    HStack(spacing: 10) {
+                        Text("归档目录")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(paper.secondary)
+                        Text(appState.persisted.listenConfig.obsidianExportDirectory.isEmpty
+                             ? "~/Documents/TallyMeeting/Notes（默认）"
+                             : appState.persisted.listenConfig.obsidianExportDirectory)
+                            .font(.system(size: 11.5, design: .monospaced))
+                            .foregroundStyle(paper.ink)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Spacer()
+                        Button("选择目录") {
+                            appState.chooseAutoExportDirectory()
+                        }
+                        .buttonStyle(DingPinButtonStyle(.secondary, size: .compact, palette: palette))
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                }
+            }
+
             settingsGroup("会议与专有热词") {
                 SettingsIconRow(symbol: "video", title: "识别会议应用并提示创建纪要", palette: palette) {
                     Toggle("", isOn: Binding(
@@ -507,6 +664,63 @@ struct MeetingSettingsView: View {
                     .labelsHidden()
                     .toggleStyle(.switch)
                     .tint(palette.homeSwitchAccent)
+                }
+
+                SettingsRowDivider(palette: palette)
+
+                SettingsIconRow(
+                    symbol: "timer",
+                    title: "检测到通话后 5 秒自动开录倒计时",
+                    subtitle: "基于系统音频设备状态，无需辅助功能权限，倒计时期间可一键取消。",
+                    palette: palette
+                ) {
+                    Toggle("", isOn: Binding(
+                        get: { appState.persisted.listenConfig.callAutoRecordCountdownEnabled },
+                        set: {
+                            appState.persisted.listenConfig.callAutoRecordCountdownEnabled = $0
+                            appState.refreshCalendarConfig()
+                            appState.schedulePersist()
+                        }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .tint(palette.homeSwitchAccent)
+                }
+
+                SettingsRowDivider(palette: palette)
+
+                SettingsIconRow(
+                    symbol: "phone.down",
+                    title: "通话结束释放麦克风后自动停录总结",
+                    palette: palette
+                ) {
+                    Toggle("", isOn: Binding(
+                        get: { appState.persisted.listenConfig.callAutoStopOnMicRelease },
+                        set: {
+                            appState.persisted.listenConfig.callAutoStopOnMicRelease = $0
+                            appState.refreshCalendarConfig()
+                            appState.schedulePersist()
+                        }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .tint(palette.homeSwitchAccent)
+                }
+
+                SettingsRowDivider(palette: palette)
+
+                SettingsIconRow(symbol: "person.wave.2", title: "我的发言人姓名（「这是我」）", palette: palette) {
+                    flightTextField(
+                        "留空默认显示「我」",
+                        text: Binding(
+                            get: { appState.persisted.listenConfig.selfSpeakerDisplayName },
+                            set: {
+                                appState.persisted.listenConfig.selfSpeakerDisplayName = $0
+                                appState.schedulePersist()
+                            }
+                        )
+                    )
+                    .frame(width: 190)
                 }
 
                 SettingsRowDivider(palette: palette)
@@ -580,8 +794,8 @@ struct MeetingSettingsView: View {
 
         return VStack(alignment: .leading, spacing: 16) {
             settingsGroup(
-                "Tally 账号（Tally Meeting 全功能免费）",
-                subtitle: "与 Tally Agent 共用同一云账号，不占用远程电脑绑定名额，无付费墙。"
+                "Tally 账号与 Pro 会员（一卡双享）",
+                subtitle: "本地录音、离线转写、纪要模板、CLI/MCP 与自带 Key 永久免费；Tally Pro 额外解锁官方托管云端 AI/STT 额度，不占用远程电脑名额。"
             ) {
                 HStack(spacing: 12) {
                     Circle()
@@ -597,15 +811,29 @@ struct MeetingSettingsView: View {
                             Text(userName)
                                 .font(.system(size: 14, weight: .semibold))
                                 .foregroundStyle(paper.ink)
-                            HStack(spacing: 4) {
-                                Circle().fill(paper.stateOk).frame(width: 5.5, height: 5.5)
-                                Text("FREE · 全功能开放")
-                                    .font(.system(size: 10, weight: .semibold))
-                                    .foregroundStyle(paper.chipSageInk)
+                            if appState.hasMeetingCloudProAccess {
+                                HStack(spacing: 4) {
+                                    Circle().fill(paper.meetingAccent).frame(width: 5.5, height: 5.5)
+                                    Text(appState.cloudAccount.planExpiresAtText.isEmpty
+                                         ? "TALLY PRO · 含云端 AI/STT"
+                                         : "TALLY PRO · 至 \(appState.cloudAccount.planExpiresAtText)")
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .foregroundStyle(paper.meetingAccent)
+                                }
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 2.5)
+                                .background(paper.meetingAccentSoft, in: Capsule())
+                            } else {
+                                HStack(spacing: 4) {
+                                    Circle().fill(paper.stateOk).frame(width: 5.5, height: 5.5)
+                                    Text("FREE · 本地与 BYOK 永久免费")
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .foregroundStyle(paper.chipSageInk)
+                                }
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 2.5)
+                                .background(paper.chipSage, in: Capsule())
                             }
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 2.5)
-                            .background(paper.chipSage, in: Capsule())
                         }
                         Text("本机数据独立存放于 Application Support/TallyMeeting，与 Tally Agent 完全隔离。")
                             .font(.system(size: 11.5))
@@ -620,6 +848,88 @@ struct MeetingSettingsView: View {
                     }
                 }
                 .padding(14)
+
+                if appState.cloudAccount.isFeatureEnabled && appState.cloudAccount.isAuthenticated {
+                    SettingsRowDivider(palette: palette)
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 8) {
+                            flightTextField("输入 Tally Pro 兑换卡密（TALLY-PRO-...）", text: $redeemCodeInput, monospaced: true)
+                                .onSubmit { redeemProCode() }
+                            Button(isRedeemingCode ? "兑换中…" : "兑换 Pro") {
+                                redeemProCode()
+                            }
+                            .buttonStyle(DingPinButtonStyle(.primary, size: .compact, palette: palette))
+                            .disabled(isRedeemingCode || redeemCodeInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                            if appState.cloudAccount.trialAvailable && !appState.hasMeetingCloudProAccess {
+                                Button("7 天试用") {
+                                    claimProTrial()
+                                }
+                                .buttonStyle(DingPinButtonStyle(.secondary, size: .compact, palette: palette))
+                                .disabled(isRedeemingCode)
+                            }
+                        }
+                        if let fb = redeemFeedback {
+                            HStack(spacing: 5) {
+                                Circle().fill(fb.ok ? paper.stateOk : paper.stateCaution).frame(width: 6, height: 6)
+                                Text(fb.message)
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundStyle(fb.ok ? paper.stateOk : paper.stateCaution)
+                            }
+                        }
+                    }
+                    .padding(14)
+                }
+            }
+
+            settingsGroup(
+                "开发者接入：本地 CLI、零端口 Stdio MCP 与 Hooks",
+                subtitle: "让 Antigravity / Claude / Cursor 只读检索会议纪要与转写，零本地监听端口，写入统一走审阅提案。"
+            ) {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("零端口 Stdio MCP 配置")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(paper.ink)
+                        Text(appState.resolvedCLIBinaryPath())
+                            .font(.system(size: 10.5, design: .monospaced))
+                            .foregroundStyle(paper.tertiary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    Spacer()
+                    Button(mcpCopiedFeedback ? "已复制 JSON" : "复制 MCP JSON") {
+                        _ = appState.copyStdioMCPConfigJSON()
+                        mcpCopiedFeedback = true
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .seconds(2.2))
+                            mcpCopiedFeedback = false
+                        }
+                    }
+                    .buttonStyle(DingPinButtonStyle(.secondary, size: .compact, palette: palette))
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+
+                SettingsRowDivider(palette: palette)
+
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("本地生命周期 Hooks（hooks.json）")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(paper.ink)
+                        Text("支持 beforeListeningStarted / afterListeningStopped / afterSummaryReady")
+                            .font(.system(size: 11))
+                            .foregroundStyle(paper.secondary)
+                    }
+                    Spacer()
+                    Button("在 Finder 中打开") {
+                        appState.openHooksConfigInFinder()
+                    }
+                    .buttonStyle(DingPinButtonStyle(.secondary, size: .compact, palette: palette))
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
             }
 
             settingsGroup("基础与外观") {
@@ -785,9 +1095,67 @@ struct MeetingSettingsView: View {
         appState.schedulePersist()
     }
 
+    private func redeemProCode() {
+        let code = redeemCodeInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !code.isEmpty, !isRedeemingCode else { return }
+        isRedeemingCode = true
+        redeemFeedback = nil
+        Task { @MainActor in
+            do {
+                let res = try await appState.cloudAccount.redeemCode(code)
+                redeemCodeInput = ""
+                redeemFeedback = (true, res.rewardLabel)
+            } catch {
+                redeemFeedback = (false, error.localizedDescription)
+            }
+            isRedeemingCode = false
+        }
+    }
+
+    private func claimProTrial() {
+        guard !isRedeemingCode else { return }
+        isRedeemingCode = true
+        redeemFeedback = nil
+        Task { @MainActor in
+            do {
+                let ok = try await appState.cloudAccount.claimFreeTrial()
+                redeemFeedback = (ok, ok ? "7 天 Tally Pro 试用已激活" : "当前账号暂不支持领取试用")
+            } catch {
+                redeemFeedback = (false, error.localizedDescription)
+            }
+            isRedeemingCode = false
+        }
+    }
+
     @ViewBuilder
     private var cloudSTTSection: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if appState.cloudAccount.isFeatureEnabled {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("优先使用 Tally Cloud 托管转写（Tally Pro）")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(paper.ink)
+                        Text(appState.hasMeetingCloudProAccess
+                             ? "Pro 月度托管转写已就绪，免配第三方 Whisper Key。"
+                             : "未激活 Pro 时自动回退到下方自带 Whisper 接口或本地模型。")
+                            .font(.system(size: 11))
+                            .foregroundStyle(paper.secondary)
+                    }
+                    Spacer()
+                    Toggle("", isOn: Binding(
+                        get: { appState.persisted.listenConfig.useTallyCloudManagedSTT },
+                        set: {
+                            appState.persisted.listenConfig.useTallyCloudManagedSTT = $0
+                            appState.schedulePersist()
+                        }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .tint(palette.homeSwitchAccent)
+                }
+            }
+
             flightTextField(
                 "STT Base URL（留空复用 AI 模型接口）",
                 text: Binding(

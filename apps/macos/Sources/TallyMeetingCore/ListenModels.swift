@@ -516,6 +516,248 @@ public struct LocalSkillItem: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
+/// 结构化纪要模板章节定义
+public struct SummaryTemplateSection: Codable, Sendable, Equatable, Identifiable {
+    public var id: String
+    public var title: String
+    public var description: String
+
+    public init(id: String = UUID().uuidString, title: String, description: String) {
+        self.id = id
+        self.title = title
+        self.description = description
+    }
+}
+
+/// 结构化会议纪要模板（支持内置场景模板与用户自定义章节）
+public struct SummaryTemplate: Codable, Sendable, Equatable, Identifiable {
+    public var id: String
+    public var name: String
+    public var summary: String
+    public var sections: [SummaryTemplateSection]
+    public var customDirective: String
+    public var isBuiltIn: Bool
+
+    public init(
+        id: String = UUID().uuidString,
+        name: String,
+        summary: String = "",
+        sections: [SummaryTemplateSection] = [],
+        customDirective: String = "",
+        isBuiltIn: Bool = false
+    ) {
+        self.id = id
+        self.name = name
+        self.summary = summary
+        self.sections = sections
+        self.customDirective = customDirective
+        self.isBuiltIn = isBuiltIn
+    }
+
+    public static let auto = SummaryTemplate(
+        id: "auto",
+        name: "自动（智能排版）",
+        summary: "围绕我的速记骨架与对话重点自动组织标题与要点，不堆砌固定套话。",
+        sections: [],
+        customDirective: "",
+        isBuiltIn: true
+    )
+
+    public static let builtInTemplates: [SummaryTemplate] = [
+        .auto,
+        SummaryTemplate(
+            id: "general-meeting",
+            name: "标准会议纪要",
+            summary: "适合日常项目同步、需求对齐与跨部门评审。",
+            sections: [
+                SummaryTemplateSection(id: "decisions", title: "核心结论与拍板", description: "明确区分已确认决策与尚在讨论的提议"),
+                SummaryTemplateSection(id: "discussion", title: "关键讨论要点", description: "按议题记录各方核心观点、关键数据与依据"),
+                SummaryTemplateSection(id: "actions", title: "行动项与待办", description: "列出具体任务、责任人、截止时间与前置依赖"),
+                SummaryTemplateSection(id: "risks", title: "风险与待确认事项", description: "未解决的争议点、阻塞项和需要会后核实的问题")
+            ],
+            isBuiltIn: true
+        ),
+        SummaryTemplate(
+            id: "one-on-one",
+            name: "1:1 沟通记录",
+            summary: "适合上下级周谈、伙伴对齐与成长反馈。",
+            sections: [
+                SummaryTemplateSection(id: "progress", title: "近期进展与亮点", description: "已完成事项与值得肯定的成果"),
+                SummaryTemplateSection(id: "blockers", title: "卡点与支持需求", description: "当前遇到的障碍与需要协调的资源"),
+                SummaryTemplateSection(id: "feedback", title: "双向反馈与预期对齐", description: "目标调整、合作方式改进与职业成长建议"),
+                SummaryTemplateSection(id: "next", title: "下次 1:1 跟进项", description: "约定下一次检查的具体行动")
+            ],
+            isBuiltIn: true
+        ),
+        SummaryTemplate(
+            id: "tech-design-review",
+            name: "技术方案评审 (TDR)",
+            summary: "适合系统架构评审、接口设计与故障复盘。",
+            sections: [
+                SummaryTemplateSection(id: "problem", title: "问题背景与目标", description: "要解决的核心瓶颈、性能/可用性指标与边界约束"),
+                SummaryTemplateSection(id: "proposal", title: "推荐方案与关键设计", description: "数据模型、核心流程与组件交互"),
+                SummaryTemplateSection(id: "tradeoffs", title: "备选方案与权衡", description: "被否决或保留的替代方案及其优缺点"),
+                SummaryTemplateSection(id: "rollout", title: "风险、灰度与回滚", description: "兼容性、容灾降级、监控告警与回滚策略"),
+                SummaryTemplateSection(id: "actions", title: "评审结论与后续任务", description: "通过条件、修改项、责任人与排期")
+            ],
+            isBuiltIn: true
+        ),
+        SummaryTemplate(
+            id: "sprint-planning",
+            name: "需求与迭代规划",
+            summary: "适合 Sprint 规划、排期评审与里程碑拆解。",
+            sections: [
+                SummaryTemplateSection(id: "goal", title: "本期目标与范围", description: "核心交付目标及明确不做的边界"),
+                SummaryTemplateSection(id: "scope", title: "纳入排期事项", description: "关键需求/任务、优先级与估算工作量"),
+                SummaryTemplateSection(id: "dependencies", title: "跨团队依赖与风险", description: "上游接口、设计资源或外部审批风险"),
+                SummaryTemplateSection(id: "milestones", title: "关键时间节点", description: "提测、灰度与发布窗口及负责人")
+            ],
+            isBuiltIn: true
+        ),
+        SummaryTemplate(
+            id: "interview-review",
+            name: "面试 / 答辩复盘",
+            summary: "按问答顺序整理面试官提问、回答亮点与后续补强项。",
+            sections: [
+                SummaryTemplateSection(id: "qa", title: "核心问答与考察点", description: "按时间顺序梳理对方问题及核心考察维度"),
+                SummaryTemplateSection(id: "strengths", title: "表现亮点与有效论据", description: "回答扎实的部分与命中的案例/数据"),
+                SummaryTemplateSection(id: "gaps", title: "薄弱环节与复盘建议", description: "卡壳、遗漏或可进一步精炼的回答角度"),
+                SummaryTemplateSection(id: "followup", title: "后续跟进与准备", description: "待补充材料、反问清单与下一轮准备重点")
+            ],
+            isBuiltIn: true
+        )
+    ]
+}
+
+/// 纪要二次精修方向
+public enum SummaryAdjustmentKind: String, Codable, Sendable {
+    case shorter
+    case longer
+
+    public var displayTitle: String {
+        switch self {
+        case .shorter: return "更精简"
+        case .longer: return "更详细"
+        }
+    }
+}
+
+/// RFC 6902 保结构转写纠错单条变更
+public struct TranscriptPatchOperation: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let index: Int
+    public let rowID: Int64?
+    public let oldText: String
+    public let newText: String
+
+    public init(id: String = UUID().uuidString, index: Int, rowID: Int64?, oldText: String, newText: String) {
+        self.id = id
+        self.index = index
+        self.rowID = rowID
+        self.oldText = oldText
+        self.newText = newText
+    }
+}
+
+/// 历史会议上下文多轮问答消息
+public struct MeetingChatMessage: Codable, Sendable, Equatable, Identifiable {
+    public enum Role: String, Codable, Sendable {
+        case user
+        case assistant
+    }
+
+    public let id: UUID
+    public let role: Role
+    public var text: String
+    public var activitySteps: [String]
+    public let createdAt: Date
+    public var isStreaming: Bool
+
+    public init(
+        id: UUID = UUID(),
+        role: Role,
+        text: String,
+        activitySteps: [String] = [],
+        createdAt: Date = Date(),
+        isStreaming: Bool = false
+    ) {
+        self.id = id
+        self.role = role
+        self.text = text
+        self.activitySteps = activitySteps
+        self.createdAt = createdAt
+        self.isStreaming = isStreaming
+    }
+}
+
+/// AI Chat 或本地 CLI/MCP 提交的待审阅修订提案（永不静默覆写用户笔记）
+public struct MeetingProposalRecord: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let meetingId: String
+    public let kind: String // "summary" | "memo"
+    public let proposedContent: String
+    public let diffText: String
+    public let source: String // "chat" | "cli" | "mcp"
+    public var status: String // "pending" | "applied" | "declined"
+    public let createdAt: Date
+
+    public init(
+        id: String = UUID().uuidString,
+        meetingId: String,
+        kind: String,
+        proposedContent: String,
+        diffText: String,
+        source: String,
+        status: String = "pending",
+        createdAt: Date = Date()
+    ) {
+        self.id = id
+        self.meetingId = meetingId
+        self.kind = kind
+        self.proposedContent = proposedContent
+        self.diffText = diffText
+        self.source = source
+        self.status = status
+        self.createdAt = createdAt
+    }
+
+    public var kindDisplayName: String {
+        kind == "memo" ? "速记" : "纪要"
+    }
+}
+
+/// 跨会议持久化声纹与参会人档案
+public struct SpeakerProfileRecord: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public var displayName: String
+    public var email: String
+    public var organization: String
+    public var isSelf: Bool
+    public var embedding: [Float]
+    public var sampleCount: Int
+    public var updatedAt: Date
+
+    public init(
+        id: String = UUID().uuidString,
+        displayName: String,
+        email: String = "",
+        organization: String = "",
+        isSelf: Bool = false,
+        embedding: [Float] = [],
+        sampleCount: Int = 1,
+        updatedAt: Date = Date()
+    ) {
+        self.id = id
+        self.displayName = displayName
+        self.email = email
+        self.organization = organization
+        self.isSelf = isSelf
+        self.embedding = embedding
+        self.sampleCount = sampleCount
+        self.updatedAt = updatedAt
+    }
+}
+
 /// Module 4 听窗全局设置（持久化到 state.json）
 public struct ListenSettingsConfig: Codable, Sendable, Equatable {
     public var defaultModeId: String
@@ -568,6 +810,17 @@ public struct ListenSettingsConfig: Codable, Sendable, Equatable {
     public var useTallyCloudManagedAI: Bool
     public var useTallyCloudManagedSTT: Bool
     public var syncLiveQAToMobile: Bool
+    public var customSummaryTemplates: [SummaryTemplate]
+    public var autoSummaryFormatInstruction: String
+    public var defaultSummaryTemplateId: String
+    public var retainLocalAudioRecording: Bool
+    public var localAudioRetentionDays: Int
+    public var autoExportMarkdownOnSummary: Bool
+    public var autoExportFilenamePattern: String
+    public var selfSpeakerDisplayName: String
+    public var callAutoRecordCountdownEnabled: Bool
+    public var callAutoStopOnMicRelease: Bool
+    public var callDetectExcludedBundleIDs: [String]
 
     public init(
         defaultModeId: String = "meeting",
@@ -619,7 +872,18 @@ public struct ListenSettingsConfig: Codable, Sendable, Equatable {
         scanExternalAgentSkills: Bool = false,
         useTallyCloudManagedAI: Bool = false,
         useTallyCloudManagedSTT: Bool = true,
-        syncLiveQAToMobile: Bool = true
+        syncLiveQAToMobile: Bool = true,
+        customSummaryTemplates: [SummaryTemplate] = [],
+        autoSummaryFormatInstruction: String = "",
+        defaultSummaryTemplateId: String = "auto",
+        retainLocalAudioRecording: Bool = true,
+        localAudioRetentionDays: Int = 30,
+        autoExportMarkdownOnSummary: Bool = false,
+        autoExportFilenamePattern: String = "{date} {title}.md",
+        selfSpeakerDisplayName: String = "",
+        callAutoRecordCountdownEnabled: Bool = true,
+        callAutoStopOnMicRelease: Bool = false,
+        callDetectExcludedBundleIDs: [String] = []
     ) {
         self.defaultModeId = defaultModeId
         self.preferredProvider = preferredProvider
@@ -671,6 +935,17 @@ public struct ListenSettingsConfig: Codable, Sendable, Equatable {
         self.useTallyCloudManagedAI = useTallyCloudManagedAI
         self.useTallyCloudManagedSTT = useTallyCloudManagedSTT
         self.syncLiveQAToMobile = syncLiveQAToMobile
+        self.customSummaryTemplates = customSummaryTemplates
+        self.autoSummaryFormatInstruction = autoSummaryFormatInstruction
+        self.defaultSummaryTemplateId = defaultSummaryTemplateId
+        self.retainLocalAudioRecording = retainLocalAudioRecording
+        self.localAudioRetentionDays = max(0, min(365, localAudioRetentionDays))
+        self.autoExportMarkdownOnSummary = autoExportMarkdownOnSummary
+        self.autoExportFilenamePattern = autoExportFilenamePattern
+        self.selfSpeakerDisplayName = selfSpeakerDisplayName
+        self.callAutoRecordCountdownEnabled = callAutoRecordCountdownEnabled
+        self.callAutoStopOnMicRelease = callAutoStopOnMicRelease
+        self.callDetectExcludedBundleIDs = callDetectExcludedBundleIDs
     }
 
     public init(from decoder: Decoder) throws {
@@ -726,6 +1001,28 @@ public struct ListenSettingsConfig: Codable, Sendable, Equatable {
         useTallyCloudManagedAI = try c.decodeIfPresent(Bool.self, forKey: .useTallyCloudManagedAI) ?? false
         useTallyCloudManagedSTT = try c.decodeIfPresent(Bool.self, forKey: .useTallyCloudManagedSTT) ?? true
         syncLiveQAToMobile = try c.decodeIfPresent(Bool.self, forKey: .syncLiveQAToMobile) ?? true
+        customSummaryTemplates = try c.decodeIfPresent([SummaryTemplate].self, forKey: .customSummaryTemplates) ?? []
+        autoSummaryFormatInstruction = try c.decodeIfPresent(String.self, forKey: .autoSummaryFormatInstruction) ?? ""
+        defaultSummaryTemplateId = try c.decodeIfPresent(String.self, forKey: .defaultSummaryTemplateId) ?? "auto"
+        retainLocalAudioRecording = try c.decodeIfPresent(Bool.self, forKey: .retainLocalAudioRecording) ?? true
+        localAudioRetentionDays = max(0, min(365, try c.decodeIfPresent(Int.self, forKey: .localAudioRetentionDays) ?? 30))
+        autoExportMarkdownOnSummary = try c.decodeIfPresent(Bool.self, forKey: .autoExportMarkdownOnSummary) ?? false
+        autoExportFilenamePattern = try c.decodeIfPresent(String.self, forKey: .autoExportFilenamePattern) ?? "{date} {title}.md"
+        selfSpeakerDisplayName = try c.decodeIfPresent(String.self, forKey: .selfSpeakerDisplayName) ?? ""
+        callAutoRecordCountdownEnabled = try c.decodeIfPresent(Bool.self, forKey: .callAutoRecordCountdownEnabled) ?? true
+        callAutoStopOnMicRelease = try c.decodeIfPresent(Bool.self, forKey: .callAutoStopOnMicRelease) ?? false
+        callDetectExcludedBundleIDs = try c.decodeIfPresent([String].self, forKey: .callDetectExcludedBundleIDs) ?? []
+    }
+
+    public var allSummaryTemplates: [SummaryTemplate] {
+        SummaryTemplate.builtInTemplates + customSummaryTemplates
+    }
+
+    public func resolvedSummaryTemplate(id: String?) -> SummaryTemplate {
+        if let id, let matched = allSummaryTemplates.first(where: { $0.id == id }) {
+            return matched
+        }
+        return allSummaryTemplates.first(where: { $0.id == defaultSummaryTemplateId }) ?? .auto
     }
 
     public func isSkillEnabled(_ id: String) -> Bool {
@@ -807,12 +1104,13 @@ public struct TranscriptEntry: Codable, Sendable, Equatable, Identifiable {
     public let id: UUID
     public let timestamp: Date
     public let elapsedSeconds: TimeInterval
-    public let speaker: TranscriptSpeaker
+    public var speaker: TranscriptSpeaker
     public var text: String
     public var isFinal: Bool
     public var isTodo: Bool
     public var speakerClusterID: String?
     public var speakerName: String?
+    public var dbRowID: Int64?
 
     public init(
         id: UUID = UUID(),
@@ -823,7 +1121,8 @@ public struct TranscriptEntry: Codable, Sendable, Equatable, Identifiable {
         isFinal: Bool,
         isTodo: Bool = false,
         speakerClusterID: String? = nil,
-        speakerName: String? = nil
+        speakerName: String? = nil,
+        dbRowID: Int64? = nil
     ) {
         self.id = id
         self.timestamp = timestamp
@@ -834,6 +1133,7 @@ public struct TranscriptEntry: Codable, Sendable, Equatable, Identifiable {
         self.isTodo = isTodo
         self.speakerClusterID = speakerClusterID
         self.speakerName = speakerName
+        self.dbRowID = dbRowID
     }
 
     public init(from decoder: Decoder) throws {
@@ -847,12 +1147,14 @@ public struct TranscriptEntry: Codable, Sendable, Equatable, Identifiable {
         isTodo = try c.decodeIfPresent(Bool.self, forKey: .isTodo) ?? false
         speakerClusterID = try c.decodeIfPresent(String.self, forKey: .speakerClusterID)
         speakerName = try c.decodeIfPresent(String.self, forKey: .speakerName)
+        dbRowID = try c.decodeIfPresent(Int64.self, forKey: .dbRowID)
     }
 
     public var resolvedSpeakerLabel: String {
         switch speaker {
         case .mic:
-            return "我"
+            let trimmed = speakerName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return trimmed.isEmpty ? "我" : trimmed
         case .note:
             return "标记"
         case .window:
@@ -982,11 +1284,18 @@ public struct MeetingSessionRecord: Codable, Sendable, Equatable, Identifiable {
     public let id: String
     public let startedAt: Date
     public var endedAt: Date?
-    public let windowTitle: String
+    public var windowTitle: String
     public let appBundleId: String
-    public let modeId: String
+    public var modeId: String
     public var summaryMarkdown: String
     public var notepadText: String
+    public var folderPath: String
+    public var templateId: String
+    public var calendarSeriesId: String
+    public var preMeetingMemo: String
+    public var audioFilePath: String
+    public var deletedAt: Date?
+    public var updatedAt: Date
 
     public init(
         id: String = UUID().uuidString,
@@ -996,7 +1305,14 @@ public struct MeetingSessionRecord: Codable, Sendable, Equatable, Identifiable {
         appBundleId: String,
         modeId: String,
         summaryMarkdown: String = "",
-        notepadText: String = ""
+        notepadText: String = "",
+        folderPath: String = "",
+        templateId: String = "auto",
+        calendarSeriesId: String = "",
+        preMeetingMemo: String = "",
+        audioFilePath: String = "",
+        deletedAt: Date? = nil,
+        updatedAt: Date = Date()
     ) {
         self.id = id
         self.startedAt = startedAt
@@ -1006,6 +1322,32 @@ public struct MeetingSessionRecord: Codable, Sendable, Equatable, Identifiable {
         self.modeId = modeId
         self.summaryMarkdown = summaryMarkdown
         self.notepadText = notepadText
+        self.folderPath = folderPath
+        self.templateId = templateId
+        self.calendarSeriesId = calendarSeriesId
+        self.preMeetingMemo = preMeetingMemo
+        self.audioFilePath = audioFilePath
+        self.deletedAt = deletedAt
+        self.updatedAt = updatedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        startedAt = try c.decode(Date.self, forKey: .startedAt)
+        endedAt = try c.decodeIfPresent(Date.self, forKey: .endedAt)
+        windowTitle = try c.decode(String.self, forKey: .windowTitle)
+        appBundleId = try c.decode(String.self, forKey: .appBundleId)
+        modeId = try c.decode(String.self, forKey: .modeId)
+        summaryMarkdown = try c.decodeIfPresent(String.self, forKey: .summaryMarkdown) ?? ""
+        notepadText = try c.decodeIfPresent(String.self, forKey: .notepadText) ?? ""
+        folderPath = try c.decodeIfPresent(String.self, forKey: .folderPath) ?? ""
+        templateId = try c.decodeIfPresent(String.self, forKey: .templateId) ?? "auto"
+        calendarSeriesId = try c.decodeIfPresent(String.self, forKey: .calendarSeriesId) ?? ""
+        preMeetingMemo = try c.decodeIfPresent(String.self, forKey: .preMeetingMemo) ?? ""
+        audioFilePath = try c.decodeIfPresent(String.self, forKey: .audioFilePath) ?? ""
+        deletedAt = try c.decodeIfPresent(Date.self, forKey: .deletedAt)
+        updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? startedAt
     }
 }
 

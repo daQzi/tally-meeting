@@ -32,6 +32,8 @@
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <Button x:Name="NavListenBtn" Tag="listen" Click="OnNavClicked" Content="工作台"
                                 Style="{StaticResource FluidGhostButtonStyle}" Padding="12,4" Margin="0,0,2,0" />
+                        <Button x:Name="NavHistoryBtn" Tag="history" Click="OnNavClicked" Content="会议与笔记"
+                                Style="{StaticResource FluidGhostButtonStyle}" Padding="12,4" Margin="0,0,2,0" />
                         <Button x:Name="NavSpeechBtn" Tag="speech" Click="OnNavClicked" Content="本地语音"
                                 Style="{StaticResource FluidGhostButtonStyle}" Padding="12,4" Margin="0,0,2,0" />
                         <Button x:Name="NavAiBtn" Tag="ai" Click="OnNavClicked" Content="AI 模型"
@@ -144,6 +146,170 @@
                 </StackPanel>
             </ScrollViewer>
 
+            <!-- 1B. History & Notes Three-View Workspace (SQLite + Templates + Chat + Audio + Undo Toast) -->
+            <Grid x:Name="HistoryPanel" Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- Search + New + Import Toolbar -->
+                <DockPanel Grid.Row="0" Margin="0,0,0,12">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Button Content="新建空白笔记" Click="OnNewBlankNoteClicked" Style="{StaticResource FluidPrimaryButtonStyle}" Margin="8,0,0,0" Padding="11,6" />
+                        <Button Content="导入字幕/音频" Click="OnImportMediaOrSubtitleClicked" Style="{StaticResource FluidGhostButtonStyle}" Margin="6,0,0,0" Padding="11,6" />
+                        <Button Content="刷新" Click="OnRefreshHistoryClicked" Style="{StaticResource FluidGhostButtonStyle}" Margin="6,0,0,0" Padding="10,6" />
+                    </StackPanel>
+                    <TextBox x:Name="HistorySearchBox" Padding="10,7" TextChanged="OnHistorySearchChanged"
+                             ToolTip="搜索所有历史会议标题、纪要或原话" />
+                </DockPanel>
+
+                <!-- Split List (Left) + Single Meeting 3-View Canvas (Right) -->
+                <Grid Grid.Row="1">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="240" />
+                        <ColumnDefinition Width="12" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Left Session List -->
+                    <Border Grid.Column="0" Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
+                            BorderThickness="1" CornerRadius="14" Padding="8">
+                        <ListBox x:Name="HistorySessionList" BorderThickness="0" Background="Transparent"
+                                 SelectionChanged="OnHistorySessionSelectionChanged">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel Margin="4,5" LastChildFill="True">
+                                        <TextBlock DockPanel.Dock="Bottom" Text="{Binding MetaLine}" FontSize="10.5"
+                                                   Foreground="{DynamicResource DpMutedBrush}" Margin="0,2,0,0" />
+                                        <TextBlock Text="{Binding Title}" FontSize="12.5" FontWeight="SemiBold"
+                                                   TextTrimming="CharacterEllipsis" />
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Border>
+
+                    <!-- Right Single Meeting 3-View Workspace -->
+                    <Border Grid.Column="2" Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
+                            BorderThickness="1" CornerRadius="14" Padding="16">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <!-- Header: Editable Title + Folder + Export + Delete -->
+                            <DockPanel Grid.Row="0" Margin="0,0,0,10">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                    <Button Content="存为 Markdown" Click="OnExportSelectedMarkdownClicked" Style="{StaticResource FluidGhostButtonStyle}" Padding="10,5" Margin="6,0,0,0" />
+                                    <Button Content="删除" Click="OnDeleteSelectedSessionClicked" Style="{StaticResource FluidGhostButtonStyle}" Padding="10,5" Margin="6,0,0,0" />
+                                </StackPanel>
+                                <TextBox x:Name="SelectedTitleBox" FontSize="16" FontWeight="Bold" Padding="8,5"
+                                         LostFocus="OnSelectedTitleLostFocus" />
+                            </DockPanel>
+
+                            <!-- Subtab Switcher + Template Picker + Actions -->
+                            <DockPanel Grid.Row="1" Margin="0,0,0,10">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <ComboBox x:Name="HistoryTemplateCombo" Width="168" SelectionChanged="OnHistoryTemplateChanged" Margin="0,0,6,0">
+                                        <ComboBoxItem Tag="auto" Content="模板：自动（智能排版）" />
+                                        <ComboBoxItem Tag="general-meeting" Content="模板：标准会议纪要" />
+                                        <ComboBoxItem Tag="one-on-one" Content="模板：1:1 沟通记录" />
+                                        <ComboBoxItem Tag="tech-design-review" Content="模板：技术方案评审 (TDR)" />
+                                        <ComboBoxItem Tag="sprint-planning" Content="模板：需求与迭代规划" />
+                                        <ComboBoxItem Tag="interview-review" Content="模板：面试 / 答辩复盘" />
+                                    </ComboBox>
+                                    <Button x:Name="RegenSummaryBtn" Content="重新生成" Click="OnRegenerateSummaryClicked" Style="{StaticResource FluidPrimaryButtonStyle}" Padding="10,5" Margin="0,0,4,0" />
+                                    <Button x:Name="ShorterSummaryBtn" Content="更精简" Click="OnShorterSummaryClicked" Style="{StaticResource FluidGhostButtonStyle}" Padding="8,5" Margin="0,0,4,0" />
+                                    <Button x:Name="LongerSummaryBtn" Content="更详细" Click="OnLongerSummaryClicked" Style="{StaticResource FluidGhostButtonStyle}" Padding="8,5" />
+                                </StackPanel>
+
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button x:Name="SubtabMemoBtn" Tag="memo" Content="速记 Memo" Click="OnSubtabClicked" Style="{StaticResource FluidGhostButtonStyle}" Padding="10,5" Margin="0,0,4,0" />
+                                    <Button x:Name="SubtabSummaryBtn" Tag="summary" Content="纪要 Summary" Click="OnSubtabClicked" Style="{StaticResource FluidGhostButtonStyle}" Padding="10,5" Margin="0,0,4,0" />
+                                    <Button x:Name="SubtabTranscriptBtn" Tag="transcript" Content="转写 Transcript" Click="OnSubtabClicked" Style="{StaticResource FluidGhostButtonStyle}" Padding="10,5" />
+                                </StackPanel>
+                            </DockPanel>
+
+                            <!-- Pending Proposal Review Banner -->
+                            <Border x:Name="ProposalBanner" Grid.Row="2" Visibility="Collapsed"
+                                    Background="{DynamicResource DpElevatedBrush}" BorderBrush="{DynamicResource DpAccentBrush}"
+                                    BorderThickness="1" CornerRadius="10" Padding="10" Margin="0,0,0,10">
+                                <DockPanel>
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                        <Button Content="应用修订" Click="OnApplyProposalClicked" Style="{StaticResource FluidPrimaryButtonStyle}" Padding="9,4" Margin="6,0,0,0" />
+                                        <Button Content="拒绝" Click="OnDeclineProposalClicked" Style="{StaticResource FluidGhostButtonStyle}" Padding="9,4" Margin="6,0,0,0" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="ProposalBannerText" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" />
+                                </DockPanel>
+                            </Border>
+
+                            <!-- Three-View Content Host -->
+                            <Grid Grid.Row="3">
+                                <!-- Memo Editor -->
+                                <DockPanel x:Name="MemoSubtabPanel" Visibility="Collapsed">
+                                    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
+                                        <Button Content="保存速记" Click="OnSaveSelectedMemoClicked" Style="{StaticResource FluidPrimaryButtonStyle}" Padding="12,5" />
+                                    </StackPanel>
+                                    <TextBox x:Name="SelectedMemoBox" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                                             Padding="10" FontSize="13" />
+                                </DockPanel>
+
+                                <!-- Summary Editor / Viewer -->
+                                <DockPanel x:Name="SummarySubtabPanel">
+                                    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
+                                        <Button Content="保存纪要修改" Click="OnSaveSelectedSummaryClicked" Style="{StaticResource FluidGhostButtonStyle}" Padding="12,5" />
+                                    </StackPanel>
+                                    <TextBox x:Name="SelectedSummaryBox" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                                             Padding="10" FontSize="13" />
+                                </DockPanel>
+
+                                <!-- Transcript + RFC 6902 Term Correction + Audio Playback -->
+                                <DockPanel x:Name="TranscriptSubtabPanel" Visibility="Collapsed">
+                                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                            <Button x:Name="TermCorrectBtn" Content="AI 术语纠错" Click="OnTermCorrectClicked" Style="{StaticResource FluidGhostButtonStyle}" Padding="10,4" Margin="0,0,6,0" />
+                                            <Button x:Name="PlayAudioBtn" Content="播放录音" Click="OnToggleAudioPlaybackClicked" Style="{StaticResource FluidGhostButtonStyle}" Padding="10,4" Margin="0,0,6,0" Visibility="Collapsed" />
+                                            <Button x:Name="DeleteAudioBtn" Content="仅删音频" Click="OnDeleteAudioOnlyClicked" Style="{StaticResource FluidGhostButtonStyle}" Padding="10,4" Visibility="Collapsed" />
+                                        </StackPanel>
+                                        <TextBlock x:Name="TranscriptMetaText" VerticalAlignment="Center" FontSize="11.5" Foreground="{DynamicResource DpMutedBrush}" />
+                                    </DockPanel>
+                                    <TextBox x:Name="SelectedTranscriptBox" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                                             VerticalScrollBarVisibility="Auto" Padding="10" FontFamily="Consolas" FontSize="12" />
+                                </DockPanel>
+                            </Grid>
+
+                            <!-- Bottom Contextual Chat Bar -->
+                            <StackPanel Grid.Row="4" Margin="0,10,0,0">
+                                <TextBlock x:Name="HistoryChatAnswerText" Visibility="Collapsed" TextWrapping="Wrap" FontSize="12"
+                                           Foreground="{DynamicResource DpInkBrush}" Margin="0,0,0,6" />
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Content="提问" Click="OnAskHistoryChatClicked"
+                                            Style="{StaticResource FluidPrimaryButtonStyle}" Padding="12,5" Margin="8,0,0,0" />
+                                    <TextBox x:Name="HistoryChatInputBox" Padding="9,6"
+                                             ToolTip="围绕当前会议与往期历史提问" />
+                                </DockPanel>
+                                <TextBlock x:Name="HistoryStatusText" FontSize="11.5" Foreground="{DynamicResource DpMutedBrush}" Margin="0,6,0,0" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                </Grid>
+
+                <!-- Soft-Delete Undo Toast -->
+                <Border x:Name="UndoDeleteBar" Grid.Row="2" Visibility="Collapsed"
+                        Background="#1C1C1E" CornerRadius="16" Padding="14,7" HorizontalAlignment="Center" Margin="0,10,0,0">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock x:Name="UndoDeleteLabel" Foreground="#FFFFFF" FontSize="12" VerticalAlignment="Center" Margin="0,0,12,0" />
+                        <Button Content="撤销删除" Click="OnUndoDeleteClicked" Style="{StaticResource FluidPrimaryButtonStyle}" Padding="10,3" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+
             <!-- 2. Local Speech Models -->
             <ScrollViewer x:Name="SpeechPanel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
                 <StackPanel MaxWidth="860">
@@ -166,6 +332,23 @@
                                 <TextBox x:Name="HotwordsBox" Padding="10,6" MaxLength="512" />
                             </DockPanel>
                             <Button Content="保存热词" HorizontalAlignment="Left" Click="OnSaveHotwordsClicked" Style="{StaticResource FluidGhostButtonStyle}" />
+                            <CheckBox x:Name="RetainAudioCheck" Content="录音时本地留存双声道 WAV 音频（默认开启，支持点击回放与事后重转写，可单独删音频留纪要）"
+                                      Style="{StaticResource FluidToggleSwitchStyle}" Margin="0,0,0,10"
+                                      Checked="OnAudioRetentionChanged" Unchecked="OnAudioRetentionChanged" />
+                            <CheckBox x:Name="AutoExportMdCheck" Content="每次生成纪要后自动归档为 Markdown（带 session_id 防同名覆盖保护）"
+                                      Style="{StaticResource FluidToggleSwitchStyle}" Margin="0,0,0,10"
+                                      Checked="OnAudioRetentionChanged" Unchecked="OnAudioRetentionChanged" />
+                            <CheckBox x:Name="CallAutoCountdownCheck" Content="检测到通话麦克风激活后 5 秒自动开录倒计时"
+                                      Style="{StaticResource FluidToggleSwitchStyle}" Margin="0,0,0,10"
+                                      Checked="OnAudioRetentionChanged" Unchecked="OnAudioRetentionChanged" />
+                            <CheckBox x:Name="CallAutoStopCheck" Content="通话结束释放麦克风后自动停录并总结"
+                                      Style="{StaticResource FluidToggleSwitchStyle}" Margin="0,0,0,12"
+                                      Checked="OnAudioRetentionChanged" Unchecked="OnAudioRetentionChanged" />
+                            <DockPanel Margin="0,0,0,10">
+                                <Button DockPanel.Dock="Right" Content="保存" Click="OnSaveSelfSpeakerClicked" Style="{StaticResource FluidGhostButtonStyle}" Margin="8,0,0,0" />
+                                <TextBlock Text="我的发言人姓名（「这是我」）" VerticalAlignment="Center" Foreground="{DynamicResource DpMutedBrush}" Margin="0,0,10,0" />
+                                <TextBox x:Name="SelfSpeakerNameBox" Padding="10,6" MaxLength="64" />
+                            </DockPanel>
                             <TextBlock x:Name="ModelStatusText" Foreground="{DynamicResource DpMutedBrush}" TextWrapping="Wrap" FontSize="12.5" Margin="0,10,0,0" />
                         </StackPanel>
                     </Border>
@@ -180,9 +363,11 @@
                     <Border Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
                             BorderThickness="1" CornerRadius="14" Padding="18">
                         <StackPanel>
-                            <CheckBox x:Name="UseCloudAiCheck" Content="优先使用 Tally Cloud 托管 AI（免填第三方 Key）"
-                                      Style="{StaticResource FluidToggleSwitchStyle}" Margin="0,0,0,14"
+                            <CheckBox x:Name="UseCloudAiCheck" Content="优先使用 Tally Cloud 托管 AI（Tally Pro 一卡双享 · 免配 Key）"
+                                      Style="{StaticResource FluidToggleSwitchStyle}" Margin="0,0,0,6"
                                       Checked="OnAiCloudToggleChanged" Unchecked="OnAiCloudToggleChanged" />
+                            <TextBlock x:Name="CloudAiTierHintText" Text="本地离线模型与自带 API Key 永久免费；未开通 Tally Pro 时会自动回退到下方自有模型配置。"
+                                       FontSize="11.5" Foreground="{DynamicResource DpMutedBrush}" TextWrapping="Wrap" Margin="0,0,0,14" />
                             <ComboBox x:Name="AiProviderCombo" Width="240" HorizontalAlignment="Left" SelectionChanged="OnAiProviderChanged" Margin="0,0,0,12">
                                 <ComboBoxItem Content="OpenAI 兼容接口" Tag="OpenAI-Compatible" />
                                 <ComboBoxItem Content="Anthropic" Tag="Anthropic" />
@@ -216,13 +401,32 @@
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <TextBlock x:Name="AccountTitleText" Text="Tally Cloud" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0" />
                                     <Border Background="{DynamicResource DpSuccessSoftBrush}" CornerRadius="10" Padding="8,2" VerticalAlignment="Center">
-                                        <TextBlock Text="FREE · 全功能开放" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource DpSuccessBrush}" />
+                                        <TextBlock x:Name="AccountPlanBadgeText" Text="FREE · 本地/BYOK 永久免费" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource DpSuccessBrush}" />
                                     </Border>
                                 </StackPanel>
                             </DockPanel>
-                            <TextBlock Text="Tally Meeting 当前全量免费开放，与 Tally Agent 共用同一 Tally 账号，且不占用远控主机配额。"
-                                       FontSize="12" Foreground="{DynamicResource DpMutedBrush}" TextWrapping="Wrap" />
+                            <TextBlock Text="本地录音、离线转写、纪要模板、CLI/MCP 与自带 Key 永久免费；开通 Tally Pro（一卡双享）额外解锁官方托管云端 AI/STT 额度，不占用远控主机名额。"
+                                       FontSize="12" Foreground="{DynamicResource DpMutedBrush}" TextWrapping="Wrap" Margin="0,0,0,12" />
+                            <DockPanel x:Name="RedeemProRow">
+                                <Button x:Name="RedeemProBtn" DockPanel.Dock="Right" Content="兑换 Pro 卡密" Click="OnRedeemProClicked"
+                                        Style="{StaticResource FluidPrimaryButtonStyle}" Margin="8,0,0,0" />
+                                <TextBox x:Name="RedeemCodeBox" Padding="10,6" FontFamily="Consolas" ToolTip="输入 TALLY-PRO-... 兑换卡密" />
+                            </DockPanel>
+                            <TextBlock x:Name="RedeemStatusText" FontSize="11.5" Foreground="{DynamicResource DpMutedBrush}" Margin="0,6,0,0" TextWrapping="Wrap" />
                         </StackPanel>
+                    </Border>
+                    <Border Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
+                            BorderThickness="1" CornerRadius="14" Padding="18" Margin="0,0,0,14">
+                        <DockPanel>
+                            <Button x:Name="CopyMcpConfigBtn" DockPanel.Dock="Right" Content="复制 MCP JSON" Click="OnCopyMcpConfigClicked"
+                                    Style="{StaticResource FluidGhostButtonStyle}" VerticalAlignment="Center" />
+                            <StackPanel Margin="0,0,12,0">
+                                <TextBlock Text="开发者接入：本地 CLI 与零端口 Stdio MCP" FontSize="13.5" FontWeight="SemiBold" Margin="0,0,0,4" />
+                                <TextBlock Text="以 --mcp 参数接入 Antigravity / Claude / Cursor，只读检索本机会议记录，零本地端口暴露。"
+                                           FontSize="11.5" Foreground="{DynamicResource DpMutedBrush}" TextWrapping="Wrap" />
+                                <TextBlock x:Name="McpCopyFeedbackText" FontSize="11.5" Foreground="{DynamicResource DpSuccessBrush}" Margin="0,4,0,0" />
+                            </StackPanel>
+                        </DockPanel>
                     </Border>
                     <Border Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
                             BorderThickness="1" CornerRadius="14" Padding="18">

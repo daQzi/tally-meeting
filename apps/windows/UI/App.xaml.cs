@@ -15,6 +15,28 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+
+        if (e.Args.Length > 0 && string.Equals(e.Args[0], "--mcp", StringComparison.OrdinalIgnoreCase))
+        {
+            string? scopedId = null;
+            for (var i = 1; i < e.Args.Length - 1; i++)
+            {
+                if (string.Equals(e.Args[i], "--meeting", StringComparison.OrdinalIgnoreCase))
+                    scopedId = e.Args[i + 1];
+            }
+            using var store = new LocalMeetingStore();
+            var server = new LocalMcpServer(store, scopedId);
+            server.RunStdioLoop(Console.In, Console.Out);
+            Shutdown(0);
+            return;
+        }
+        if (e.Args.Length > 0 && string.Equals(e.Args[0], "--cli", StringComparison.OrdinalIgnoreCase))
+        {
+            var code = LocalMcpServer.RunCli(e.Args.Skip(1).ToArray());
+            Shutdown(code);
+            return;
+        }
+
         ShutdownMode = ShutdownMode.OnMainWindowClose;
 
         _settings = new MeetingSettingsStore();

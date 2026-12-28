@@ -2,7 +2,7 @@
 
 本仓独立构建。修改前读 README.md、DESIGN.md 和相关实现，核对 Git 状态并保留已有改动。默认中文沟通；未明确要求不提交、不推送、不发版。
 
-- macOS 使用 Swift 6、SwiftPM；Windows 使用 .NET 8 WPF。沿用现有内部命名、应用 ID、数据和凭据目录。保持免费，禁止注册远控主机、占用名额或引入远控与 Node 运行时。
+- macOS 使用 Swift 6、SwiftPM（含内置只读 CLI/MCP 二进制 `tally-meeting-cli`）；Windows 使用 .NET 8 WPF（支持 `--cli` / `--mcp` 参数）。沿用现有内部命名、应用 ID、数据和凭据目录。所有本地与自带 API Key 能力永久免费，禁止注册远控主机、占用远控名额或引入远控库与 Node 运行时；可选云端托管 AI/STT 仅在用户主动开启且具备 Tally Pro 权益时启用，缺省或到期自动平滑回退本地/BYOK。
 - 公共包、品牌源文件由 shared.lock.json 锁定，只通过 scripts/sync_shared.py 升级。十种语言维护 shared/i18n/meeting.json，生成文件不要手改。版本用 scripts/sync_version.py --set <semver> --build <int> --check 统一两端。
 - 保持开源默认端点为空、按来源校验证书；不得提交私有地址、证书、签名密钥、Token、录音、转写或本地配置。新增第三方组件必须检查许可。
 - 运行 README 对应检查，验证时区分本地回放、平台构建和真实设备，不能把跨平台编译说成 Windows 实测。发布必须包含双端安装包、许可与校验和，不覆盖已有标签。

@@ -43,6 +43,10 @@ public final class ListenAudioCaptureService: NSObject, SCStreamOutput, SCStream
     private var micConverter: AVAudioConverter?
     private var micConverterInputFormat: AVAudioFormat?
     private var micPreprocess = TrackPreprocessState()
+    private var activePreferredMicUID: String = ""
+    private var engineConfigObserver: NSObjectProtocol?
+    private var deviceListenerInstalled = false
+    private var pendingMicRebindWork: DispatchWorkItem?
 
     private var targetBundleID: String = ""
     private var targetPID: Int32?
@@ -178,6 +182,7 @@ public final class ListenAudioCaptureService: NSObject, SCStreamOutput, SCStream
         let converter = AVAudioConverter(from: inputFormat, to: standardFormat)
         stateLock.withLock {
             isMicCaptureRunning = true
+            activePreferredMicUID = preferredDeviceUID
             micEngine = engine
             micConverter = converter
             micConverterInputFormat = inputFormat
@@ -189,9 +194,11 @@ public final class ListenAudioCaptureService: NSObject, SCStreamOutput, SCStream
 
         engine.prepare()
         try engine.start()
+        installHotPlugMonitorsLocked(for: engine)
     }
 
     public func stopMicrophoneCapture() {
+        removeHotPlugMonitors()
         let engine = stateLock.withLock { () -> AVAudioEngine? in
             isMicCaptureRunning = false
             micConverter = nil
@@ -204,6 +211,69 @@ public final class ListenAudioCaptureService: NSObject, SCStreamOutput, SCStream
             engine.inputNode.removeTap(onBus: 0)
             engine.stop()
         }
+    }
+
+    /// 监听蓝牙耳机/USB 麦热插拔与默认输入设备变更（350ms 防抖无感重建麦克风流，绝不中断会议）
+    private func installHotPlugMonitorsLocked(for engine: AVAudioEngine) {
+        removeHotPlugMonitors()
+        let observer = NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange,
+            object: engine,
+            queue: nil
+        ) { [weak self] _ in
+            self?.scheduleDebouncedMicRebind()
+        }
+        var defaultInputAddress = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultInputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        let listenerStatus = AudioObjectAddPropertyListenerBlock(
+            AudioObjectID(kAudioObjectSystemObject),
+            &defaultInputAddress,
+            audioQueue
+        ) { [weak self] _, _ in
+            self?.scheduleDebouncedMicRebind()
+        }
+        stateLock.withLock {
+            engineConfigObserver = observer
+            deviceListenerInstalled = (listenerStatus == noErr)
+        }
+    }
+
+    private func removeHotPlugMonitors() {
+        let (observer, work) = stateLock.withLock { () -> (NSObjectProtocol?, DispatchWorkItem?) in
+            let obs = engineConfigObserver
+            engineConfigObserver = nil
+            let w = pendingMicRebindWork
+            pendingMicRebindWork = nil
+            deviceListenerInstalled = false
+            return (obs, w)
+        }
+        work?.cancel()
+        if let observer {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+
+    private func scheduleDebouncedMicRebind() {
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            let (running, uid) = self.stateLock.withLock { (self.isMicCaptureRunning, self.activePreferredMicUID) }
+            guard running else { return }
+            do {
+                try self.startMicrophoneCapture(preferredDeviceUID: uid)
+                DiagnosticLogger.app.info("Microphone stream rebound smoothly after audio device switch")
+            } catch {
+                let cb = self.stateLock.withLock { self.onStatusError }
+                cb?("音频设备切换后麦克风重连失败：\(error.localizedDescription)")
+            }
+        }
+        stateLock.withLock {
+            pendingMicRebindWork?.cancel()
+            pendingMicRebindWork = work
+        }
+        audioQueue.asyncAfter(deadline: .now() + .milliseconds(350), execute: work)
     }
 
     public func stopAll() async {

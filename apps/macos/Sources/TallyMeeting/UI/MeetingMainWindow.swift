@@ -7,6 +7,7 @@ import TallySharedUI
 struct MeetingMainRootView: View {
     @Bindable var appState: MeetingAppState
     @Environment(\.colorScheme) private var colorScheme
+    @State private var showCommandPalette: Bool = false
 
     private var effectiveIsDark: Bool {
         ThemeManager.shared.effectiveIsDark(systemScheme: colorScheme)
@@ -63,6 +64,25 @@ struct MeetingMainRootView: View {
         .sheet(isPresented: $appState.isShowingPermissionGuide) {
             MeetingPermissionGuideSheet(appState: appState, palette: palette)
         }
+        .overlay {
+            if showCommandPalette {
+                CommandPaletteOverlay(
+                    appState: appState,
+                    palette: palette,
+                    paper: paper,
+                    isPresented: $showCommandPalette
+                )
+            }
+        }
+        .background {
+            // 隐藏快捷键触发器：⌘K 打开全局命令与会议快搜
+            Button("") {
+                showCommandPalette.toggle()
+            }
+            .keyboardShortcut("k", modifiers: [.command])
+            .opacity(0)
+            .allowsHitTesting(false)
+        }
     }
 
     // MARK: - Unified 40pt Tally Instrument Top Navigation Shell (matching Tally Agent)
@@ -108,6 +128,25 @@ struct MeetingMainRootView: View {
                         .buttonStyle(.plain)
                         .help("点击展开实时会议与提词浮窗")
                     }
+
+                    // Quick ⌘K Search Pill
+                    Button {
+                        showCommandPalette = true
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "magnifyingglass")
+                                .font(.system(size: 10, weight: .semibold))
+                            Text("⌘K")
+                                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        }
+                        .foregroundStyle(palette.homeMuted)
+                        .padding(.horizontal, 8)
+                        .frame(height: 24)
+                        .background(palette.homeSurface, in: Capsule())
+                        .overlay(Capsule().strokeBorder(palette.homeBorder, lineWidth: 0.6))
+                    }
+                    .buttonStyle(.plain)
+                    .help("快速搜索历史会议与执行命令（⌘K）")
 
                     // Stealth toggle pill (mirrors Tally Agent's header Capsule toggle)
                     Button {

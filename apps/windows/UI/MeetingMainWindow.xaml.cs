@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -35,6 +37,14 @@ public partial class MeetingMainWindow : Window
     private bool _selectedModelInstalled;
     private bool _isRegister;
     private bool _initializing = true;
+    private string? _selectedSessionId;
+    private string _activeHistorySubtab = "summary";
+    private string? _pendingUndoDeletedId;
+    private string? _pendingProposalId;
+    private MediaPlayer? _audioPlayer;
+    private bool _isPlayingAudio;
+
+    private sealed record HistorySessionRowItem(string Id, string Title, string MetaLine);
 
     private LocalSpeechModel SelectedModel =>
         ListenModelCombo.SelectedIndex == 1 ? LocalSpeechModel.SenseVoice : LocalSpeechModel.Qwen;
@@ -54,6 +64,7 @@ public partial class MeetingMainWindow : Window
         _listenEngine = listenEngine;
 
         _listenEngine.StateChanged += () => Dispatcher.BeginInvoke(RefreshListenUi);
+        _listenEngine.HistoryChanged += () => Dispatcher.BeginInvoke(RefreshHistoryList);
         _cloudAccount.StateChanged += () => Dispatcher.BeginInvoke(RefreshAccountUi);
 
         SourceInitialized += (_, _) =>
@@ -80,6 +91,11 @@ public partial class MeetingMainWindow : Window
             UpdateHeaderStealthBadge();
             ListenModelCombo.SelectedIndex = _settings.Current.ListenModel == LocalSpeechModel.SenseVoice.Id ? 1 : 0;
             HotwordsBox.Text = _settings.Current.ListenHotwords;
+            RetainAudioCheck.IsChecked = _settings.Current.RetainLocalAudioRecording;
+            AutoExportMdCheck.IsChecked = _settings.Current.AutoExportMarkdownOnSummary;
+            CallAutoCountdownCheck.IsChecked = _settings.Current.CallAutoRecordCountdownEnabled;
+            CallAutoStopCheck.IsChecked = _settings.Current.CallAutoStopOnMicRelease;
+            SelfSpeakerNameBox.Text = _settings.Current.SelfSpeakerDisplayName;
             UseCloudAiCheck.IsChecked = _settings.Current.UseTallyCloudManagedAi;
             AiBaseUrlBox.Text = _settings.Current.Ai.BaseUrl;
             AiModelNameBox.Text = _settings.Current.Ai.ModelName;
@@ -115,14 +131,19 @@ public partial class MeetingMainWindow : Window
     private void SwitchSection(string section)
     {
         ListenPanel.Visibility = section == "listen" ? Visibility.Visible : Visibility.Collapsed;
+        HistoryPanel.Visibility = section == "history" ? Visibility.Visible : Visibility.Collapsed;
         SpeechPanel.Visibility = section == "speech" ? Visibility.Visible : Visibility.Collapsed;
         AiPanel.Visibility = section == "ai" ? Visibility.Visible : Visibility.Collapsed;
         AccountPanel.Visibility = section == "account" ? Visibility.Visible : Visibility.Collapsed;
 
-        foreach (var btn in new[] { NavListenBtn, NavSpeechBtn, NavAiBtn, NavAccountBtn })
+        foreach (var btn in new[] { NavListenBtn, NavHistoryBtn, NavSpeechBtn, NavAiBtn, NavAccountBtn })
         {
             var active = string.Equals(btn.Tag?.ToString(), section, StringComparison.OrdinalIgnoreCase);
             FluidAttachedProps.SetIsActive(btn, active);
+        }
+        if (string.Equals(section, "history", StringComparison.OrdinalIgnoreCase))
+        {
+            RefreshHistoryList();
         }
         if (string.Equals(section, "speech", StringComparison.OrdinalIgnoreCase))
         {
@@ -186,6 +207,17 @@ public partial class MeetingMainWindow : Window
         var name = _cloudAccount.User?.DisplayName ?? _cloudAccount.User?.Identifier ?? "未登录";
         AccountTitleText.Text = _cloudAccount.IsAuthenticated ? name : "本地离线模式（未登录云端）";
         LogoutAccountBtn.Visibility = _cloudAccount.IsAuthenticated ? Visibility.Visible : Visibility.Collapsed;
+        RedeemProRow.Visibility = _cloudAccount.IsFeatureEnabled && _cloudAccount.IsAuthenticated ? Visibility.Visible : Visibility.Collapsed;
+
+        var isPro = _cloudAccount.IsFeatureEnabled && _cloudAccount.IsAuthenticated && _cloudAccount.IsPro;
+        AccountPlanBadgeText.Text = isPro
+            ? (string.IsNullOrWhiteSpace(_cloudAccount.PlanExpiresAtText)
+                ? "TALLY PRO · 含云端 AI/STT"
+                : $"TALLY PRO · 至 {_cloudAccount.PlanExpiresAtText}")
+            : "FREE · 本地/BYOK 永久免费";
+        CloudAiTierHintText.Text = isPro
+            ? "当前账号已激活 Tally Pro，开启上方开关即可直连官方托管 AI（无需第三方 API Key）。"
+            : "本地离线模型与自带 API Key 永久免费；当前为 Free，开启托管开关时会自动回退到下方自有模型配置。";
     }
 
     private void RefreshListenUi()
@@ -414,5 +446,412 @@ public partial class MeetingMainWindow : Window
     {
         await _cloudAccount.LogoutAsync();
         RefreshAccountUi();
+    }
+
+    private void OnAudioRetentionChanged(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+        _settings.Current.RetainLocalAudioRecording = RetainAudioCheck.IsChecked == true;
+        _settings.Current.AutoExportMarkdownOnSummary = AutoExportMdCheck.IsChecked == true;
+        _settings.Current.CallAutoRecordCountdownEnabled = CallAutoCountdownCheck.IsChecked == true;
+        _settings.Current.CallAutoStopOnMicRelease = CallAutoStopCheck.IsChecked == true;
+        _settings.Save();
+    }
+
+    private void OnSaveSelfSpeakerClicked(object sender, RoutedEventArgs e)
+    {
+        _settings.Current.SelfSpeakerDisplayName = SelfSpeakerNameBox.Text.Trim();
+        _settings.Save();
+        _installStatus = "已保存发言人姓名。";
+        RefreshListenUi();
+    }
+
+    private async void OnRedeemProClicked(object sender, RoutedEventArgs e)
+    {
+        var code = RedeemCodeBox.Text.Trim();
+        if (string.IsNullOrWhiteSpace(code))
+        {
+            RedeemStatusText.Text = "请输入完整的 Tally Pro 兑换卡密。";
+            return;
+        }
+        RedeemProBtn.IsEnabled = false;
+        RedeemStatusText.Text = "正在兑换…";
+        try
+        {
+            var resp = await _cloudAccount.RedeemCodeAsync(code);
+            RedeemCodeBox.Clear();
+            RedeemStatusText.Text = resp.RewardLabel;
+            RefreshAccountUi();
+        }
+        catch (Exception ex)
+        {
+            RedeemStatusText.Text = ex.Message;
+        }
+        finally
+        {
+            RedeemProBtn.IsEnabled = true;
+        }
+    }
+
+    private void OnCopyMcpConfigClicked(object sender, RoutedEventArgs e)
+    {
+        var exe = Environment.ProcessPath ?? "TallyMeeting.exe";
+        var json = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            mcpServers = new Dictionary<string, object>
+            {
+                ["tally-meeting"] = new { command = exe, args = new[] { "--mcp" } }
+            }
+        }, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+        Clipboard.SetText(json);
+        McpCopyFeedbackText.Text = "已复制零端口 Stdio MCP 配置到剪贴板。";
+    }
+
+    // MARK: - History & Three-View Single Meeting Workspace
+
+    private void RefreshHistoryList()
+    {
+        var query = HistorySearchBox?.Text?.Trim();
+        var sessions = _listenEngine.Store.ListSessions(limit: 80, query: string.IsNullOrWhiteSpace(query) ? null : query);
+        var items = sessions.Select(s =>
+        {
+            var folder = string.IsNullOrWhiteSpace(s.FolderPath) ? "" : $" · {s.FolderPath}";
+            var audioMark = !string.IsNullOrWhiteSpace(s.AudioFilePath) && File.Exists(s.AudioFilePath) ? " · 音频" : "";
+            return new HistorySessionRowItem(s.Id, s.WindowTitle, $"{s.StartedAtUtc.LocalDateTime:MM-dd HH:mm}{folder}{audioMark}");
+        }).ToList();
+
+        HistorySessionList.ItemsSource = items;
+        if (_selectedSessionId is not null)
+        {
+            var idx = items.FindIndex(i => i.Id == _selectedSessionId);
+            if (idx >= 0) HistorySessionList.SelectedIndex = idx;
+            else LoadSelectedSession(items.FirstOrDefault()?.Id);
+        }
+        else if (items.Count > 0)
+        {
+            HistorySessionList.SelectedIndex = 0;
+        }
+        else
+        {
+            LoadSelectedSession(null);
+        }
+    }
+
+    private void LoadSelectedSession(string? sessionId)
+    {
+        StopAudioPlayback();
+        _selectedSessionId = sessionId;
+        _pendingProposalId = null;
+        ProposalBanner.Visibility = Visibility.Collapsed;
+        HistoryChatAnswerText.Visibility = Visibility.Collapsed;
+
+        if (string.IsNullOrWhiteSpace(sessionId))
+        {
+            SelectedTitleBox.Text = string.Empty;
+            SelectedMemoBox.Text = string.Empty;
+            SelectedSummaryBox.Text = string.Empty;
+            SelectedTranscriptBox.Text = string.Empty;
+            TranscriptMetaText.Text = "请选择或新建一场会议";
+            PlayAudioBtn.Visibility = DeleteAudioBtn.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        var session = _listenEngine.Store.ListSessions(limit: 1, id: sessionId).FirstOrDefault();
+        if (session is null) return;
+        var lines = _listenEngine.Store.FetchTranscriptLines(sessionId, limit: 1000);
+        var proposals = _listenEngine.Store.ListProposals(meetingId: sessionId, status: "pending", limit: 1);
+
+        SelectedTitleBox.Text = session.WindowTitle;
+        SelectedMemoBox.Text = session.NotepadText;
+        SelectedSummaryBox.Text = session.SummaryMarkdown;
+        SelectedTranscriptBox.Text = lines.Count == 0
+            ? "（该会议暂无转写条目）"
+            : string.Join("\n", lines.Select(l => $"[{TimeSpan.FromSeconds(l.ElapsedSeconds):mm\\:ss}] {l.DisplaySpeaker}: {l.Content}"));
+        TranscriptMetaText.Text = $"共 {lines.Count} 条转写 · {session.StartedAtUtc.LocalDateTime:yyyy-MM-dd HH:mm}";
+
+        var hasAudio = !string.IsNullOrWhiteSpace(session.AudioFilePath) && File.Exists(session.AudioFilePath);
+        PlayAudioBtn.Visibility = DeleteAudioBtn.Visibility = hasAudio ? Visibility.Visible : Visibility.Collapsed;
+
+        _initializing = true;
+        try { SelectComboTag(HistoryTemplateCombo, session.TemplateId); }
+        finally { _initializing = false; }
+
+        if (proposals.Count > 0)
+        {
+            _pendingProposalId = proposals[0].Id;
+            ProposalBannerText.Text = $"有 1 条待审阅的{(proposals[0].Kind == "memo" ? "速记" : "纪要")}修订（来自 {proposals[0].Source}）";
+            ProposalBanner.Visibility = Visibility.Visible;
+        }
+
+        SwitchHistorySubtab(string.IsNullOrWhiteSpace(session.SummaryMarkdown) ? "memo" : _activeHistorySubtab);
+    }
+
+    private void SwitchHistorySubtab(string tab)
+    {
+        _activeHistorySubtab = tab;
+        MemoSubtabPanel.Visibility = tab == "memo" ? Visibility.Visible : Visibility.Collapsed;
+        SummarySubtabPanel.Visibility = tab == "summary" ? Visibility.Visible : Visibility.Collapsed;
+        TranscriptSubtabPanel.Visibility = tab == "transcript" ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var btn in new[] { SubtabMemoBtn, SubtabSummaryBtn, SubtabTranscriptBtn })
+        {
+            FluidAttachedProps.SetIsActive(btn, string.Equals(btn.Tag?.ToString(), tab, StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    private void OnSubtabClicked(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string tab) SwitchHistorySubtab(tab);
+    }
+
+    private void OnHistorySearchChanged(object sender, TextChangedEventArgs e) => RefreshHistoryList();
+    private void OnRefreshHistoryClicked(object sender, RoutedEventArgs e) => RefreshHistoryList();
+
+    private void OnHistorySessionSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (HistorySessionList.SelectedItem is HistorySessionRowItem row)
+            LoadSelectedSession(row.Id);
+    }
+
+    private void OnNewBlankNoteClicked(object sender, RoutedEventArgs e)
+    {
+        var id = Guid.NewGuid().ToString();
+        var now = DateTimeOffset.UtcNow;
+        _listenEngine.Store.SaveSession(new StoredMeetingSession(
+            id, now, null, "未命名会议", "TallyMeeting.Windows", "meeting", "", "",
+            TemplateId: _settings.Current.DefaultSummaryTemplateId, UpdatedAtUtc: now));
+        _selectedSessionId = id;
+        _activeHistorySubtab = "memo";
+        RefreshHistoryList();
+        LoadSelectedSession(id);
+        HistoryStatusText.Text = "已新建空白会议笔记。";
+    }
+
+    private void OnImportMediaOrSubtitleClicked(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "导入字幕（.srt / .vtt）或录音文件（.wav）",
+            Filter = "字幕或音频|*.srt;*.vtt;*.wav"
+        };
+        if (dialog.ShowDialog(this) != true) return;
+        var ext = Path.GetExtension(dialog.FileName).ToLowerInvariant();
+        var id = Guid.NewGuid().ToString();
+        var now = DateTimeOffset.UtcNow;
+        var title = Path.GetFileNameWithoutExtension(dialog.FileName);
+        if (ext is ".srt" or ".vtt")
+        {
+            var raw = File.ReadAllText(dialog.FileName);
+            var cues = SubtitleParser.Parse(raw);
+            _listenEngine.Store.SaveSession(new StoredMeetingSession(
+                id, now, now, title, "import.subtitle", "meeting", "", "",
+                TemplateId: _settings.Current.DefaultSummaryTemplateId, UpdatedAtUtc: now));
+            _listenEngine.Store.ReplaceSessionTranscripts(id, cues.Select(c => (c.SpeakerToken, c.ElapsedSeconds, c.Text)));
+            _selectedSessionId = id;
+            _activeHistorySubtab = "transcript";
+            RefreshHistoryList();
+            LoadSelectedSession(id);
+            HistoryStatusText.Text = $"已导入字幕「{title}」（{cues.Count} 条），可点击「重新生成」一键出纪要。";
+        }
+        else if (ext == ".wav")
+        {
+            var dest = Path.Combine(ListenEngine.RecordingsDirectory(), $"{id}.wav");
+            File.Copy(dialog.FileName, dest, overwrite: true);
+            _listenEngine.Store.SaveSession(new StoredMeetingSession(
+                id, now, now, title, "import.audio", "meeting", "", "",
+                TemplateId: _settings.Current.DefaultSummaryTemplateId, AudioFilePath: dest, UpdatedAtUtc: now));
+            _selectedSessionId = id;
+            RefreshHistoryList();
+            LoadSelectedSession(id);
+            HistoryStatusText.Text = $"已导入本地音频「{title}」，可在转写页播放回听。";
+        }
+    }
+
+    private void OnSelectedTitleLostFocus(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_selectedSessionId)) return;
+        var title = SelectedTitleBox.Text.Trim();
+        if (title.Length == 0) return;
+        _listenEngine.Store.UpdateSessionFields(_selectedSessionId, title: title);
+        RefreshHistoryList();
+    }
+
+    private void OnHistoryTemplateChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_initializing || string.IsNullOrWhiteSpace(_selectedSessionId)) return;
+        var tpl = (HistoryTemplateCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "auto";
+        _listenEngine.Store.UpdateSessionFields(_selectedSessionId, templateId: tpl);
+    }
+
+    private void OnSaveSelectedMemoClicked(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_selectedSessionId)) return;
+        _listenEngine.Store.UpdateSessionFields(_selectedSessionId, notepadText: SelectedMemoBox.Text);
+        HistoryStatusText.Text = "已保存本场速记。";
+    }
+
+    private void OnSaveSelectedSummaryClicked(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_selectedSessionId)) return;
+        _listenEngine.Store.UpdateSessionFields(_selectedSessionId, summaryMarkdown: SelectedSummaryBox.Text);
+        HistoryStatusText.Text = "已保存纪要修改。";
+    }
+
+    private async void OnRegenerateSummaryClicked(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_selectedSessionId)) return;
+        var tpl = (HistoryTemplateCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "auto";
+        HistoryStatusText.Text = "正在按所选模板重新生成纪要…";
+        RegenSummaryBtn.IsEnabled = false;
+        try
+        {
+            var md = await _listenEngine.RegenerateSessionSummaryAsync(_selectedSessionId, tpl);
+            SelectedSummaryBox.Text = md;
+            SwitchHistorySubtab("summary");
+            HistoryStatusText.Text = "已按模板更新会议纪要。";
+        }
+        catch (Exception ex) { HistoryStatusText.Text = $"生成失败：{ex.Message}"; }
+        finally { RegenSummaryBtn.IsEnabled = true; }
+    }
+
+    private async void OnShorterSummaryClicked(object sender, RoutedEventArgs e) => await AdjustSummaryAsync(SummaryAdjustmentKind.Shorter);
+    private async void OnLongerSummaryClicked(object sender, RoutedEventArgs e) => await AdjustSummaryAsync(SummaryAdjustmentKind.Longer);
+
+    private async Task AdjustSummaryAsync(SummaryAdjustmentKind kind)
+    {
+        if (string.IsNullOrWhiteSpace(_selectedSessionId)) return;
+        HistoryStatusText.Text = kind == SummaryAdjustmentKind.Shorter ? "正在压缩精简纪要…" : "正在补充详实细节…";
+        try
+        {
+            var md = await _listenEngine.AdjustSessionSummaryAsync(_selectedSessionId, kind);
+            SelectedSummaryBox.Text = md;
+            HistoryStatusText.Text = "已更新纪要篇幅。";
+        }
+        catch (Exception ex) { HistoryStatusText.Text = $"调整失败：{ex.Message}"; }
+    }
+
+    private async void OnTermCorrectClicked(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_selectedSessionId)) return;
+        HistoryStatusText.Text = "正在执行 RFC 6902 保结构术语纠错…";
+        TermCorrectBtn.IsEnabled = false;
+        try
+        {
+            var count = await _listenEngine.RunTermCorrectionAsync(_selectedSessionId);
+            LoadSelectedSession(_selectedSessionId);
+            HistoryStatusText.Text = count > 0 ? $"术语纠错完成：共修正 {count} 处。" : "校对完成，未发现需要修改的错词。";
+        }
+        catch (Exception ex) { HistoryStatusText.Text = $"术语纠错失败：{ex.Message}"; }
+        finally { TermCorrectBtn.IsEnabled = true; }
+    }
+
+    private async void OnAskHistoryChatClicked(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_selectedSessionId)) return;
+        var q = HistoryChatInputBox.Text.Trim();
+        if (q.Length == 0) return;
+        HistoryChatInputBox.Clear();
+        HistoryChatAnswerText.Text = "正在检索本场与往期记录…";
+        HistoryChatAnswerText.Visibility = Visibility.Visible;
+        try
+        {
+            var ans = await _listenEngine.AskAboutHistorySessionAsync(_selectedSessionId, q);
+            HistoryChatAnswerText.Text = ans;
+        }
+        catch (Exception ex) { HistoryChatAnswerText.Text = $"提问失败：{ex.Message}"; }
+    }
+
+    private void OnApplyProposalClicked(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_pendingProposalId)) return;
+        _listenEngine.Store.ResolveProposal(_pendingProposalId, apply: true);
+        LoadSelectedSession(_selectedSessionId);
+        HistoryStatusText.Text = "已应用修订提案。";
+    }
+
+    private void OnDeclineProposalClicked(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_pendingProposalId)) return;
+        _listenEngine.Store.ResolveProposal(_pendingProposalId, apply: false);
+        LoadSelectedSession(_selectedSessionId);
+        HistoryStatusText.Text = "已拒绝修订提案。";
+    }
+
+    private void OnExportSelectedMarkdownClicked(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_selectedSessionId)) return;
+        var path = _listenEngine.TryAutoExportMarkdown(_selectedSessionId);
+        HistoryStatusText.Text = path is not null ? $"已导出至 {path}" : "导出失败。";
+    }
+
+    private void OnDeleteSelectedSessionClicked(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_selectedSessionId)) return;
+        var deletedId = _selectedSessionId;
+        var title = SelectedTitleBox.Text.Trim();
+        _listenEngine.Store.SoftDeleteSession(deletedId);
+        _pendingUndoDeletedId = deletedId;
+        UndoDeleteLabel.Text = $"已删除「{(title.Length > 0 ? title : "未命名会议")}」";
+        UndoDeleteBar.Visibility = Visibility.Visible;
+        _selectedSessionId = null;
+        RefreshHistoryList();
+    }
+
+    private void OnUndoDeleteClicked(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_pendingUndoDeletedId)) return;
+        var id = _pendingUndoDeletedId;
+        _pendingUndoDeletedId = null;
+        UndoDeleteBar.Visibility = Visibility.Collapsed;
+        _listenEngine.Store.RestoreSession(id);
+        _selectedSessionId = id;
+        RefreshHistoryList();
+        LoadSelectedSession(id);
+        HistoryStatusText.Text = "已撤销删除并恢复会议。";
+    }
+
+    private void OnToggleAudioPlaybackClicked(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_selectedSessionId)) return;
+        if (_isPlayingAudio)
+        {
+            StopAudioPlayback();
+            return;
+        }
+        var session = _listenEngine.Store.ListSessions(limit: 1, id: _selectedSessionId).FirstOrDefault();
+        if (session is null || string.IsNullOrWhiteSpace(session.AudioFilePath) || !File.Exists(session.AudioFilePath)) return;
+        _audioPlayer = new MediaPlayer();
+        _audioPlayer.MediaEnded += (_, _) => Dispatcher.BeginInvoke(StopAudioPlayback);
+        _audioPlayer.Open(new Uri(session.AudioFilePath));
+        _audioPlayer.Play();
+        _isPlayingAudio = true;
+        PlayAudioBtn.Content = "停止播放";
+    }
+
+    private void StopAudioPlayback()
+    {
+        if (_audioPlayer is not null)
+        {
+            _audioPlayer.Stop();
+            _audioPlayer.Close();
+            _audioPlayer = null;
+        }
+        _isPlayingAudio = false;
+        if (PlayAudioBtn is not null) PlayAudioBtn.Content = "播放录音";
+    }
+
+    private void OnDeleteAudioOnlyClicked(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_selectedSessionId)) return;
+        StopAudioPlayback();
+        var session = _listenEngine.Store.ListSessions(limit: 1, id: _selectedSessionId).FirstOrDefault();
+        if (session is null) return;
+        if (!string.IsNullOrWhiteSpace(session.AudioFilePath) && File.Exists(session.AudioFilePath))
+        {
+            try { File.Delete(session.AudioFilePath); } catch { }
+        }
+        _listenEngine.Store.UpdateSessionFields(_selectedSessionId, audioFilePath: string.Empty);
+        LoadSelectedSession(_selectedSessionId);
+        RefreshHistoryList();
+        HistoryStatusText.Text = "已仅删除本地录音文件，完整转写与纪要均已保留。";
     }
 }

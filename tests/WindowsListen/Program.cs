@@ -62,4 +62,38 @@ try
     throw new Exception("Missing part passed as a complete summary");
 }
 catch (InvalidDataException) { Check(calls == 2, "Failed chunk was silently skipped"); }
-Console.WriteLine("Windows Listen: speech, previews, two-source drain and long summaries passed.");
+
+// Phase 1 & 2 Windows Core Tests: Templates, Pre/Post Memo Fusion, UnifiedDiff, RFC 6902 Patch, SubtitleParser
+var tdr = SummaryTemplate.Resolve("tech-design-review");
+var capturedSys = "";
+var capturedUsr = "";
+var templated = await ListenSessionSummary.CreateAsync(
+    "[00:10][对方] 建议采用 Redis 集群",
+    false,
+    (sys, usr) => { capturedSys = sys; capturedUsr = usr; return Task.FromResult("## 结论\n采用 Redis 集群"); },
+    template: tdr,
+    preMeetingMemo: "会前议程：评估缓存选型",
+    meetingMemo: "**必须校验容灾回滚**",
+    dictionaryHint: "Redis, Tally");
+Check(templated.Contains("Redis") && capturedSys.Contains("问题背景与目标") && capturedUsr.Contains("会前议程") && capturedUsr.Contains("必须校验容灾回滚"),
+    "Template & pre/post memo fusion failed");
+
+var diff = UnifiedDiffBuilder.UnifiedText("旧一行\n保留行", "新一行\n保留行\n新增行");
+Check(diff.Contains("-旧一行") && diff.Contains("+新一行") && diff.Contains("+新增行"), "UnifiedDiffBuilder failed");
+
+var patchItems = new[]
+{
+    new TranscriptPatchItem(0, 10, "对方", "太利会议支持艾皮艾"),
+    new TranscriptPatchItem(1, 11, "我", "没问题")
+};
+var patchRes = TranscriptPatchEngine.ParseAndApply(
+    """{"patch":[{"op":"replace","path":"/lines/0/text","value":"Tally Meeting 支持 API"},{"op":"remove","path":"/lines/1/text"}]}""",
+    patchItems);
+Check(patchRes.Operations.Count == 1 && patchRes.UpdatedItems[0].Text == "Tally Meeting 支持 API" && patchRes.UpdatedItems[1].Text == "没问题",
+    "RFC 6902 TranscriptPatchEngine failed");
+
+var cues = SubtitleParser.Parse("WEBVTT\n\n00:00:01.500 --> 00:00:04.000\n<v Alice>Hello <b>Tally</b>\n\n00:00:05.000 --> 00:00:07.000\n我：确认周五发版");
+Check(cues.Count == 2 && Math.Abs(cues[0].ElapsedSeconds - 1.5) < 1e-6 && cues[0].Text == "Hello Tally" && cues[1].SpeakerToken == "mic",
+    "SubtitleParser failed");
+
+Console.WriteLine("Windows Listen: speech, previews, templates, diff, RFC 6902 patch, subtitles and long summaries passed.");

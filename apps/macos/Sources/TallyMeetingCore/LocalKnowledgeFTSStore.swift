@@ -42,6 +42,44 @@ public final class LocalKnowledgeFTSStore: @unchecked Sendable {
         try migrateSchema()
     }
 
+    /// 只读连接模式（供本地 CLI `doctor` 与只读查询使用，绝不改动数据库文件）
+    public init(readOnlyDatabaseURL: URL) throws {
+        self.databasePath = readOnlyDatabaseURL.path
+        var handle: OpaquePointer?
+        let flags = SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX
+        if sqlite3_open_v2(readOnlyDatabaseURL.path, &handle, flags, nil) != SQLITE_OK {
+            let msg = handle.flatMap { String(cString: sqlite3_errmsg($0)) } ?? "未知错误"
+            sqlite3_close(handle)
+            throw LocalKnowledgeStoreError.openFailed(msg)
+        }
+        self.db = handle
+    }
+
+    /// 校验数据库核心表结构是否完整（只读安全）
+    public func verifySchemaHealth() throws {
+        try lock.withLock {
+            let tables = [
+                "knowledge_sources",
+                "knowledge_chunks",
+                "meeting_sessions",
+                "meeting_transcripts",
+                "meeting_transcript_fts"
+            ]
+            for table in tables {
+                var found = false
+                try withPreparedStatementLocked(
+                    "SELECT 1 FROM sqlite_master WHERE name = ? LIMIT 1;"
+                ) { stmt in
+                    bindText(stmt, index: 1, value: table)
+                    found = try nextRowLocked(stmt)
+                }
+                guard found else {
+                    throw LocalKnowledgeStoreError.stepFailed("缺少核心数据表：\(table)")
+                }
+            }
+        }
+    }
+
     /// 便于单元测试构造内存数据库
     public init(inMemory: Bool = true) throws {
         self.databasePath = inMemory ? ":memory:" : ""
@@ -148,6 +186,52 @@ public final class LocalKnowledgeFTSStore: @unchecked Sendable {
                 content,
                 tokenize='unicode61'
             );
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS summary_templates (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                summary TEXT NOT NULL DEFAULT '',
+                sections_json TEXT NOT NULL DEFAULT '[]',
+                custom_directive TEXT NOT NULL DEFAULT '',
+                updated_at REAL NOT NULL
+            );
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS series_template_bindings (
+                series_id TEXT PRIMARY KEY,
+                template_id TEXT NOT NULL DEFAULT 'auto',
+                folder_path TEXT NOT NULL DEFAULT '',
+                updated_at REAL NOT NULL
+            );
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS meeting_proposals (
+                id TEXT PRIMARY KEY,
+                meeting_id TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                proposed_content TEXT NOT NULL,
+                diff_text TEXT NOT NULL DEFAULT '',
+                source TEXT NOT NULL DEFAULT 'chat',
+                status TEXT NOT NULL DEFAULT 'pending',
+                created_at REAL NOT NULL
+            );
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS idx_meeting_proposals_meeting_status
+            ON meeting_proposals(meeting_id, status, created_at DESC);
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS speaker_profiles (
+                id TEXT PRIMARY KEY,
+                display_name TEXT NOT NULL,
+                email TEXT NOT NULL DEFAULT '',
+                organization TEXT NOT NULL DEFAULT '',
+                is_self INTEGER NOT NULL DEFAULT 0,
+                embedding_json TEXT NOT NULL DEFAULT '[]',
+                sample_count INTEGER NOT NULL DEFAULT 1,
+                updated_at REAL NOT NULL
+            );
             """
         ]
 
@@ -157,6 +241,13 @@ public final class LocalKnowledgeFTSStore: @unchecked Sendable {
             }
             // 向后兼容旧本地数据库结构
             try? executeLocked("ALTER TABLE meeting_sessions ADD COLUMN notepad_text TEXT NOT NULL DEFAULT '';")
+            try? executeLocked("ALTER TABLE meeting_sessions ADD COLUMN folder_path TEXT NOT NULL DEFAULT '';")
+            try? executeLocked("ALTER TABLE meeting_sessions ADD COLUMN template_id TEXT NOT NULL DEFAULT 'auto';")
+            try? executeLocked("ALTER TABLE meeting_sessions ADD COLUMN calendar_series_id TEXT NOT NULL DEFAULT '';")
+            try? executeLocked("ALTER TABLE meeting_sessions ADD COLUMN pre_meeting_memo TEXT NOT NULL DEFAULT '';")
+            try? executeLocked("ALTER TABLE meeting_sessions ADD COLUMN audio_file_path TEXT NOT NULL DEFAULT '';")
+            try? executeLocked("ALTER TABLE meeting_sessions ADD COLUMN deleted_at REAL;")
+            try? executeLocked("ALTER TABLE meeting_sessions ADD COLUMN updated_at REAL NOT NULL DEFAULT 0;")
             try migrateLegacyTranscriptsIfNeededLocked()
         }
     }
@@ -429,7 +520,12 @@ public final class LocalKnowledgeFTSStore: @unchecked Sendable {
     public func saveMeetingSession(_ session: MeetingSessionRecord) throws {
         try lock.withLock {
             try withPreparedStatementLocked(
-                "INSERT OR REPLACE INTO meeting_sessions (id, started_at, ended_at, window_title, app_bundle_id, mode_id, summary_md, notepad_text) VALUES (?, ?, ?, ?, ?, ?, ?, ?);"
+                """
+                INSERT OR REPLACE INTO meeting_sessions (
+                    id, started_at, ended_at, window_title, app_bundle_id, mode_id, summary_md, notepad_text,
+                    folder_path, template_id, calendar_series_id, pre_meeting_memo, audio_file_path, deleted_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                """
             ) { stmt in
                 bindText(stmt, index: 1, value: session.id)
                 sqlite3_bind_double(stmt, 2, session.startedAt.timeIntervalSince1970)
@@ -443,18 +539,46 @@ public final class LocalKnowledgeFTSStore: @unchecked Sendable {
                 bindText(stmt, index: 6, value: session.modeId)
                 bindText(stmt, index: 7, value: session.summaryMarkdown)
                 bindText(stmt, index: 8, value: session.notepadText)
+                bindText(stmt, index: 9, value: session.folderPath)
+                bindText(stmt, index: 10, value: session.templateId.isEmpty ? "auto" : session.templateId)
+                bindText(stmt, index: 11, value: session.calendarSeriesId)
+                bindText(stmt, index: 12, value: session.preMeetingMemo)
+                bindText(stmt, index: 13, value: session.audioFilePath)
+                if let deletedAt = session.deletedAt {
+                    sqlite3_bind_double(stmt, 14, deletedAt.timeIntervalSince1970)
+                } else {
+                    sqlite3_bind_null(stmt, 14)
+                }
+                sqlite3_bind_double(stmt, 15, session.updatedAt.timeIntervalSince1970)
                 try stepDoneLocked(stmt)
             }
         }
     }
 
-    public func listMeetingSessions(limit: Int = 30, after: MeetingSessionRecord? = nil, id: String? = nil) throws -> [MeetingSessionRecord] {
+    public func listMeetingSessions(
+        limit: Int = 30,
+        after: MeetingSessionRecord? = nil,
+        id: String? = nil,
+        folderPath: String? = nil,
+        query: String? = nil,
+        includeDeleted: Bool = false
+    ) throws -> [MeetingSessionRecord] {
         try lock.withLock {
             var sessions: [MeetingSessionRecord] = []
+            let cleanFolder = folderPath?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let cleanQuery = query?.trimmingCharacters(in: .whitespacesAndNewlines)
             let sql = """
-                SELECT id, started_at, ended_at, window_title, app_bundle_id, mode_id, summary_md, COALESCE(notepad_text, '')
-                FROM meeting_sessions WHERE (?1 IS NULL OR id = ?1) AND (?2 IS NULL OR (started_at, id) < (?2, ?3))
-                ORDER BY started_at DESC, id DESC LIMIT ?4;
+                SELECT id, started_at, ended_at, window_title, app_bundle_id, mode_id, summary_md,
+                       COALESCE(notepad_text, ''), COALESCE(folder_path, ''), COALESCE(template_id, 'auto'),
+                       COALESCE(calendar_series_id, ''), COALESCE(pre_meeting_memo, ''),
+                       COALESCE(audio_file_path, ''), deleted_at, COALESCE(updated_at, started_at)
+                FROM meeting_sessions
+                WHERE (?1 IS NULL OR id = ?1)
+                  AND (?2 IS NULL OR (started_at, id) < (?2, ?3))
+                  AND (?4 = 1 OR deleted_at IS NULL)
+                  AND (?5 IS NULL OR COALESCE(folder_path, '') = ?5 OR COALESCE(folder_path, '') LIKE ?6)
+                  AND (?7 IS NULL OR window_title LIKE ?7 OR summary_md LIKE ?7 OR notepad_text LIKE ?7)
+                ORDER BY started_at DESC, id DESC LIMIT ?8;
                 """
             try withPreparedStatementLocked(sql) { stmt in
                 if let id { bindText(stmt, index: 1, value: id) }
@@ -462,24 +586,550 @@ public final class LocalKnowledgeFTSStore: @unchecked Sendable {
                     sqlite3_bind_double(stmt, 2, after.startedAt.timeIntervalSince1970)
                     bindText(stmt, index: 3, value: after.id)
                 }
-                sqlite3_bind_int(stmt, 4, Int32(clamping: max(1, limit)))
+                sqlite3_bind_int(stmt, 4, includeDeleted ? 1 : 0)
+                if let cleanFolder, !cleanFolder.isEmpty {
+                    bindText(stmt, index: 5, value: cleanFolder)
+                    bindText(stmt, index: 6, value: "\(Self.escapeLikePattern(cleanFolder))/%")
+                }
+                if let cleanQuery, !cleanQuery.isEmpty {
+                    bindText(stmt, index: 7, value: "%\(Self.escapeLikePattern(cleanQuery))%")
+                }
+                sqlite3_bind_int(stmt, 8, Int32(clamping: max(1, limit)))
                 while try nextRowLocked(stmt) {
-                    let endedAt: Date? = sqlite3_column_type(stmt, 2) == SQLITE_NULL
-                        ? nil
-                        : Date(timeIntervalSince1970: sqlite3_column_double(stmt, 2))
-                    sessions.append(MeetingSessionRecord(
-                        id: columnText(stmt, 0),
-                        startedAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 1)),
-                        endedAt: endedAt,
-                        windowTitle: columnText(stmt, 3),
-                        appBundleId: columnText(stmt, 4),
-                        modeId: columnText(stmt, 5),
-                        summaryMarkdown: columnText(stmt, 6),
-                        notepadText: columnText(stmt, 7)
-                    ))
+                    sessions.append(readMeetingSessionRow(stmt))
                 }
             }
             return sessions
+        }
+    }
+
+    private func readMeetingSessionRow(_ stmt: OpaquePointer) -> MeetingSessionRecord {
+        let endedAt: Date? = sqlite3_column_type(stmt, 2) == SQLITE_NULL
+            ? nil
+            : Date(timeIntervalSince1970: sqlite3_column_double(stmt, 2))
+        let deletedAt: Date? = sqlite3_column_type(stmt, 13) == SQLITE_NULL
+            ? nil
+            : Date(timeIntervalSince1970: sqlite3_column_double(stmt, 13))
+        let startedAt = Date(timeIntervalSince1970: sqlite3_column_double(stmt, 1))
+        let updatedRaw = sqlite3_column_double(stmt, 14)
+        let updatedAt = updatedRaw > 0 ? Date(timeIntervalSince1970: updatedRaw) : startedAt
+        let tpl = columnText(stmt, 9)
+        return MeetingSessionRecord(
+            id: columnText(stmt, 0),
+            startedAt: startedAt,
+            endedAt: endedAt,
+            windowTitle: columnText(stmt, 3),
+            appBundleId: columnText(stmt, 4),
+            modeId: columnText(stmt, 5),
+            summaryMarkdown: columnText(stmt, 6),
+            notepadText: columnText(stmt, 7),
+            folderPath: columnText(stmt, 8),
+            templateId: tpl.isEmpty ? "auto" : tpl,
+            calendarSeriesId: columnText(stmt, 10),
+            preMeetingMemo: columnText(stmt, 11),
+            audioFilePath: columnText(stmt, 12),
+            deletedAt: deletedAt,
+            updatedAt: updatedAt
+        )
+    }
+
+    /// 软删除会议（支持底部 Toast 撤销恢复，不立即破坏数据）
+    @discardableResult
+    public func softDeleteMeetingSession(id: String, at date: Date = Date()) throws -> Date {
+        try lock.withLock {
+            try withPreparedStatementLocked(
+                "UPDATE meeting_sessions SET deleted_at = ?, updated_at = ? WHERE id = ?;"
+            ) { stmt in
+                sqlite3_bind_double(stmt, 1, date.timeIntervalSince1970)
+                sqlite3_bind_double(stmt, 2, date.timeIntervalSince1970)
+                bindText(stmt, index: 3, value: id)
+                try stepDoneLocked(stmt)
+            }
+            return date
+        }
+    }
+
+    /// 撤销软删除，瞬间恢复会议
+    @discardableResult
+    public func restoreMeetingSession(id: String) throws -> Bool {
+        try lock.withLock {
+            try withPreparedStatementLocked(
+                "UPDATE meeting_sessions SET deleted_at = NULL, updated_at = ? WHERE id = ?;"
+            ) { stmt in
+                sqlite3_bind_double(stmt, 1, Date().timeIntervalSince1970)
+                bindText(stmt, index: 2, value: id)
+                try stepDoneLocked(stmt)
+            }
+            return sqlite3_changes(db) > 0
+        }
+    }
+
+    /// 就地更新会议元数据、速记、纪要或音频路径
+    public func updateSessionFields(
+        id: String,
+        title: String? = nil,
+        folderPath: String? = nil,
+        templateId: String? = nil,
+        summaryMarkdown: String? = nil,
+        notepadText: String? = nil,
+        preMeetingMemo: String? = nil,
+        audioFilePath: String? = nil,
+        calendarSeriesId: String? = nil
+    ) throws {
+        var clauses: [String] = []
+        var values: [String] = []
+        if let title { clauses.append("window_title = ?"); values.append(title) }
+        if let folderPath { clauses.append("folder_path = ?"); values.append(folderPath) }
+        if let templateId { clauses.append("template_id = ?"); values.append(templateId.isEmpty ? "auto" : templateId) }
+        if let summaryMarkdown { clauses.append("summary_md = ?"); values.append(summaryMarkdown) }
+        if let notepadText { clauses.append("notepad_text = ?"); values.append(notepadText) }
+        if let preMeetingMemo { clauses.append("pre_meeting_memo = ?"); values.append(preMeetingMemo) }
+        if let audioFilePath { clauses.append("audio_file_path = ?"); values.append(audioFilePath) }
+        if let calendarSeriesId { clauses.append("calendar_series_id = ?"); values.append(calendarSeriesId) }
+        guard !clauses.isEmpty else { return }
+        clauses.append("updated_at = ?")
+
+        let sql = "UPDATE meeting_sessions SET \(clauses.joined(separator: ", ")) WHERE id = ?;"
+        try lock.withLock {
+            try withPreparedStatementLocked(sql) { stmt in
+                for (idx, val) in values.enumerated() {
+                    bindText(stmt, index: Int32(idx + 1), value: val)
+                }
+                let tsIdx = Int32(values.count + 1)
+                sqlite3_bind_double(stmt, tsIdx, Date().timeIntervalSince1970)
+                bindText(stmt, index: tsIdx + 1, value: id)
+                try stepDoneLocked(stmt)
+            }
+        }
+    }
+
+    public func listFolders() throws -> [String] {
+        try lock.withLock {
+            var folders: [String] = []
+            try withPreparedStatementLocked(
+                """
+                SELECT DISTINCT folder_path FROM meeting_sessions
+                WHERE deleted_at IS NULL AND COALESCE(folder_path, '') != ''
+                ORDER BY folder_path ASC;
+                """
+            ) { stmt in
+                while try nextRowLocked(stmt) {
+                    let path = columnText(stmt, 0).trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !path.isEmpty { folders.append(path) }
+                }
+            }
+            return folders
+        }
+    }
+
+    public func listRecurringSeriesHistory(
+        seriesId: String,
+        excludingSessionId: String? = nil,
+        limit: Int = 8
+    ) throws -> [MeetingSessionRecord] {
+        let clean = seriesId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return [] }
+        return try lock.withLock {
+            var sessions: [MeetingSessionRecord] = []
+            let sql = """
+                SELECT id, started_at, ended_at, window_title, app_bundle_id, mode_id, summary_md,
+                       COALESCE(notepad_text, ''), COALESCE(folder_path, ''), COALESCE(template_id, 'auto'),
+                       COALESCE(calendar_series_id, ''), COALESCE(pre_meeting_memo, ''),
+                       COALESCE(audio_file_path, ''), deleted_at, COALESCE(updated_at, started_at)
+                FROM meeting_sessions
+                WHERE deleted_at IS NULL AND calendar_series_id = ?1 AND (?2 IS NULL OR id != ?2)
+                ORDER BY started_at DESC LIMIT ?3;
+                """
+            try withPreparedStatementLocked(sql) { stmt in
+                bindText(stmt, index: 1, value: clean)
+                if let excludingSessionId { bindText(stmt, index: 2, value: excludingSessionId) }
+                sqlite3_bind_int(stmt, 3, Int32(clamping: max(1, limit)))
+                while try nextRowLocked(stmt) {
+                    sessions.append(readMeetingSessionRow(stmt))
+                }
+            }
+            return sessions
+        }
+    }
+
+    public func upsertSeriesBinding(seriesId: String, templateId: String, folderPath: String) throws {
+        let cleanSeries = seriesId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanSeries.isEmpty else { return }
+        try lock.withLock {
+            try withPreparedStatementLocked(
+                "INSERT OR REPLACE INTO series_template_bindings (series_id, template_id, folder_path, updated_at) VALUES (?, ?, ?, ?);"
+            ) { stmt in
+                bindText(stmt, index: 1, value: cleanSeries)
+                bindText(stmt, index: 2, value: templateId.isEmpty ? "auto" : templateId)
+                bindText(stmt, index: 3, value: folderPath)
+                sqlite3_bind_double(stmt, 4, Date().timeIntervalSince1970)
+                try stepDoneLocked(stmt)
+            }
+        }
+    }
+
+    public func seriesBinding(for seriesId: String) throws -> (templateId: String, folderPath: String)? {
+        let cleanSeries = seriesId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanSeries.isEmpty else { return nil }
+        return try lock.withLock {
+            var found: (String, String)?
+            try withPreparedStatementLocked(
+                "SELECT template_id, folder_path FROM series_template_bindings WHERE series_id = ? LIMIT 1;"
+            ) { stmt in
+                bindText(stmt, index: 1, value: cleanSeries)
+                if try nextRowLocked(stmt) {
+                    found = (columnText(stmt, 0), columnText(stmt, 1))
+                }
+            }
+            return found
+        }
+    }
+
+    /// 精确编辑或变更某条已持久化转写的文本/说话人（同步刷新 FTS5）
+    public func updatePersistedTranscriptRow(
+        rowID: Int64,
+        sessionId: String,
+        newText: String? = nil,
+        newSpeakerToken: String? = nil
+    ) throws {
+        try lock.withLock {
+            var currentSpeaker = ""
+            var currentTS: Double = 0
+            var currentContent = ""
+            var found = false
+            try withPreparedStatementLocked(
+                "SELECT speaker, timestamp_sec, content FROM meeting_transcripts WHERE id = ? AND session_id = ? LIMIT 1;"
+            ) { stmt in
+                sqlite3_bind_int64(stmt, 1, rowID)
+                bindText(stmt, index: 2, value: sessionId)
+                if try nextRowLocked(stmt) {
+                    currentSpeaker = columnText(stmt, 0)
+                    currentTS = sqlite3_column_double(stmt, 1)
+                    currentContent = columnText(stmt, 2)
+                    found = true
+                }
+            }
+            guard found else { return }
+            let finalSpeaker = newSpeakerToken ?? currentSpeaker
+            let finalText = (newText ?? currentContent).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !finalText.isEmpty else { return }
+
+            try executeLocked("BEGIN IMMEDIATE TRANSACTION;")
+            do {
+                try withPreparedStatementLocked(
+                    "UPDATE meeting_transcripts SET speaker = ?, content = ? WHERE id = ?;"
+                ) { stmt in
+                    bindText(stmt, index: 1, value: finalSpeaker)
+                    bindText(stmt, index: 2, value: finalText)
+                    sqlite3_bind_int64(stmt, 3, rowID)
+                    try stepDoneLocked(stmt)
+                }
+                try withPreparedStatementLocked("DELETE FROM meeting_transcript_fts WHERE rowid = ?;") { stmt in
+                    sqlite3_bind_int64(stmt, 1, rowID)
+                    try stepDoneLocked(stmt)
+                }
+                try withPreparedStatementLocked(
+                    "INSERT INTO meeting_transcript_fts (rowid, session_id, speaker, timestamp_sec, content) VALUES (?, ?, ?, ?, ?);"
+                ) { stmt in
+                    sqlite3_bind_int64(stmt, 1, rowID)
+                    bindText(stmt, index: 2, value: sessionId)
+                    bindText(stmt, index: 3, value: finalSpeaker)
+                    sqlite3_bind_double(stmt, 4, currentTS)
+                    bindText(stmt, index: 5, value: finalText)
+                    try stepDoneLocked(stmt)
+                }
+                try executeLocked("COMMIT TRANSACTION;")
+            } catch {
+                try? executeLocked("ROLLBACK TRANSACTION;")
+                throw error
+            }
+        }
+    }
+
+    public func deletePersistedTranscriptRow(rowID: Int64, sessionId: String) throws {
+        try lock.withLock {
+            try executeLocked("BEGIN IMMEDIATE TRANSACTION;")
+            do {
+                try withPreparedStatementLocked("DELETE FROM meeting_transcript_fts WHERE rowid = ?;") { stmt in
+                    sqlite3_bind_int64(stmt, 1, rowID)
+                    try stepDoneLocked(stmt)
+                }
+                try withPreparedStatementLocked("DELETE FROM meeting_transcripts WHERE id = ? AND session_id = ?;") { stmt in
+                    sqlite3_bind_int64(stmt, 1, rowID)
+                    bindText(stmt, index: 2, value: sessionId)
+                    try stepDoneLocked(stmt)
+                }
+                try executeLocked("COMMIT TRANSACTION;")
+            } catch {
+                try? executeLocked("ROLLBACK TRANSACTION;")
+                throw error
+            }
+        }
+    }
+
+    /// 原子替换整场会议转写（用于事后高精度重转写、导入或纠错撤销）
+    public func replaceSessionTranscripts(sessionId: String, entries: [TranscriptEntry]) throws {
+        try lock.withLock {
+            try executeLocked("BEGIN IMMEDIATE TRANSACTION;")
+            do {
+                try withPreparedStatementLocked(
+                    "DELETE FROM meeting_transcript_fts WHERE rowid IN (SELECT id FROM meeting_transcripts WHERE session_id = ?);"
+                ) { stmt in
+                    bindText(stmt, index: 1, value: sessionId)
+                    try stepDoneLocked(stmt)
+                }
+                try withPreparedStatementLocked("DELETE FROM meeting_transcripts WHERE session_id = ?;") { stmt in
+                    bindText(stmt, index: 1, value: sessionId)
+                    try stepDoneLocked(stmt)
+                }
+                for entry in entries {
+                    let trimmed = entry.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !trimmed.isEmpty else { continue }
+                    let encodedSpeaker = Self.encodeStoredSpeaker(entry)
+                    try withPreparedStatementLocked(
+                        "INSERT INTO meeting_transcripts (session_id, speaker, timestamp_sec, content) VALUES (?, ?, ?, ?);"
+                    ) { stmt in
+                        bindText(stmt, index: 1, value: sessionId)
+                        bindText(stmt, index: 2, value: encodedSpeaker)
+                        sqlite3_bind_double(stmt, 3, entry.elapsedSeconds)
+                        bindText(stmt, index: 4, value: trimmed)
+                        try stepDoneLocked(stmt)
+                    }
+                    let rowID = sqlite3_last_insert_rowid(db)
+                    try withPreparedStatementLocked(
+                        "INSERT INTO meeting_transcript_fts (rowid, session_id, speaker, timestamp_sec, content) VALUES (?, ?, ?, ?, ?);"
+                    ) { stmt in
+                        sqlite3_bind_int64(stmt, 1, rowID)
+                        bindText(stmt, index: 2, value: sessionId)
+                        bindText(stmt, index: 3, value: encodedSpeaker)
+                        sqlite3_bind_double(stmt, 4, entry.elapsedSeconds)
+                        bindText(stmt, index: 5, value: trimmed)
+                        try stepDoneLocked(stmt)
+                    }
+                }
+                try executeLocked("COMMIT TRANSACTION;")
+            } catch {
+                try? executeLocked("ROLLBACK TRANSACTION;")
+                throw error
+            }
+        }
+    }
+
+    // MARK: - Proposals (Reviewed Edits from Chat / CLI / MCP)
+
+    @discardableResult
+    public func createProposal(
+        meetingId: String,
+        kind: String,
+        proposedContent: String,
+        source: String = "chat"
+    ) throws -> MeetingProposalRecord {
+        let normalizedKind = kind == "memo" ? "memo" : "summary"
+        guard let session = try listMeetingSessions(limit: 1, id: meetingId).first else {
+            throw LocalKnowledgeStoreError.stepFailed("找不到目标会议：\(meetingId)")
+        }
+        let currentContent = normalizedKind == "memo" ? session.notepadText : session.summaryMarkdown
+        let diff = UnifiedDiffBuilder.unifiedText(
+            oldText: currentContent,
+            newText: proposedContent,
+            oldLabel: "current-\(normalizedKind)",
+            newLabel: "proposed-\(normalizedKind)"
+        )
+        let record = MeetingProposalRecord(
+            meetingId: meetingId,
+            kind: normalizedKind,
+            proposedContent: proposedContent,
+            diffText: diff,
+            source: source,
+            status: "pending",
+            createdAt: Date()
+        )
+        try lock.withLock {
+            try withPreparedStatementLocked(
+                """
+                INSERT INTO meeting_proposals (id, meeting_id, kind, proposed_content, diff_text, source, status, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+                """
+            ) { stmt in
+                bindText(stmt, index: 1, value: record.id)
+                bindText(stmt, index: 2, value: record.meetingId)
+                bindText(stmt, index: 3, value: record.kind)
+                bindText(stmt, index: 4, value: record.proposedContent)
+                bindText(stmt, index: 5, value: record.diffText)
+                bindText(stmt, index: 6, value: record.source)
+                bindText(stmt, index: 7, value: record.status)
+                sqlite3_bind_double(stmt, 8, record.createdAt.timeIntervalSince1970)
+                try stepDoneLocked(stmt)
+            }
+        }
+        return record
+    }
+
+    public func listProposals(
+        meetingId: String? = nil,
+        status: String? = nil,
+        limit: Int = 50,
+        offset: Int = 0
+    ) throws -> [MeetingProposalRecord] {
+        try lock.withLock {
+            var items: [MeetingProposalRecord] = []
+            let sql = """
+                SELECT id, meeting_id, kind, proposed_content, diff_text, source, status, created_at
+                FROM meeting_proposals
+                WHERE (?1 IS NULL OR meeting_id = ?1) AND (?2 IS NULL OR status = ?2)
+                ORDER BY created_at DESC LIMIT ?3 OFFSET ?4;
+                """
+            try withPreparedStatementLocked(sql) { stmt in
+                if let meetingId { bindText(stmt, index: 1, value: meetingId) }
+                if let status { bindText(stmt, index: 2, value: status) }
+                sqlite3_bind_int(stmt, 3, Int32(clamping: max(1, limit)))
+                sqlite3_bind_int64(stmt, 4, Int64(max(0, offset)))
+                while try nextRowLocked(stmt) {
+                    items.append(MeetingProposalRecord(
+                        id: columnText(stmt, 0),
+                        meetingId: columnText(stmt, 1),
+                        kind: columnText(stmt, 2),
+                        proposedContent: columnText(stmt, 3),
+                        diffText: columnText(stmt, 4),
+                        source: columnText(stmt, 5),
+                        status: columnText(stmt, 6),
+                        createdAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 7))
+                    ))
+                }
+            }
+            return items
+        }
+    }
+
+    public func getProposal(id: String) throws -> MeetingProposalRecord? {
+        try lock.withLock {
+            var item: MeetingProposalRecord?
+            try withPreparedStatementLocked(
+                "SELECT id, meeting_id, kind, proposed_content, diff_text, source, status, created_at FROM meeting_proposals WHERE id = ? LIMIT 1;"
+            ) { stmt in
+                bindText(stmt, index: 1, value: id)
+                if try nextRowLocked(stmt) {
+                    item = MeetingProposalRecord(
+                        id: columnText(stmt, 0),
+                        meetingId: columnText(stmt, 1),
+                        kind: columnText(stmt, 2),
+                        proposedContent: columnText(stmt, 3),
+                        diffText: columnText(stmt, 4),
+                        source: columnText(stmt, 5),
+                        status: columnText(stmt, 6),
+                        createdAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 7))
+                    )
+                }
+            }
+            return item
+        }
+    }
+
+    /// 审阅提案：apply=true 原子写入会议正文并标记 applied；apply=false 仅标记 declined 不改原会议。
+    @discardableResult
+    public func resolveProposal(id: String, apply: Bool) throws -> MeetingProposalRecord {
+        guard var proposal = try getProposal(id: id) else {
+            throw LocalKnowledgeStoreError.stepFailed("找不到修订提案：\(id)")
+        }
+        let targetStatus = apply ? "applied" : "declined"
+        try lock.withLock {
+            try executeLocked("BEGIN IMMEDIATE TRANSACTION;")
+            do {
+                if apply {
+                    let column = proposal.kind == "memo" ? "notepad_text" : "summary_md"
+                    try withPreparedStatementLocked(
+                        "UPDATE meeting_sessions SET \(column) = ?, updated_at = ? WHERE id = ?;"
+                    ) { stmt in
+                        bindText(stmt, index: 1, value: proposal.proposedContent)
+                        sqlite3_bind_double(stmt, 2, Date().timeIntervalSince1970)
+                        bindText(stmt, index: 3, value: proposal.meetingId)
+                        try stepDoneLocked(stmt)
+                    }
+                }
+                try withPreparedStatementLocked(
+                    "UPDATE meeting_proposals SET status = ? WHERE id = ?;"
+                ) { stmt in
+                    bindText(stmt, index: 1, value: targetStatus)
+                    bindText(stmt, index: 2, value: id)
+                    try stepDoneLocked(stmt)
+                }
+                try executeLocked("COMMIT TRANSACTION;")
+            } catch {
+                try? executeLocked("ROLLBACK TRANSACTION;")
+                throw error
+            }
+        }
+        proposal.status = targetStatus
+        return proposal
+    }
+
+    // MARK: - Persistent Speaker Profiles (Cross-Meeting Voiceprints)
+
+    public func upsertSpeakerProfile(_ profile: SpeakerProfileRecord) throws {
+        let embData = (try? JSONEncoder().encode(profile.embedding)) ?? Data("[]".utf8)
+        let embJSON = String(decoding: embData, as: UTF8.self)
+        try lock.withLock {
+            try executeLocked("BEGIN IMMEDIATE TRANSACTION;")
+            do {
+                if profile.isSelf {
+                    try executeLocked("UPDATE speaker_profiles SET is_self = 0 WHERE is_self = 1;")
+                }
+                try withPreparedStatementLocked(
+                    """
+                    INSERT OR REPLACE INTO speaker_profiles
+                        (id, display_name, email, organization, is_self, embedding_json, sample_count, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+                    """
+                ) { stmt in
+                    bindText(stmt, index: 1, value: profile.id)
+                    bindText(stmt, index: 2, value: profile.displayName)
+                    bindText(stmt, index: 3, value: profile.email)
+                    bindText(stmt, index: 4, value: profile.organization)
+                    sqlite3_bind_int(stmt, 5, profile.isSelf ? 1 : 0)
+                    bindText(stmt, index: 6, value: embJSON)
+                    sqlite3_bind_int(stmt, 7, Int32(max(1, profile.sampleCount)))
+                    sqlite3_bind_double(stmt, 8, profile.updatedAt.timeIntervalSince1970)
+                    try stepDoneLocked(stmt)
+                }
+                try executeLocked("COMMIT TRANSACTION;")
+            } catch {
+                try? executeLocked("ROLLBACK TRANSACTION;")
+                throw error
+            }
+        }
+    }
+
+    public func listSpeakerProfiles() throws -> [SpeakerProfileRecord] {
+        try lock.withLock {
+            var profiles: [SpeakerProfileRecord] = []
+            try withPreparedStatementLocked(
+                "SELECT id, display_name, email, organization, is_self, embedding_json, sample_count, updated_at FROM speaker_profiles ORDER BY is_self DESC, updated_at DESC;"
+            ) { stmt in
+                while try nextRowLocked(stmt) {
+                    let embStr = columnText(stmt, 5)
+                    let emb = (try? JSONDecoder().decode([Float].self, from: Data(embStr.utf8))) ?? []
+                    profiles.append(SpeakerProfileRecord(
+                        id: columnText(stmt, 0),
+                        displayName: columnText(stmt, 1),
+                        email: columnText(stmt, 2),
+                        organization: columnText(stmt, 3),
+                        isSelf: sqlite3_column_int(stmt, 4) != 0,
+                        embedding: emb,
+                        sampleCount: Int(sqlite3_column_int(stmt, 6)),
+                        updatedAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 7))
+                    ))
+                }
+            }
+            return profiles
+        }
+    }
+
+    public func deleteSpeakerProfile(id: String) throws {
+        try lock.withLock {
+            try withPreparedStatementLocked("DELETE FROM speaker_profiles WHERE id = ?;") { stmt in
+                bindText(stmt, index: 1, value: id)
+                try stepDoneLocked(stmt)
+            }
         }
     }
 
@@ -530,7 +1180,7 @@ public final class LocalKnowledgeFTSStore: @unchecked Sendable {
                 SELECT t.session_id, COALESCE(s.window_title, '历史会议'), COALESCE(s.started_at, 0), t.speaker, t.timestamp_sec, t.content, t.rowid
                 FROM meeting_transcript_fts t
                 LEFT JOIN meeting_sessions s ON s.id = t.session_id
-                WHERE meeting_transcript_fts MATCH ? AND (? IS NULL OR t.session_id != ?)
+                WHERE meeting_transcript_fts MATCH ? AND s.deleted_at IS NULL AND (? IS NULL OR t.session_id != ?)
                 LIMIT ?;
                 """
                 try withPreparedStatementLocked(ftsSQL) { stmt in
@@ -569,7 +1219,7 @@ public final class LocalKnowledgeFTSStore: @unchecked Sendable {
                 SELECT t.session_id, COALESCE(s.window_title, '历史会议'), COALESCE(s.started_at, 0), t.speaker, t.timestamp_sec, t.content, t.id
                 FROM meeting_transcripts t
                 LEFT JOIN meeting_sessions s ON s.id = t.session_id
-                WHERE (\(likeClauses)) AND (? IS NULL OR t.session_id != ?)
+                WHERE (\(likeClauses)) AND s.deleted_at IS NULL AND (? IS NULL OR t.session_id != ?)
                 LIMIT ?;
                 """
                 try withPreparedStatementLocked(likeSQL) { stmt in
@@ -819,23 +1469,25 @@ public final class LocalKnowledgeFTSStore: @unchecked Sendable {
         try lock.withLock {
             var rows: [TranscriptEntry] = []
             try withPreparedStatementLocked(
-                "SELECT speaker, timestamp_sec, content FROM meeting_transcripts WHERE session_id = ? ORDER BY timestamp_sec, id LIMIT ? OFFSET ?;"
+                "SELECT id, speaker, timestamp_sec, content FROM meeting_transcripts WHERE session_id = ? ORDER BY timestamp_sec, id LIMIT ? OFFSET ?;"
             ) { stmt in
                 bindText(stmt, index: 1, value: sessionId)
                 sqlite3_bind_int(stmt, 2, Int32(clamping: max(1, limit)))
                 sqlite3_bind_int64(stmt, 3, Int64(max(0, offset)))
                 while try nextRowLocked(stmt) {
-                    let rawSpeaker = columnText(stmt, 0)
+                    let rowID = sqlite3_column_int64(stmt, 0)
+                    let rawSpeaker = columnText(stmt, 1)
                     let spk = Self.decodeStoredSpeaker(rawSpeaker)
-                    let elapsed = sqlite3_column_double(stmt, 1)
-                    let content = columnText(stmt, 2)
+                    let elapsed = sqlite3_column_double(stmt, 2)
+                    let content = columnText(stmt, 3)
                     rows.append(TranscriptEntry(
                         elapsedSeconds: elapsed,
                         speaker: spk.speaker,
                         text: content,
                         isFinal: true,
                         speakerClusterID: spk.clusterID,
-                        speakerName: spk.displayName
+                        speakerName: spk.displayName,
+                        dbRowID: rowID
                     ))
                 }
             }
@@ -844,6 +1496,10 @@ public final class LocalKnowledgeFTSStore: @unchecked Sendable {
     }
 
     public static func encodeStoredSpeaker(_ entry: TranscriptEntry) -> String {
+        if entry.speaker == .mic {
+            let name = (entry.speakerName ?? "").replacingOccurrences(of: "|", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            return name.isEmpty ? "mic" : "mic||\(name)"
+        }
         guard entry.speaker == .window else {
             return entry.speaker.rawValue
         }
@@ -857,6 +1513,11 @@ public final class LocalKnowledgeFTSStore: @unchecked Sendable {
 
     public static func decodeStoredSpeaker(_ raw: String) -> (speaker: TranscriptSpeaker, clusterID: String?, displayName: String?) {
         if raw == "mic" { return (.mic, nil, nil) }
+        if raw.hasPrefix("mic|") {
+            let parts = raw.split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false)
+            let name = parts.count > 2 && !parts[2].isEmpty ? String(parts[2]) : nil
+            return (.mic, nil, name)
+        }
         if raw == "note" { return (.note, nil, nil) }
         if raw.hasPrefix("window|") {
             let parts = raw.split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false)

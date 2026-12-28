@@ -138,6 +138,10 @@ public final class MeetingAppState {
         standaloneListenCoordinator?.isListening == true
     }
 
+    public var hasMeetingCloudProAccess: Bool {
+        cloudAccount.isFeatureEnabled && cloudAccount.isAuthenticated && cloudAccount.isPro
+    }
+
     public var isMeetingSummaryActive: Bool {
         isListenActive && standaloneListenCoordinator?.activeMode.id != "interview"
     }
@@ -289,6 +293,16 @@ public final class MeetingAppState {
         coord.setSilenceAutoStopMinutesProvider { [weak self] in
             self?.persisted.autoStopMeetingAfterSilenceMinutes ?? 15
         }
+        coord.cloudManagedAIConfigProvider = { [weak self] in
+            guard let self,
+                  self.hasMeetingCloudProAccess,
+                  !self.cloudAccount.managedAIBaseURL.isEmpty else {
+                return nil
+            }
+            let token = self.cloudAccount.currentAccessTokenSnapshot()
+            guard !token.isEmpty else { return nil }
+            return (baseURL: self.cloudAccount.managedAIBaseURL, apiKey: token)
+        }
         standaloneListenCoordinator = coord
         listenHubStore.upsert(
             pinID: Self.standaloneListenID,
@@ -366,8 +380,22 @@ public final class MeetingAppState {
             enabled: persisted.autoDetectMeetingsEnabled,
             preAlertMinutes: 5,
             calendarService: calendarService,
+            autoRecordCountdownEnabled: persisted.listenConfig.callAutoRecordCountdownEnabled,
+            autoStopOnMicRelease: persisted.listenConfig.callAutoStopOnMicRelease,
+            excludedBundleIDs: persisted.listenConfig.callDetectExcludedBundleIDs,
             isListeningProvider: { [weak self] in
                 self?.isListenActive ?? false
+            },
+            onAutoStartTriggered: { [weak self] banner in
+                guard let self, !self.isListenActive else { return }
+                if let item = banner.meetingItem, let coord = self.resolveListenHubCoordinator() {
+                    coord.applyCalendarMeetingContext(item, preBrief: self.calendarService.buildPreBriefMarkdown(for: item))
+                }
+                self.toggleDualLineListen(modeID: "meeting")
+            },
+            onCallMicReleased: { [weak self] in
+                guard let self, self.isListenActive else { return }
+                self.standaloneListenCoordinator?.stopAndSummarize()
             }
         )
     }
@@ -378,8 +406,93 @@ public final class MeetingAppState {
 
     public func testListenConnection() async -> (ok: Bool, message: String) {
         let cfg = persisted.listenConfig
+        if cfg.preferredProvider == .openAICompatible,
+           cfg.useTallyCloudManagedAI,
+           hasMeetingCloudProAccess,
+           !cloudAccount.managedAIBaseURL.isEmpty {
+            let token = cloudAccount.currentAccessTokenSnapshot()
+            if !token.isEmpty {
+                var managedCfg = cfg
+                managedCfg.openAIBaseURL = cloudAccount.managedAIBaseURL
+                return await reasoningRouter.testConnection(config: managedCfg, apiKey: token)
+            }
+        }
         let key = cfg.resolvedOpenAIAPIKey(for: cfg.aiProviderPresetID)
         return await reasoningRouter.testConnection(config: cfg, apiKey: key)
+    }
+
+    public func resolvedCLIBinaryPath() -> String {
+        let bundled = Bundle.main.bundleURL
+            .appendingPathComponent("Contents/MacOS/tally-meeting-cli", isDirectory: false)
+        if FileManager.default.isExecutableFile(atPath: bundled.path) {
+            return bundled.path
+        }
+        if let sibling = Bundle.main.executableURL?
+            .deletingLastPathComponent()
+            .appendingPathComponent("tally-meeting-cli", isDirectory: false),
+           FileManager.default.isExecutableFile(atPath: sibling.path) {
+            return sibling.path
+        }
+        return "/Applications/Tally Meeting.app/Contents/MacOS/tally-meeting-cli"
+    }
+
+    @discardableResult
+    public func copyStdioMCPConfigJSON() -> String {
+        let cliPath = resolvedCLIBinaryPath()
+        let payload: [String: Any] = [
+            "mcpServers": [
+                "tally-meeting": [
+                    "command": cliPath,
+                    "args": ["mcp"]
+                ]
+            ]
+        ]
+        let jsonString: String
+        if let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys]),
+           let str = String(data: data, encoding: .utf8) {
+            jsonString = str
+        } else {
+            jsonString = #"{"mcpServers":{"tally-meeting":{"command":"\#(cliPath)","args":["mcp"]}}}"#
+        }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(jsonString, forType: .string)
+        return jsonString
+    }
+
+    public func openHooksConfigInFinder() {
+        let url = AutoArchiveAndHooksService.defaultHooksConfigURL()
+        let dir = url.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        if !FileManager.default.fileExists(atPath: url.path) {
+            let template = """
+            {
+              "version": 0,
+              "on": {
+                "beforeListeningStarted": [],
+                "afterListeningStopped": [],
+                "afterSummaryReady": []
+              }
+            }
+            """
+            try? template.write(to: url, atomically: true, encoding: .utf8)
+        }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    public func chooseAutoExportDirectory() {
+        let panel = NSOpenPanel()
+        panel.title = "选择会议纪要自动归档目录"
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        if !persisted.listenConfig.obsidianExportDirectory.isEmpty {
+            panel.directoryURL = URL(fileURLWithPath: persisted.listenConfig.obsidianExportDirectory, isDirectory: true)
+        }
+        if panel.runModal() == .OK, let url = panel.url {
+            persisted.listenConfig.obsidianExportDirectory = url.path
+            schedulePersist()
+        }
     }
 
     public func schedulePersist() {
