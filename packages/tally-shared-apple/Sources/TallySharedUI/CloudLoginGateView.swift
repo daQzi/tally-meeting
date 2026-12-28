@@ -14,12 +14,19 @@ public struct CloudLoginFeatureItem: Identifiable, Sendable {
     }
 }
 
-/// Official build Flight Deck native login gate shared by `Tally Agent` and `Tally Meeting`.
+public enum CloudLoginHeroStyle: Sendable {
+    case agentRadar
+    case meetingWaveform
+}
+
+/// Official build Tally Instrument native login gate shared by `Tally Agent` and `Tally Meeting`.
 public struct CloudLoginGateView: View {
     @Bindable public var cloud: CloudAccountManager
     public let palette: PrismPalette
     public let productName: String
     public let productSubtitle: String
+    public let productEyebrow: String
+    public let heroStyle: CloudLoginHeroStyle
     public let features: [CloudLoginFeatureItem]
     public let footnote: String
     public let compactLayout: Bool
@@ -29,6 +36,8 @@ public struct CloudLoginGateView: View {
         palette: PrismPalette,
         productName: String = "Tally Agent",
         productSubtitle: String = "代码等你，手机接手。",
+        productEyebrow: String = "CODING AGENT COMPANION",
+        heroStyle: CloudLoginHeroStyle = .agentRadar,
         features: [CloudLoginFeatureItem] = [
             CloudLoginFeatureItem(
                 title: "19+ Coding Agent 自动提醒",
@@ -46,6 +55,8 @@ public struct CloudLoginGateView: View {
         self.palette = palette
         self.productName = productName
         self.productSubtitle = productSubtitle
+        self.productEyebrow = productEyebrow
+        self.heroStyle = heroStyle
         self.features = features
         self.footnote = footnote
         self.compactLayout = compactLayout
@@ -64,16 +75,28 @@ public struct CloudLoginGateView: View {
     @State private var confirmPassword: String = ""
     @State private var showPassword: Bool = false
 
+    private var isDarkEffective: Bool {
+        ThemeManager.shared.effectiveIsDark(systemScheme: colorScheme)
+    }
+
     private var paper: BrushedReelTokens.Palette {
-        colorScheme == .dark ? BrushedReelTokens.dark : BrushedReelTokens.light
+        isDarkEffective ? BrushedReelTokens.dark : BrushedReelTokens.light
+    }
+
+    private var stageDark: BrushedReelTokens.Palette {
+        BrushedReelTokens.dark
+    }
+
+    private var heroAccent: Color {
+        heroStyle == .meetingWaveform ? stageDark.meetingAccent : stageDark.selectedViolet
     }
 
     private var stageGradient: LinearGradient {
         LinearGradient(
             stops: [
-                .init(color: paper.stageShadow, location: 0.0),
-                .init(color: paper.stageBg, location: 0.55),
-                .init(color: paper.stageBg, location: 1.0)
+                .init(color: stageDark.stageShadow, location: 0.0),
+                .init(color: stageDark.stageBg, location: 0.58),
+                .init(color: stageDark.stageBg, location: 1.0)
             ],
             startPoint: .topLeading,
             endPoint: .bottomTrailing
@@ -97,7 +120,7 @@ public struct CloudLoginGateView: View {
                 Text("TALLY CLOUD")
                     .font(.system(size: 11, weight: .semibold))
                     .tracking(0.8)
-                    .foregroundStyle(Color(red: 0.71, green: 0.71, blue: 0.76))
+                    .foregroundStyle(stageDark.stageSecondary)
                 Spacer()
                 HStack(spacing: 5) {
                     Circle()
@@ -148,8 +171,8 @@ public struct CloudLoginGateView: View {
                         .padding(14)
                     }
                 }
-                .background(paper.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(paper.engraveDark, lineWidth: 0.6))
+                .background(paper.surface, in: RoundedRectangle(cornerRadius: BrushedReelTokens.cardRadius, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: BrushedReelTokens.cardRadius, style: .continuous).strokeBorder(paper.engraveDark, lineWidth: 0.6))
 
                 Text(footnote)
                     .font(.system(size: 11))
@@ -184,57 +207,82 @@ public struct CloudLoginGateView: View {
 
     private func cockpitBanner(compact: Bool) -> some View {
         ZStack(alignment: .bottomTrailing) {
-            // Subtle Flight Deck hairline radar dial
+            // Restrained ambient optical sheen + hairline instrument graphic
+            RadialGradient(
+                colors: [heroAccent.opacity(0.18), .clear],
+                center: .topTrailing,
+                startRadius: 4,
+                endRadius: compact ? 150 : 210
+            )
+            .allowsHitTesting(false)
+
             Canvas { ctx, size in
-                let cx = size.width * 0.85
-                let cy = size.height * 0.52
-                let r = min(size.width, size.height) * 0.72
-                let line = paper.stageHairline.opacity(0.75)
-                for f in [0.4, 0.72, 1.0] {
-                    let rr = r * f
-                    ctx.stroke(
-                        Path(ellipseIn: CGRect(x: cx - rr, y: cy - rr, width: rr * 2, height: rr * 2)),
-                        with: .color(line),
-                        lineWidth: f == 1.0 ? 0.9 : 0.5
+                let line = stageDark.stageHairline.opacity(0.8)
+                switch heroStyle {
+                case .agentRadar:
+                    let cx = size.width * 0.85
+                    let cy = size.height * 0.52
+                    let r = min(size.width, size.height) * 0.72
+                    for f in [0.4, 0.72, 1.0] {
+                        let rr = r * f
+                        ctx.stroke(
+                            Path(ellipseIn: CGRect(x: cx - rr, y: cy - rr, width: rr * 2, height: rr * 2)),
+                            with: .color(line),
+                            lineWidth: f == 1.0 ? 0.9 : 0.5
+                        )
+                    }
+                    var arc = Path()
+                    arc.move(to: CGPoint(x: cx - r * 0.7, y: cy + r * 0.35))
+                    arc.addQuadCurve(
+                        to: CGPoint(x: cx + r * 0.55, y: cy - r * 0.3),
+                        control: CGPoint(x: cx - r * 0.1, y: cy - r * 0.6)
                     )
+                    ctx.stroke(arc, with: .color(stageDark.readout.opacity(0.82)), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                    let dot = CGRect(x: cx - 4, y: cy - r * 0.25 - 4, width: 8, height: 8)
+                    ctx.fill(Path(ellipseIn: dot), with: .color(stageDark.stateOk))
+                    ctx.stroke(Path(ellipseIn: dot), with: .color(.white), lineWidth: 1.2)
+                case .meetingWaveform:
+                    let barCount = 24
+                    let startX = size.width * 0.54
+                    let totalW = size.width * 0.40
+                    let step = totalW / CGFloat(barCount)
+                    let midY = size.height * 0.52
+                    let heights: [CGFloat] = [0.22, 0.42, 0.30, 0.64, 0.88, 0.52, 0.34, 0.76, 0.96, 0.60, 0.40, 0.82,
+                                              0.54, 0.32, 0.70, 0.90, 0.48, 0.28, 0.62, 0.44, 0.36, 0.52, 0.28, 0.20]
+                    for i in 0..<barCount {
+                        let bh = max(6, size.height * 0.54 * heights[i % heights.count])
+                        let rect = CGRect(x: startX + CGFloat(i) * step, y: midY - bh / 2, width: 2.6, height: bh)
+                        let color = (i % 3 == 0) ? stageDark.meetingAccent : stageDark.readout.opacity(0.38)
+                        ctx.fill(Path(roundedRect: rect, cornerRadius: 1.3), with: .color(color))
+                    }
                 }
-                var arc = Path()
-                arc.move(to: CGPoint(x: cx - r * 0.7, y: cy + r * 0.35))
-                arc.addQuadCurve(
-                    to: CGPoint(x: cx + r * 0.55, y: cy - r * 0.3),
-                    control: CGPoint(x: cx - r * 0.1, y: cy - r * 0.6)
-                )
-                ctx.stroke(arc, with: .color(.white.opacity(0.8)), style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
-                let dot = CGRect(x: cx - 4, y: cy - r * 0.25 - 4, width: 8, height: 8)
-                ctx.fill(Path(ellipseIn: dot), with: .color(paper.stateOk))
-                ctx.stroke(Path(ellipseIn: dot), with: .color(.white), lineWidth: 1.2)
             }
             .allowsHitTesting(false)
 
             VStack(alignment: .leading, spacing: compact ? 4 : 6) {
-                Text("CODING AGENT COMPANION")
+                Text(productEyebrow)
                     .font(.system(size: 10, weight: .medium))
                     .tracking(0.8)
-                    .foregroundStyle(Color(red: 0.47, green: 0.46, blue: 0.54))
+                    .foregroundStyle(stageDark.stageTertiary)
                 Text(productName)
                     .font(.system(size: compact ? 22 : 26, weight: .bold))
                     .tracking(-0.4)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(stageDark.readout)
                 Text(productSubtitle)
                     .font(.system(size: compact ? 12 : 13))
-                    .foregroundStyle(Color(red: 0.71, green: 0.71, blue: 0.76))
+                    .foregroundStyle(stageDark.stageSecondary)
                     .lineLimit(2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(compact ? 16 : 18)
         }
         .frame(minHeight: compact ? 104 : 122)
-        .background(stageGradient, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(stageGradient, in: RoundedRectangle(cornerRadius: BrushedReelTokens.stripRadius, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(paper.stageHairline, lineWidth: 0.6)
+            RoundedRectangle(cornerRadius: BrushedReelTokens.stripRadius, style: .continuous)
+                .strokeBorder(stageDark.stageHairline, lineWidth: 0.6)
         )
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: BrushedReelTokens.stripRadius, style: .continuous))
     }
 
     private var authCard: some View {
@@ -338,12 +386,12 @@ public struct CloudLoginGateView: View {
         }
         .padding(18)
         .frame(maxWidth: compactLayout ? .infinity : 360)
-        .background(paper.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(paper.surface, in: RoundedRectangle(cornerRadius: BrushedReelTokens.stripRadius, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
+            RoundedRectangle(cornerRadius: BrushedReelTokens.stripRadius, style: .continuous)
                 .strokeBorder(paper.engraveDark, lineWidth: 0.75)
         )
-        .shadow(color: .black.opacity(colorScheme == .dark ? 0.25 : 0.06), radius: 16, y: 6)
+        .shadow(color: .black.opacity(isDarkEffective ? 0.24 : 0.05), radius: 14, y: 5)
     }
 
     private func flightField<Content: View>(
@@ -364,11 +412,11 @@ public struct CloudLoginGateView: View {
             .padding(.horizontal, 11)
             .frame(height: 38)
             .background(
-                colorScheme == .dark ? paper.stageBg : paper.plateTop,
-                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                isDarkEffective ? paper.stageBg : paper.plateTop,
+                in: RoundedRectangle(cornerRadius: BrushedReelTokens.controlRadius, style: .continuous)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: BrushedReelTokens.controlRadius, style: .continuous)
                     .strokeBorder(paper.engraveDark, lineWidth: 0.75)
             )
         }

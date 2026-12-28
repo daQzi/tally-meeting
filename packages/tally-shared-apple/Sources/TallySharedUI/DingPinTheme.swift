@@ -18,6 +18,7 @@ public struct PrismPalette: Sendable {
     public let homeSidebar: Color
     public let homeTopbar: Color
     public let homeSurface: Color
+    public let homeElevated: Color
     public let homeBorder: Color
     public let homeInk: Color
     public let homeMuted: Color
@@ -66,8 +67,8 @@ public struct PrismPalette: Sendable {
     public var capsuleRimGradient: LinearGradient {
         LinearGradient(
             colors: [
-                Color(red: 0.78, green: 0.88, blue: 1.0).opacity(0.28),
-                Color.white.opacity(0.08),
+                Color.white.opacity(0.18),
+                Color.white.opacity(0.06),
                 Color.clear
             ],
             startPoint: .top,
@@ -148,37 +149,42 @@ public struct PrismPalette: Sendable {
         cloudSlate(isDark: isDark)
     }
 
-    /// Unified Flight Deck palette driven from shared BrushedReelTokens (DESIGN.md).
+    /// Unified Tally Instrument (Flight Deck v6) palette driven from shared BrushedReelTokens.
     static func cloudSlate(isDark: Bool) -> PrismPalette {
         let p = isDark ? BrushedReelTokens.dark : BrushedReelTokens.light
-        let bg = p.plateTop                                   // #F5F5F7 / #1C1C1E
-        let sidebar = isDark ? p.stageBg : Color(red: 0.945, green: 0.945, blue: 0.955)
+        let bg = p.plateTop                                   // #F4F5F7 / #141518
+        let sidebar = isDark ? p.stageBg : p.well
         let topbar = p.plateTop
-        let surface = p.surface                               // #FFFFFF / #2A2A2E
-        let recessed = p.well                                 // #ECECF0 / #3A3A3F
-        let border = p.engraveDark                            // #E6E6EA / #3A3A3F hairline
-        let ink = p.ink                                       // #111114 / #FFFFFF
-        let muted = p.secondary                               // #6B6B73 / #B5B4C2
-        let primaryFill = isDark ? Color.white : p.ink        // #111114 (light) / #FFFFFF (dark)
-        let primaryInk = isDark ? Color(red: 0.067, green: 0.067, blue: 0.078) : Color.white
+        let surface = p.surface                               // #FFFFFF / #1E2025
+        let elevated = p.elevated                             // #F8F9FB / #262930
+        let recessed = p.well                                 // #ECEEF2 / #2D3039
+        let border = p.engraveDark                            // #E2E5EC / #2F333D hairline
+        let ink = p.ink                                       // #111216 / #F4F5F8
+        let muted = p.secondary                               // #5C606C / #A3A8B8
+        let primaryFill = p.ink                               // #111216 (light) / #F4F5F8 (dark)
+        let primaryInk = p.onInk                              // #FFFFFF (light) / #111216 (dark)
         let selection = isDark ? p.selectedViolet.opacity(0.18) : p.selectedViolet.opacity(0.12)
         let pale = p.well
-        let okGreen = p.stateOk                               // #1DB954
-        let alertRed = p.stateAlert                           // #E5383B
-        let selectedViolet = p.selectedViolet                 // #8E7CF8
-        let accentSoft = selectedViolet.opacity(isDark ? 0.22 : 0.14)
+        let okGreen = p.stateOk                               // #16A34A / #22C55E
+        let alertRed = p.stateAlert                           // #E5484D / #F05252
+        let selectedAccent = p.selectedViolet                 // #4F5BD5 / #7C89FF
+        let accentSoft = selectedAccent.opacity(isDark ? 0.18 : 0.12)
+        let nsAccentColor = isDark
+            ? NSColor(srgbRed: 0.486, green: 0.537, blue: 1.0, alpha: 1.0)
+            : NSColor(srgbRed: 0.310, green: 0.357, blue: 0.835, alpha: 1.0)
         return PrismPalette(
-            accentStart: selectedViolet,
-            accentMid: selectedViolet,
-            accentEnd: selectedViolet,
+            accentStart: selectedAccent,
+            accentMid: selectedAccent,
+            accentEnd: selectedAccent,
             accentInk: Color.white,
             glow: Color.black.opacity(isDark ? 0.32 : 0.10),
             softFill: accentSoft,
-            nsAccent: NSColor(calibratedRed: 0.557, green: 0.486, blue: 0.973, alpha: 1.0),
+            nsAccent: nsAccentColor,
             homeBackground: bg,
             homeSidebar: sidebar,
             homeTopbar: topbar,
             homeSurface: surface,
+            homeElevated: elevated,
             homeBorder: border,
             homeInk: ink,
             homeMuted: muted,
@@ -192,13 +198,13 @@ public struct PrismPalette: Sendable {
             floatingGlassFill: p.stageBg.opacity(0.96),
             floatingCardFill: p.stagePanel.opacity(0.96),
             floatingBorder: p.stageHairline,
-            floatingChipOnFill: selectedViolet.opacity(0.20),
-            floatingChipOnBorder: selectedViolet.opacity(0.60),
+            floatingChipOnFill: selectedAccent.opacity(0.18),
+            floatingChipOnBorder: selectedAccent.opacity(0.55),
             alertVermilion: alertRed,
             darkSurfaceHighlight: Color.white,
             capsuleBackground: p.stageBg,
-            capsuleInk: Color.white,
-            capsuleMuted: Color(red: 0.710, green: 0.706, blue: 0.761),
+            capsuleInk: p.readout,
+            capsuleMuted: p.stageSecondary,
             capsuleBorder: p.stageHairline,
             recessedBackground: recessed,
             liveVermilion: alertRed,
@@ -207,14 +213,14 @@ public struct PrismPalette: Sendable {
             updateAmberSoft: p.chipButter,
             isDark: isDark,
             prismBlue: p.stateInfo,
-            prismBlueSoft: p.stateInfo.opacity(isDark ? 0.20 : 0.12),
+            prismBlueSoft: p.stateInfo.opacity(isDark ? 0.18 : 0.12),
             homeCapsuleTint: surface,
             homeCapsuleFallback: surface,
             homeCapsuleInk: ink,
             homeCapsuleMuted: muted,
             homeCapsuleBorder: border,
             homeCapsuleActiveFill: p.well,
-            homeCapsuleActiveBorder: selectedViolet.opacity(0.35),
+            homeCapsuleActiveBorder: selectedAccent.opacity(0.35),
             homeCapsuleControlFill: pale,
             homeCapsuleDivider: border
         )
@@ -583,7 +589,7 @@ public enum DingPinButtonSize: Sendable {
     }
 
     var cornerRadius: CGFloat {
-        9.0
+        BrushedReelTokens.controlRadius
     }
 }
 
@@ -676,7 +682,7 @@ private struct DingPinStyledButtonBody: View {
         case .primary:
             shape.fill(hovered ? palette.homeAccent.opacity(0.90) : palette.homeAccent)
         case .secondary:
-            shape.fill(hovered ? palette.recessedBackground : palette.homeSurface)
+            shape.fill(hovered ? palette.homeElevated : palette.homeSurface)
         case .subtle:
             shape.fill(hovered ? palette.recessedBackground.opacity(0.75) : Color.clear)
         case .destructive:

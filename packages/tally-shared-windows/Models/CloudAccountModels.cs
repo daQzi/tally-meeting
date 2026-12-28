@@ -40,7 +40,9 @@ public sealed record EntitlementFeatures(
     [property: JsonPropertyName("cloud_blind_push")] bool CloudBlindPush = true,
     [property: JsonPropertyName("mobile_teleprompter")] bool MobileTeleprompter = true,
     [property: JsonPropertyName("high_fps")] bool HighFps = true,
-    [property: JsonPropertyName("high_fps_limited_free")] bool HighFpsLimitedFree = false);
+    [property: JsonPropertyName("high_fps_limited_free")] bool HighFpsLimitedFree = false,
+    [property: JsonPropertyName("voice_input")] bool VoiceInput = true,
+    [property: JsonPropertyName("voice_input_limited_free")] bool VoiceInputLimitedFree = false);
 
 public sealed record EntitlementLimits(
     [property: JsonPropertyName("max_synced_hosts")] int MaxSyncedHosts = 1,

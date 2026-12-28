@@ -7,6 +7,7 @@ public enum BrushedReelTokens {
         public let plateBottom: Color
         public let plateMid: Color
         public let surface: Color
+        public let elevated: Color
         public let bubble: Color
         public let well: Color
         public let engraveDark: Color
@@ -44,109 +45,126 @@ public enum BrushedReelTokens {
         public let stageShadow: Color
         public let stagePanel: Color
         public let stageHairline: Color
+        public let stageSecondary: Color
+        public let stageTertiary: Color
         public let stateOk: Color
         public let stateCaution: Color
         public let stateAlert: Color
         public let stateInfo: Color
         public let selectedViolet: Color
+        public let meetingAccent: Color
+        public let meetingAccentSoft: Color
+        public let meetingAccentInk: Color
     }
 
     public static let light = Palette(
-        plateTop: color(0xFFF5F5F7),
-        plateBottom: color(0xFFF5F5F7),
-        plateMid: color(0xFFF5F5F7),
+        plateTop: color(0xFFF4F5F7),
+        plateBottom: color(0xFFF4F5F7),
+        plateMid: color(0xFFF4F5F7),
         surface: color(0xFFFFFFFF),
-        bubble: color(0xFFF5F5F7),
-        well: color(0xFFECECF0),
-        engraveDark: color(0xFFE6E6EA),
-        hairlineSoft: color(0xFFE6E6EA),
+        elevated: color(0xFFF8F9FB),
+        bubble: color(0xFFF4F5F7),
+        well: color(0xFFECEEF2),
+        engraveDark: color(0xFFE2E5EC),
+        hairlineSoft: color(0xFFE2E5EC),
         engraveLight: color(0xFFFFFFFF),
-        strip: color(0xFF1C1C1E),
-        stripRaised: color(0xFF262436),
-        stripDim: color(0xFF2A2A2E),
-        readout: color(0xFFFFFFFF),
-        readoutDim: color(0xFFB5B4C2),
-        ink: color(0xFF111114),
-        label: color(0xFF111114),
-        secondary: color(0xFF6B6B73),
-        tertiary: color(0xFFA3A3AB),
-        ledOff: color(0xFF3A3A3F),
-        signal: color(0xFFE5383B),
-        accent: color(0xFF6355E8),
-        accentSoft: color(0xFF2F7BF6),
-        knobLow: color(0xFFF5F5F7),
-        sleeve: color(0xFFECECF0),
-        chipButter: color(0xFFFFF4E0),
+        strip: color(0xFF141518),
+        stripRaised: color(0xFF1D2233),
+        stripDim: color(0xFF1E2027),
+        readout: color(0xFFF4F5F8),
+        readoutDim: color(0xFFA3A8B8),
+        ink: color(0xFF111216),
+        label: color(0xFF111216),
+        secondary: color(0xFF5C606C),
+        tertiary: color(0xFF8C919F),
+        ledOff: color(0xFF2F333D),
+        signal: color(0xFFE5484D),
+        accent: color(0xFF4F5BD5),
+        accentSoft: color(0xFF2563EB),
+        knobLow: color(0xFFF4F5F7),
+        sleeve: color(0xFFECEEF2),
+        chipButter: color(0xFFFEF3DC),
         chipButterInk: color(0xFF9A5B00),
-        chipSage: color(0xFFEAF9EF),
-        chipSageInk: color(0xFF147A38),
-        chipMist: color(0xFFEEF0FF),
-        chipMistInk: color(0xFF5648D8),
-        cobalt: color(0xFF2F7BF6),
-        tomato: color(0xFFE5383B),
-        yellow: color(0xFFF5A623),
-        pink: color(0xFF6355E8),
-        green: color(0xFF1DB954),
-        steel: color(0xFFECECF0),
+        chipSage: color(0xFFE8F7EE),
+        chipSageInk: color(0xFF127A38),
+        chipMist: color(0xFFECEEFE),
+        chipMistInk: color(0xFF3E49B8),
+        cobalt: color(0xFF2563EB),
+        tomato: color(0xFFE5484D),
+        yellow: color(0xFFD97706),
+        pink: color(0xFF4F5BD5),
+        green: color(0xFF16A34A),
+        steel: color(0xFFECEEF2),
         onInk: color(0xFFFFFFFF),
-        stageBg: color(0xFF1C1C1E),
-        stageShadow: color(0xFF262436),
-        stagePanel: color(0xFF2A2A2E),
-        stageHairline: color(0xFF3A3A3F),
-        stateOk: color(0xFF1DB954),
-        stateCaution: color(0xFFF5A623),
-        stateAlert: color(0xFFE5383B),
-        stateInfo: color(0xFF2F7BF6),
-        selectedViolet: color(0xFF6355E8)
+        stageBg: color(0xFF141518),
+        stageShadow: color(0xFF1D2233),
+        stagePanel: color(0xFF1E2027),
+        stageHairline: color(0xFF2F333D),
+        stageSecondary: color(0xFFA3A8B8),
+        stageTertiary: color(0xFF6C7182),
+        stateOk: color(0xFF16A34A),
+        stateCaution: color(0xFFD97706),
+        stateAlert: color(0xFFE5484D),
+        stateInfo: color(0xFF2563EB),
+        selectedViolet: color(0xFF4F5BD5),
+        meetingAccent: color(0xFF0F8A6C),
+        meetingAccentSoft: color(0xFFE6F6F1),
+        meetingAccentInk: color(0xFF0B6E55)
     )
 
     public static let dark = Palette(
-        plateTop: color(0xFF1C1C1E),
-        plateBottom: color(0xFF1C1C1E),
-        plateMid: color(0xFF1C1C1E),
-        surface: color(0xFF2A2A2E),
-        bubble: color(0xFF262436),
-        well: color(0xFF3A3A3F),
-        engraveDark: color(0xFF3A3A3F),
-        hairlineSoft: color(0xFF3A3A3F),
-        engraveLight: color(0xFF34343A),
-        strip: color(0xFF1C1C1E),
-        stripRaised: color(0xFF262436),
-        stripDim: color(0xFF2A2A2E),
-        readout: color(0xFFFFFFFF),
-        readoutDim: color(0xFFB5B4C2),
-        ink: color(0xFFFFFFFF),
-        label: color(0xFFFFFFFF),
-        secondary: color(0xFFB5B4C2),
-        tertiary: color(0xFF77768A),
-        ledOff: color(0xFF3A3A3F),
-        signal: color(0xFFE5383B),
-        accent: color(0xFF8E7CF8),
-        accentSoft: color(0xFF2F7BF6),
-        knobLow: color(0xFF2A2A2E),
-        sleeve: color(0xFF3A3A3F),
-        chipButter: color(0xFF3A2F1C),
-        chipButterInk: color(0xFFF6B94C),
-        chipSage: color(0xFF1B3525),
-        chipSageInk: color(0xFF3AD16F),
-        chipMist: color(0xFF2E2A4A),
-        chipMistInk: color(0xFFA698FF),
-        cobalt: color(0xFF2F7BF6),
-        tomato: color(0xFFE5383B),
-        yellow: color(0xFFF5A623),
-        pink: color(0xFF8E7CF8),
-        green: color(0xFF1DB954),
-        steel: color(0xFF3A3A3F),
-        onInk: color(0xFF111114),
-        stageBg: color(0xFF1C1C1E),
-        stageShadow: color(0xFF262436),
-        stagePanel: color(0xFF2A2A2E),
-        stageHairline: color(0xFF3A3A3F),
-        stateOk: color(0xFF1DB954),
-        stateCaution: color(0xFFF5A623),
-        stateAlert: color(0xFFE5383B),
-        stateInfo: color(0xFF2F7BF6),
-        selectedViolet: color(0xFF8E7CF8)
+        plateTop: color(0xFF141518),
+        plateBottom: color(0xFF141518),
+        plateMid: color(0xFF141518),
+        surface: color(0xFF1E2025),
+        elevated: color(0xFF262930),
+        bubble: color(0xFF1B2032),
+        well: color(0xFF2D3039),
+        engraveDark: color(0xFF2F333D),
+        hairlineSoft: color(0xFF2F333D),
+        engraveLight: color(0xFF2B2E37),
+        strip: color(0xFF111216),
+        stripRaised: color(0xFF1B2032),
+        stripDim: color(0xFF1E2027),
+        readout: color(0xFFF4F5F8),
+        readoutDim: color(0xFFA3A8B8),
+        ink: color(0xFFF4F5F8),
+        label: color(0xFFF4F5F8),
+        secondary: color(0xFFA3A8B8),
+        tertiary: color(0xFF6C7182),
+        ledOff: color(0xFF2F333D),
+        signal: color(0xFFF05252),
+        accent: color(0xFF7C89FF),
+        accentSoft: color(0xFF60A5FA),
+        knobLow: color(0xFF1E2025),
+        sleeve: color(0xFF2D3039),
+        chipButter: color(0xFF332712),
+        chipButterInk: color(0xFFFBBF24),
+        chipSage: color(0xFF162F21),
+        chipSageInk: color(0xFF4ADE80),
+        chipMist: color(0xFF232746),
+        chipMistInk: color(0xFFA8B2FF),
+        cobalt: color(0xFF60A5FA),
+        tomato: color(0xFFF05252),
+        yellow: color(0xFFF59E0B),
+        pink: color(0xFF7C89FF),
+        green: color(0xFF22C55E),
+        steel: color(0xFF2D3039),
+        onInk: color(0xFF111216),
+        stageBg: color(0xFF111216),
+        stageShadow: color(0xFF1B2032),
+        stagePanel: color(0xFF1E2027),
+        stageHairline: color(0xFF2F333D),
+        stageSecondary: color(0xFFA3A8B8),
+        stageTertiary: color(0xFF6C7182),
+        stateOk: color(0xFF22C55E),
+        stateCaution: color(0xFFF59E0B),
+        stateAlert: color(0xFFF05252),
+        stateInfo: color(0xFF60A5FA),
+        selectedViolet: color(0xFF7C89FF),
+        meetingAccent: color(0xFF2DD4A8),
+        meetingAccentSoft: color(0xFF132E28),
+        meetingAccentInk: color(0xFF5EEAD4)
     )
 
     public static let margin: CGFloat = 16
@@ -177,15 +195,16 @@ public enum BrushedReelTokens {
     public static let microSize: CGFloat = 10
     public static let engravedWordmarkSize: CGFloat = 18
     public static let chipRadius: CGFloat = 999
+    public static let controlRadius: CGFloat = 10
     public static let plateRadius: CGFloat = 28
     public static let stripRadius: CGFloat = 18
-    public static let cardRadius: CGFloat = 16
-    public static let panelRadius: CGFloat = 16
+    public static let cardRadius: CGFloat = 14
+    public static let panelRadius: CGFloat = 14
     public static let dockRadius: CGFloat = 32
-    public static let boxRadius: CGFloat = 16
+    public static let boxRadius: CGFloat = 14
     public static let stickerRadius: CGFloat = 999
-    public static let footswitchRadius: CGFloat = 12
-    public static let pedalRadius: CGFloat = 16
+    public static let footswitchRadius: CGFloat = 10
+    public static let pedalRadius: CGFloat = 14
     public static let ampRadius: CGFloat = 18
     public static let pageMargin: CGFloat = 16
     public static let promptSize: CGFloat = 15

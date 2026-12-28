@@ -2,6 +2,7 @@ import AppKit
 import CoreGraphics
 import Darwin
 import Foundation
+import IOKit.ps
 import IOKit.pwr_mgt
 import TallySharedCore
 
@@ -83,13 +84,20 @@ public final class PowerManager {
         }
     }
 
+    private final class PowerSourceCallbackToken: @unchecked Sendable {
+        var onChange: (@Sendable () -> Void)?
+    }
+
     nonisolated(unsafe) private var tokens: [NSObjectProtocol] = []
     nonisolated(unsafe) private var distributedTokens: [NSObjectProtocol] = []
+    nonisolated(unsafe) private var powerSourceRunLoopSource: CFRunLoopSource?
+    private let powerSourceToken = PowerSourceCallbackToken()
     private let assertionBox = AssertionBox()
     private var lastWakeDeclaredAt: CFAbsoluteTime = 0
 
     public private(set) var isKeepAwakeActive: Bool = false
     public private(set) var isScreenLocked: Bool = false
+    public private(set) var isOnACPower: Bool = true
 
     public var onSleep: (() -> Void)?
     public var onWake: (() -> Void)?
@@ -97,11 +105,34 @@ public final class PowerManager {
     public var onSystemWake: (() -> Void)?
     public var onScreenLockChanged: ((Bool) -> Void)?
     public var onScreenParametersChanged: (() -> Void)?
+    public var onPowerSourceChanged: ((Bool) -> Void)?
 
     public init() {
         self.isScreenLocked = Self.queryScreenLocked()
+        self.isOnACPower = Self.queryOnACPower()
         let wsCenter = NSWorkspace.shared.notificationCenter
         let distCenter = DistributedNotificationCenter.default()
+
+        powerSourceToken.onChange = { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let nextAC = Self.queryOnACPower()
+                if nextAC != self.isOnACPower {
+                    self.isOnACPower = nextAC
+                    DiagnosticLogger.power.info("Power source changed (onACPower=\(nextAC))")
+                    self.onPowerSourceChanged?(nextAC)
+                }
+            }
+        }
+        let contextPtr = Unmanaged.passUnretained(powerSourceToken).toOpaque()
+        if let source = IOPSNotificationCreateRunLoopSource({ ctx in
+            guard let ctx else { return }
+            let token = Unmanaged<PowerSourceCallbackToken>.fromOpaque(ctx).takeUnretainedValue()
+            token.onChange?()
+        }, contextPtr)?.takeRetainedValue() {
+            powerSourceRunLoopSource = source
+            CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        }
 
         tokens.append(wsCenter.addObserver(
             forName: NSWorkspace.willSleepNotification,
@@ -279,6 +310,30 @@ public final class PowerManager {
         return !Self.queryDisplayAsleep()
     }
 
+    public static func queryOnACPower() -> Bool {
+        guard let snapshot = IOPSCopyPowerSourcesInfo()?.takeRetainedValue() else {
+            return true
+        }
+        guard let sourceType = IOPSGetProvidingPowerSourceType(snapshot)?.takeRetainedValue() as String? else {
+            return true
+        }
+        return sourceType == kIOPMACPowerKey
+    }
+
+    public static func resolveKeepAwakePolicy(
+        manualKeepAwake: Bool,
+        privacyCurtainActive: Bool,
+        remoteHostRunning: Bool,
+        onACPower: Bool
+    ) -> KeepAwakePolicyDecision {
+        KeepAwakePolicyDecision.resolve(
+            manualKeepAwake: manualKeepAwake,
+            privacyCurtainActive: privacyCurtainActive,
+            remoteHostRunning: remoteHostRunning,
+            onACPower: onACPower
+        )
+    }
+
     public static func queryDisplayAsleep() -> Bool {
         CGDisplayIsAsleep(CGMainDisplayID()) != 0
     }
@@ -303,6 +358,12 @@ public final class PowerManager {
     }
 
     deinit {
+        powerSourceToken.onChange = nil
+        if let source = powerSourceRunLoopSource {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
+            CFRunLoopSourceInvalidate(source)
+            powerSourceRunLoopSource = nil
+        }
         assertionBox.releaseAll()
         for token in tokens {
             NSWorkspace.shared.notificationCenter.removeObserver(token)

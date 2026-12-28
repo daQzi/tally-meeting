@@ -101,8 +101,8 @@ public static class MarkdownBlockRenderer
         var ink = Res("DpInkBrush", Color.FromRgb(17, 18, 20));
         var muted = Res("DpMutedBrush", Color.FromRgb(86, 90, 102));
         var border = Res("DpBorderBrush", Color.FromArgb(30, 17, 18, 20));
-        var elevated = Res("DpElevatedBrush", Color.FromRgb(235, 238, 243));
-        var accent = Res("DpAccentBrush", Color.FromRgb(37, 99, 235));
+        var elevated = Res("DpElevatedBrush", Color.FromRgb(248, 249, 251));
+        var accent = Res("DpInteractiveAccentBrush", Color.FromRgb(79, 91, 213));
 
         switch (block)
         {

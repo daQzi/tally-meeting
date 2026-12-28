@@ -16,6 +16,7 @@ public sealed class ThemeService
     public static ThemeService Instance { get; } = new();
 
     public bool IsCurrentlyDark { get; private set; }
+    public bool UseMeetingAccent { get; set; }
     public event Action<bool>? ThemeApplied;
 
     private AppAppearanceMode _lastMode = AppAppearanceMode.System;
@@ -45,53 +46,64 @@ public sealed class ThemeService
             return;
         }
 
-        SetReelResources(res, dark);
+        SetReelResources(res, dark, UseMeetingAccent);
 
         ThemeApplied?.Invoke(dark);
     }
 
-    private static void SetReelResources(ResourceDictionary resources, bool dark)
+    private static void SetReelResources(ResourceDictionary resources, bool dark, bool useMeetingAccent)
     {
         var paper = dark ? BrushedReelTokens.Dark : BrushedReelTokens.Light;
-        var accentInk = dark ? paper.PlateTop : Color.FromRgb(0xFF, 0xFF, 0xFF);
-        var soft = WithOpacity(paper.Ink, dark ? 0.14 : 0.06);
+        var darkStage = BrushedReelTokens.Dark;
+        var interactiveAccent = useMeetingAccent ? paper.MeetingAccent : paper.Accent;
+        var interactiveAccentSoft = useMeetingAccent ? paper.MeetingAccentSoft : paper.ChipMist;
         var brushes = new (string Name, Color Color)[]
         {
             ("Canvas", paper.PlateTop),
             ("Sidebar", paper.Well),
             ("Topbar", paper.PlateTop),
             ("Surface", paper.Surface),
-            ("Elevated", paper.Surface),
-            ("Recessed", paper.Bubble),
-            ("CapsuleBg", paper.Strip),
-            ("CapsuleInk", paper.Readout),
-            ("CapsuleMuted", paper.ReadoutDim),
-            ("CapsuleBorder", Argb(0x24, 0xFF, 0xFF, 0xFF)),
-            ("IslandBg", paper.Strip),
-            ("IslandInk", paper.Readout),
-            ("IslandMuted", paper.ReadoutDim),
-            ("IslandBorder", paper.StripDim),
+            ("Elevated", paper.Elevated),
+            ("Recessed", paper.Well),
+            ("StageBg", darkStage.StageBg),
+            ("StageLift", darkStage.StageShadow),
+            ("StagePanel", darkStage.StagePanel),
+            ("StageHairline", darkStage.StageHairline),
+            ("StageInk", darkStage.Readout),
+            ("StageSecondary", darkStage.StageSecondary),
+            ("StageTertiary", darkStage.StageTertiary),
+            ("CapsuleBg", darkStage.StageBg),
+            ("CapsuleInk", darkStage.Readout),
+            ("CapsuleMuted", darkStage.StageSecondary),
+            ("CapsuleBorder", darkStage.StageHairline),
+            ("IslandBg", darkStage.StageBg),
+            ("IslandInk", darkStage.Readout),
+            ("IslandMuted", darkStage.StageSecondary),
+            ("IslandBorder", darkStage.StageHairline),
             ("HomeCapsuleBg", paper.Surface),
             ("HomeCapsuleInk", paper.Ink),
             ("HomeCapsuleMuted", paper.Secondary),
             ("HomeCapsuleBorder", paper.EngraveDark),
-            ("HomeCapsuleTabHover", paper.Well),
-            ("HomeCapsuleTabActive", paper.Well),
-            ("HomeCapsuleTabActiveBorder", paper.Sleeve),
+            ("HomeCapsuleTabHover", paper.Elevated),
+            ("HomeCapsuleTabActive", paper.Surface),
+            ("HomeCapsuleTabActiveBorder", paper.EngraveDark),
             ("HomeCapsuleDivider", paper.HairlineSoft),
             ("Border", paper.EngraveDark),
             ("BorderStrong", paper.Sleeve),
             ("Ink", paper.Ink),
             ("Muted", paper.Secondary),
+            ("Tertiary", paper.Tertiary),
             ("Accent", paper.Ink),
-            ("AccentInk", accentInk),
+            ("AccentInk", paper.OnInk),
             ("AccentSoft", paper.Well),
-            ("InteractiveAccent", paper.Accent),
-            ("InteractiveAccentSoft", paper.ChipMist),
-            ("Success", paper.ChipSageInk),
+            ("InteractiveAccent", interactiveAccent),
+            ("InteractiveAccentSoft", interactiveAccentSoft),
+            ("MeetingAccent", paper.MeetingAccent),
+            ("MeetingAccentSoft", paper.MeetingAccentSoft),
+            ("Success", paper.StateOk),
             ("SuccessSoft", paper.ChipSage),
             ("Alert", paper.Signal),
-            ("AlertSoft", WithOpacity(paper.Signal, dark ? 0.18 : 0.12)),
+            ("AlertSoft", WithOpacity(paper.Signal, dark ? 0.16 : 0.12)),
             ("LiveVermilion", paper.Signal),
             ("UpdateAmber", paper.ChipButterInk),
             ("UpdateAmberSoft", paper.ChipButter),

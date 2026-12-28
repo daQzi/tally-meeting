@@ -741,6 +741,8 @@ public sealed class CloudAccountService : IDisposable
         var hostedAlerts = true;
         var highFps = true;
         var highFpsLimitedFree = false;
+        var voiceInput = true;
+        var voiceInputLimitedFree = false;
         if (root.TryGetProperty("capabilities", out var caps) && caps.ValueKind == JsonValueKind.Object)
         {
             if (caps.TryGetProperty("hosted_relay", out var hr) && (hr.ValueKind == JsonValueKind.True || hr.ValueKind == JsonValueKind.False))
@@ -751,6 +753,10 @@ public sealed class CloudAccountService : IDisposable
                 highFps = hf.GetBoolean();
             if (caps.TryGetProperty("high_fps_limited_free", out var hflf) && (hflf.ValueKind == JsonValueKind.True || hflf.ValueKind == JsonValueKind.False))
                 highFpsLimitedFree = hflf.GetBoolean();
+            if (caps.TryGetProperty("voice_input", out var vi) && (vi.ValueKind == JsonValueKind.True || vi.ValueKind == JsonValueKind.False))
+                voiceInput = vi.GetBoolean();
+            if (caps.TryGetProperty("voice_input_limited_free", out var vilf) && (vilf.ValueKind == JsonValueKind.True || vilf.ValueKind == JsonValueKind.False))
+                voiceInputLimitedFree = vilf.GetBoolean();
         }
         var maxHosts = planId == "pro" ? 4 : 1;
         if (root.TryGetProperty("quotas", out var quotas) && quotas.ValueKind == JsonValueKind.Object)
@@ -778,7 +784,9 @@ public sealed class CloudAccountService : IDisposable
                 CloudBlindPush: hostedAlerts,
                 MobileTeleprompter: true,
                 HighFps: highFps,
-                HighFpsLimitedFree: highFpsLimitedFree),
+                HighFpsLimitedFree: highFpsLimitedFree,
+                VoiceInput: voiceInput,
+                VoiceInputLimitedFree: voiceInputLimitedFree),
             Limits: new EntitlementLimits(
                 MaxSyncedHosts: maxHosts,
                 MaxSyncedMobiles: isPro ? 5 : 1,

@@ -91,6 +91,7 @@ public struct DesktopCloudOrderResponse: Codable, Sendable, Equatable {
     public let durationDays: Int
     public let status: String
     public let checkoutURL: String
+    public let qrCodeURL: String?
 
     enum CodingKeys: String, CodingKey {
         case orderID = "order_id"
@@ -101,6 +102,7 @@ public struct DesktopCloudOrderResponse: Codable, Sendable, Equatable {
         case amountMinor = "amount_minor"
         case durationDays = "duration_days"
         case checkoutURL = "checkout_url"
+        case qrCodeURL = "qr_code_url"
     }
 
     public init(from decoder: Decoder) throws {
@@ -115,6 +117,7 @@ public struct DesktopCloudOrderResponse: Codable, Sendable, Equatable {
         durationDays = try c.decodeIfPresent(Int.self, forKey: .durationDays) ?? 30
         status = try c.decodeIfPresent(String.self, forKey: .status) ?? "pending_payment"
         checkoutURL = try c.decodeIfPresent(String.self, forKey: .checkoutURL) ?? ""
+        qrCodeURL = try c.decodeIfPresent(String.self, forKey: .qrCodeURL)
     }
 }
 
@@ -511,6 +514,33 @@ public final class CloudAccountManager {
             await syncAccountStateSilently()
             return true
         }
+        return false
+    }
+
+    public func syncOrderPaidSilent(orderID: String) async -> Bool {
+        guard !orderID.isEmpty,
+              let encoded = orderID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else {
+            return false
+        }
+        struct EmptyReq: Encodable {}
+        struct VerifyResp: Decodable {
+            let order: DesktopCloudOrderResponse
+            let synced: Bool?
+        }
+        do {
+            let resp: VerifyResp = try await requestJSON(
+                method: "POST",
+                path: "/v1/products/tally/orders/\(encoded)/verify",
+                body: EmptyReq(),
+                authenticated: true
+            )
+            if resp.order.status.lowercased() == "paid" {
+                activeCheckoutOrder = nil
+                statusMessage = "支付核验通过，Tally Pro 会员已生效！"
+                await syncAccountStateSilently()
+                return true
+            }
+        } catch {}
         return false
     }
 
@@ -1134,6 +1164,8 @@ public final class CloudAccountManager {
         let hostedAlerts = snap.capabilities?["hosted_alerts"] ?? isProPlan
         let highFPS = snap.capabilities?["high_fps"] ?? true
         let highFPSLimitedFree = snap.capabilities?["high_fps_limited_free"] ?? false
+        let voiceInput = snap.capabilities?["voice_input"] ?? true
+        let voiceInputLimitedFree = snap.capabilities?["voice_input_limited_free"] ?? false
         let maxHosts = snap.quotas?["max_bound_hosts"] ?? (isProPlan ? 4 : 1)
         maxBoundHosts = max(1, maxHosts)
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
@@ -1157,7 +1189,9 @@ public final class CloudAccountManager {
                 cloudBlindPush: hostedAlerts,
                 mobileTeleprompter: true,
                 highFPS: highFPS,
-                highFPSLimitedFree: highFPSLimitedFree
+                highFPSLimitedFree: highFPSLimitedFree,
+                voiceInput: voiceInput,
+                voiceInputLimitedFree: voiceInputLimitedFree
             ),
             limits: EntitlementLimits(
                 maxSyncedHosts: maxHosts,

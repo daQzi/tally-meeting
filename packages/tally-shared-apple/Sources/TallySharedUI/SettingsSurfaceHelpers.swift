@@ -49,9 +49,9 @@ public struct SettingsCardGroup<Content: View>: View {
             VStack(alignment: .leading, spacing: 0) {
                 content()
             }
-            .background(palette.homeSurface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .background(palette.homeSurface, in: RoundedRectangle(cornerRadius: BrushedReelTokens.cardRadius, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                RoundedRectangle(cornerRadius: BrushedReelTokens.cardRadius, style: .continuous)
                     .strokeBorder(palette.homeBorder, lineWidth: 0.6)
             )
         }
@@ -170,9 +170,9 @@ public struct RevealableAPIKeyField: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(palette.homeBackground, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .background(palette.homeBackground, in: RoundedRectangle(cornerRadius: BrushedReelTokens.controlRadius, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
+            RoundedRectangle(cornerRadius: BrushedReelTokens.controlRadius, style: .continuous)
                 .strokeBorder(palette.homeBorder, lineWidth: 0.75)
         )
     }

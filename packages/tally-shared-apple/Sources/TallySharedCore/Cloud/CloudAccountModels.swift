@@ -127,6 +127,8 @@ public struct EntitlementFeatures: Codable, Sendable, Equatable {
     public let mobileTeleprompter: Bool
     public let highFPS: Bool
     public let highFPSLimitedFree: Bool
+    public let voiceInput: Bool
+    public let voiceInputLimitedFree: Bool
 
     public init(
         managedAI: Bool = true,
@@ -136,7 +138,9 @@ public struct EntitlementFeatures: Codable, Sendable, Equatable {
         cloudBlindPush: Bool = true,
         mobileTeleprompter: Bool = true,
         highFPS: Bool = true,
-        highFPSLimitedFree: Bool = false
+        highFPSLimitedFree: Bool = false,
+        voiceInput: Bool = true,
+        voiceInputLimitedFree: Bool = false
     ) {
         self.managedAI = managedAI
         self.managedSTT = managedSTT
@@ -146,6 +150,8 @@ public struct EntitlementFeatures: Codable, Sendable, Equatable {
         self.mobileTeleprompter = mobileTeleprompter
         self.highFPS = highFPS
         self.highFPSLimitedFree = highFPSLimitedFree
+        self.voiceInput = voiceInput
+        self.voiceInputLimitedFree = voiceInputLimitedFree
     }
 
     enum CodingKeys: String, CodingKey {
@@ -157,6 +163,8 @@ public struct EntitlementFeatures: Codable, Sendable, Equatable {
         case mobileTeleprompter = "mobile_teleprompter"
         case highFPS = "high_fps"
         case highFPSLimitedFree = "high_fps_limited_free"
+        case voiceInput = "voice_input"
+        case voiceInputLimitedFree = "voice_input_limited_free"
     }
 
     public init(from decoder: Decoder) throws {
@@ -169,6 +177,8 @@ public struct EntitlementFeatures: Codable, Sendable, Equatable {
         mobileTeleprompter = try c.decodeIfPresent(Bool.self, forKey: .mobileTeleprompter) ?? true
         highFPS = try c.decodeIfPresent(Bool.self, forKey: .highFPS) ?? true
         highFPSLimitedFree = try c.decodeIfPresent(Bool.self, forKey: .highFPSLimitedFree) ?? false
+        voiceInput = try c.decodeIfPresent(Bool.self, forKey: .voiceInput) ?? true
+        voiceInputLimitedFree = try c.decodeIfPresent(Bool.self, forKey: .voiceInputLimitedFree) ?? false
     }
 }
 
