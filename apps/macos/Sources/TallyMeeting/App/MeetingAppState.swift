@@ -260,9 +260,10 @@ public final class MeetingAppState {
         isShowingPermissionGuide = true
     }
 
-    public func relaunchApplication() {
-        persistNow()
-        permissionManager.relaunchApp()
+    public func relaunchApplication() throws {
+        try permissionManager.relaunchApp()
+        isShowingPermissionGuide = false
+        shutdown()
     }
 
     public func resolveListenHubCoordinator() -> ListenSessionCoordinator? {

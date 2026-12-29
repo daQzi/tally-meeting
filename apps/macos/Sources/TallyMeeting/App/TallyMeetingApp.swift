@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import SwiftUI
 import TallyMeetingCore
 import TallySharedUI
@@ -9,6 +10,9 @@ final class TallyMeetingAppDelegate: NSObject, NSApplicationDelegate {
     private var mainWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if activateExistingLiveInstanceIfPresent() {
+            Darwin.exit(0)
+        }
         NSApp.setActivationPolicy(.regular)
         appState.onShowMainWindow = { [weak self] section, settingsSection in
             self?.showMainWindow(section: section, settingsSection: settingsSection)
@@ -17,6 +21,28 @@ final class TallyMeetingAppDelegate: NSObject, NSApplicationDelegate {
             self?.refreshAppearance()
         }
         showMainWindow(section: .meetingAndQA, settingsSection: nil)
+    }
+
+    /// Defense-in-depth single-instance guard: if another live Tally Meeting instance
+    /// (same bundle ID, launched earlier or lower PID tie-breaker) is already running,
+    /// focus it instead of spawning duplicate Dock icons.
+    private func activateExistingLiveInstanceIfPresent() -> Bool {
+        guard let bundleID = Bundle.main.bundleIdentifier, !bundleID.isEmpty else { return false }
+        let current = NSRunningApplication.current
+        let myPID = current.processIdentifier
+        let myLaunch = current.launchDate ?? .distantFuture
+        let others = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).filter { other in
+            guard other.processIdentifier != myPID, !other.isTerminated else { return false }
+            guard kill(other.processIdentifier, 0) == 0 else { return false }
+            let otherLaunch = other.launchDate ?? .distantPast
+            if otherLaunch != myLaunch {
+                return otherLaunch < myLaunch
+            }
+            return other.processIdentifier < myPID
+        }
+        guard let existing = others.first else { return false }
+        existing.activate(options: [.activateAllWindows])
+        return true
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

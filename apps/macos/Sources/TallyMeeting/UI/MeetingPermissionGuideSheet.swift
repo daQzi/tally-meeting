@@ -21,6 +21,7 @@ struct MeetingPermissionGuideSheet: View {
     @State private var requestingPromptables = false
     @State private var promptableNotice: String?
     @State private var waitingScreenToggle = false
+    @State private var isRelaunching = false
     @State private var tccResetNotice: String?
 
     private var paper: BrushedReelTokens.Palette {
@@ -57,7 +58,7 @@ struct MeetingPermissionGuideSheet: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(palette.homeSidebar)
         }
-        .frame(width: 696, height: 536)
+        .frame(width: 696, height: 572)
         .background(paper.surface)
         .foregroundStyle(paper.ink)
         .preferredColorScheme(ThemeManager.shared.preferredSwiftUIColorScheme)
@@ -184,12 +185,18 @@ struct MeetingPermissionGuideSheet: View {
             VStack(spacing: 8) {
                 Button(action: handlePrimaryCTA) {
                     HStack(spacing: 6) {
-                        Image(systemName: primaryCTASymbol)
-                            .font(.system(size: 12, weight: .semibold))
+                        if isRelaunching {
+                            ProgressView()
+                                .controlSize(.small)
+                        } else {
+                            Image(systemName: primaryCTASymbol)
+                                .font(.system(size: 12, weight: .semibold))
+                        }
                         Text(primaryCTALabel)
                     }
                 }
                 .buttonStyle(DingPinButtonStyle(.primary, size: .regular, fullWidth: true, palette: palette))
+                .disabled(isRelaunching)
 
                 HStack(spacing: 14) {
                     if !screenGranted {
@@ -538,6 +545,9 @@ struct MeetingPermissionGuideSheet: View {
     // MARK: - Actions & Status Polling
 
     private var primaryCTALabel: String {
+        if isRelaunching {
+            return "正在重启 Tally Meeting…"
+        }
         if isCoreSatisfied {
             return "核心权限已就绪，开始使用"
         }
@@ -557,6 +567,7 @@ struct MeetingPermissionGuideSheet: View {
     }
 
     private func handlePrimaryCTA() {
+        guard !isRelaunching else { return }
         if isCoreSatisfied {
             appState.isShowingPermissionGuide = false
             dismiss()
@@ -582,7 +593,14 @@ struct MeetingPermissionGuideSheet: View {
             refreshStatuses()
             return
         }
-        appState.relaunchApplication()
+        isRelaunching = true
+        do {
+            try appState.relaunchApplication()
+            dismiss()
+        } catch {
+            isRelaunching = false
+            promptableNotice = error.localizedDescription
+        }
     }
 
     private func refreshStatuses() {
