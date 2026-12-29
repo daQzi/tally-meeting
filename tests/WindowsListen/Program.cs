@@ -97,3 +97,5 @@ Check(cues.Count == 2 && Math.Abs(cues[0].ElapsedSeconds - 1.5) < 1e-6 && cues[0
     "SubtitleParser failed");
 
 Console.WriteLine("Windows Listen: speech, previews, templates, diff, RFC 6902 patch, subtitles and long summaries passed.");
+await CloudTests.RunAsync();
+FollowUpTests.Run();

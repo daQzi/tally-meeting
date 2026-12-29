@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using DingPin.Windows.Meeting.Models;
 using DingPin.Windows.Meeting.Services;
 using DingPin.Windows.Models;
 using DingPin.Windows.Services;
@@ -43,6 +44,10 @@ public partial class MeetingMainWindow : Window
     private string? _pendingProposalId;
     private MediaPlayer? _audioPlayer;
     private bool _isPlayingAudio;
+    private string? _renderedScope;
+    private int _creditsRevision;
+    private CancellationTokenSource? _transcribing;
+    private static string T(string key) => L10nService.Instance["managed." + key];
 
     private sealed record HistorySessionRowItem(string Id, string Title, string MetaLine);
 
@@ -65,7 +70,17 @@ public partial class MeetingMainWindow : Window
 
         _listenEngine.StateChanged += () => Dispatcher.BeginInvoke(RefreshListenUi);
         _listenEngine.HistoryChanged += () => Dispatcher.BeginInvoke(RefreshHistoryList);
+        _listenEngine.Charged += (scope, model, amount) => Dispatcher.BeginInvoke(() =>
+        {
+            if (scope != _listenEngine.ConsentScope) return;
+            ChargedText.Text = $"{T("charged")} · {ModelLabel(model)}  {amount:N0} {T("creditsUnit")}";
+        });
+        _listenEngine.UsageChanged += () => Dispatcher.BeginInvoke(() =>
+        {
+            if (AiPanel.IsVisible && RefreshCreditsBtn.IsEnabled) _ = RefreshCreditsAsync();
+        });
         _cloudAccount.StateChanged += () => Dispatcher.BeginInvoke(RefreshAccountUi);
+        Closed += (_, _) => _transcribing?.Cancel();
 
         SourceInitialized += (_, _) =>
         {
@@ -96,7 +111,6 @@ public partial class MeetingMainWindow : Window
             CallAutoCountdownCheck.IsChecked = _settings.Current.CallAutoRecordCountdownEnabled;
             CallAutoStopCheck.IsChecked = _settings.Current.CallAutoStopOnMicRelease;
             SelfSpeakerNameBox.Text = _settings.Current.SelfSpeakerDisplayName;
-            UseCloudAiCheck.IsChecked = _settings.Current.UseTallyCloudManagedAi;
             AiBaseUrlBox.Text = _settings.Current.Ai.BaseUrl;
             AiModelNameBox.Text = _settings.Current.Ai.ModelName;
             AiApiKeyBox.Password = _secrets.GetSecret("ai_api_key");
@@ -135,8 +149,11 @@ public partial class MeetingMainWindow : Window
         SpeechPanel.Visibility = section == "speech" ? Visibility.Visible : Visibility.Collapsed;
         AiPanel.Visibility = section == "ai" ? Visibility.Visible : Visibility.Collapsed;
         AccountPanel.Visibility = section == "account" ? Visibility.Visible : Visibility.Collapsed;
+        if (section == "ai") _ = RefreshCreditsAsync();
 
-        foreach (var btn in new[] { NavListenBtn, NavHistoryBtn, NavSpeechBtn, NavAiBtn, NavAccountBtn })
+        TasksPanel.Visibility = section == "tasks" ? Visibility.Visible : Visibility.Collapsed;
+        if (section == "tasks") OpenFollowUps();
+        foreach (var btn in new[] { NavListenBtn, NavHistoryBtn, NavTasksBtn, NavSpeechBtn, NavAiBtn, NavAccountBtn })
         {
             var active = string.Equals(btn.Tag?.ToString(), section, StringComparison.OrdinalIgnoreCase);
             FluidAttachedProps.SetIsActive(btn, active);
@@ -215,9 +232,26 @@ public partial class MeetingMainWindow : Window
                 ? "TALLY PRO · 含云端 AI/STT"
                 : $"TALLY PRO · 至 {_cloudAccount.PlanExpiresAtText}")
             : "FREE · 本地/BYOK 永久免费";
-        CloudAiTierHintText.Text = isPro
-            ? "当前账号已激活 Tally Pro，开启上方开关即可直连官方托管 AI（无需第三方 API Key）。"
-            : "本地离线模型与自带 API Key 永久免费；当前为 Free，开启托管开关时会自动回退到下方自有模型配置。";
+        var scope = _listenEngine.ConsentScope;
+        if (_renderedScope != scope)
+        {
+            _transcribing?.Cancel();
+            CreditsText.Text = string.Empty;
+            ChargedText.Text = RecentUsageText.Text = string.Empty;
+            RecentUsage.IsExpanded = false;
+        }
+        _renderedScope = scope;
+        var consent = _listenEngine.Consent;
+        UseCloudAiCheck.IsChecked = consent.Ai;
+        UseCloudSttCheck.IsChecked = consent.Stt;
+        if (!consent.Stt) _transcribing?.Cancel();
+        RetranscribeBtn.Visibility = consent.Stt && PlayAudioBtn.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
+        UseCloudAiCheck.IsEnabled = UseCloudSttCheck.IsEnabled = scope != null;
+        EnableCloudBtn.Visibility = scope != null && (!consent.Ai || !consent.Stt) ? Visibility.Visible : Visibility.Collapsed;
+        CreditsRow.Visibility = scope == null ? Visibility.Collapsed : Visibility.Visible;
+        RecentUsage.Visibility = ChargedText.Visibility = CreditsRow.Visibility;
+        CloudAiTierHintText.Text = isPro ? T("notice") : "本地离线模型与自带 API Key 永久免费；托管 AI 与转写需要 Tally Pro。";
+        if (AiPanel.Visibility == Visibility.Visible) _ = RefreshCreditsAsync();
     }
 
     private void RefreshListenUi()
@@ -256,7 +290,7 @@ public partial class MeetingMainWindow : Window
         var latestCard = snap.LatestCard;
         if (latestCard is not null)
         {
-            var body = latestCard.IsStreaming ? "正在生成实时要点…" : latestCard.MarkdownAnswer;
+            var body = latestCard.IsStreaming && latestCard.MarkdownAnswer.Length == 0 ? "正在生成实时要点…" : latestCard.MarkdownAnswer;
             var markdown = $"### {latestCard.QuestionSummary}\n\n{body}";
             ListenPreviewHost.Children.Clear();
             ListenPreviewHost.Children.Add(DingPin.Windows.UI.Controls.MarkdownBlockRenderer.Build(markdown, fontSize: 12.5));
@@ -286,7 +320,7 @@ public partial class MeetingMainWindow : Window
 
         var model = SelectedModel;
         _selectedModelInstalled = model.Installed;
-        if (!_selectedModelInstalled)
+        if (!_selectedModelInstalled && !_listenEngine.Consent.Stt)
         {
             ListenStatusText.Text = "尚未安装本地语音转写模型，请先在「本地语音模型」下载或导入模型。";
             SwitchSection("speech");
@@ -360,11 +394,86 @@ public partial class MeetingMainWindow : Window
         RefreshListenUi();
     }
 
-    private void OnAiCloudToggleChanged(object sender, RoutedEventArgs e)
+    private void OnEnableCloudClicked(object sender, RoutedEventArgs e) => UpdateConsent(new(true, true));
+
+    private void OnCloudToggleChanged(object sender, RoutedEventArgs e) =>
+        UpdateConsent(new(UseCloudAiCheck.IsChecked == true, UseCloudSttCheck.IsChecked == true));
+
+    private void OfferCloudOnce()
     {
-        if (_initializing) return;
-        _settings.Current.UseTallyCloudManagedAi = UseCloudAiCheck.IsChecked == true;
-        _settings.Save();
+        if (_renderedScope != null && !_settings.Current.ManagedByAccount.ContainsKey(_renderedScope))
+            UpdateConsent(new(true, true));
+    }
+
+    private void UpdateConsent(ManagedConsent selected)
+    {
+        var scope = _renderedScope;
+        var current = _listenEngine.Consent;
+        var expanding = (selected.Ai && !current.Ai) || (selected.Stt && !current.Stt);
+        if (scope != null && scope == _listenEngine.ConsentScope && expanding &&
+            MessageBox.Show(this, T("notice"), T("title"), MessageBoxButton.OKCancel,
+                MessageBoxImage.Information, MessageBoxResult.Cancel) != MessageBoxResult.OK) selected = current;
+        if (scope != null && scope == _listenEngine.ConsentScope)
+        {
+            _settings.Current.ManagedByAccount = new(_settings.Current.ManagedByAccount) { [scope] = selected };
+            _settings.Save();
+            _settings.Flush();
+        }
+        RefreshAccountUi();
+        RefreshListenUi();
+    }
+
+    private async void OnRefreshCreditsClicked(object sender, RoutedEventArgs e) => await RefreshCreditsAsync();
+
+    private static string ModelLabel(string model) => model switch
+    {
+        "tally-fast" => T("fast"), "tally-pro" => T("pro"), "tally-vision" => T("vision"),
+        "tally-stt-realtime" => T("live"), "tally-stt-offline" => T("offline"), _ => model
+    };
+
+    private async void OnUsageExpanded(object sender, RoutedEventArgs e) => await RefreshUsageAsync();
+
+    private async Task RefreshUsageAsync()
+    {
+        if (!RecentUsage.IsExpanded || _listenEngine.CloudApi(_ => true) is not { } api) return;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        try
+        {
+            var rows = await api.GetUsageAsync(timeout.Token);
+            if (api.IsCurrent) RecentUsageText.Text = rows.Length == 0 ? T("usageEmpty") : string.Join("\n", rows.Select(u =>
+                $"{u.CreatedAt.LocalDateTime:g}   {ModelLabel(u.Model)} · {T(u.Status)}   {u.Credits:N0} {T("creditsUnit")}"));
+        }
+        catch (Exception) { if (api.IsCurrent) RecentUsageText.Text = T("unavailable"); }
+    }
+
+    private async Task RefreshCreditsAsync()
+    {
+        if (_listenEngine.CloudApi(_ => true) is not { } api) return;
+        var revision = ++_creditsRevision;
+        RefreshCreditsBtn.IsEnabled = false;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        try
+        {
+            var credits = await api.GetCreditsAsync(timeout.Token);
+            if (!api.IsCurrent || revision != _creditsRevision) return;
+            var parts = new List<string> { $"{T("credits")} {credits.Remaining:N0} / {credits.Limit:N0}" };
+            if (credits.RealtimeRate > 0) parts.Add($"{T("live")} ≈ {credits.Remaining / credits.RealtimeRate} {T("minutes")} ({credits.RealtimeRate}/{T("minutes")})");
+            if (credits.OfflineRate > 0) parts.Add($"{T("offline")} ≈ {credits.Remaining / credits.OfflineRate} {T("minutes")} ({credits.OfflineRate}/{T("minutes")})");
+            if (credits.FastPrice > 0) parts.Add($"tally-fast ≥ {credits.FastPrice}");
+            if (credits.ProPrice > 0) parts.Add($"tally-pro ≥ {credits.ProPrice}");
+            if (credits.DailyWarning) parts.Add(T("warning"));
+            if (credits.Remaining == 0) parts.Add(T("exhausted"));
+            CreditsText.Text = string.Join(" · ", parts);
+            await RefreshUsageAsync();
+        }
+        catch (Exception)
+        {
+            if (api.IsCurrent && revision == _creditsRevision) CreditsText.Text = T("unavailable");
+        }
+        finally
+        {
+            if (revision == _creditsRevision) RefreshCreditsBtn.IsEnabled = true;
+        }
     }
 
     private void OnAiProviderChanged(object sender, SelectionChangedEventArgs e)
@@ -407,6 +516,7 @@ public partial class MeetingMainWindow : Window
         if (_initializing || LanguageCombo.SelectedItem is not ComboBoxItem item) return;
         _settings.Current.LanguageCode = item.Tag?.ToString() ?? "system";
         L10nService.Instance.SetLanguageCode(_settings.Current.LanguageCode);
+        RefreshAccountUi();
         _settings.Save();
     }
 
@@ -435,6 +545,7 @@ public partial class MeetingMainWindow : Window
                 await _cloudAccount.LoginWithPasswordAsync(LoginUserBox.Text, LoginPasswordBox.Password);
             LoginStatusText.Text = string.Empty;
             RefreshAccountUi();
+            OfferCloudOnce();
         }
         catch (Exception ex)
         {
@@ -444,6 +555,8 @@ public partial class MeetingMainWindow : Window
 
     private async void OnLogoutClicked(object sender, RoutedEventArgs e)
     {
+        _listenEngine.Stop(summarize: false);
+        _transcribing?.Cancel();
         await _cloudAccount.LogoutAsync();
         RefreshAccountUi();
     }
@@ -482,6 +595,7 @@ public partial class MeetingMainWindow : Window
             RedeemCodeBox.Clear();
             RedeemStatusText.Text = resp.RewardLabel;
             RefreshAccountUi();
+            OfferCloudOnce();
         }
         catch (Exception ex)
         {
@@ -550,27 +664,28 @@ public partial class MeetingMainWindow : Window
             SelectedTitleBox.Text = string.Empty;
             SelectedMemoBox.Text = string.Empty;
             SelectedSummaryBox.Text = string.Empty;
-            SelectedTranscriptBox.Text = string.Empty;
+            TranscriptRows.ItemsSource = null;
+            RelinkBtn.Visibility = Visibility.Collapsed;
             TranscriptMetaText.Text = "请选择或新建一场会议";
-            PlayAudioBtn.Visibility = DeleteAudioBtn.Visibility = Visibility.Collapsed;
+            PlayAudioBtn.Visibility = DeleteAudioBtn.Visibility = RetranscribeBtn.Visibility = Visibility.Collapsed;
             return;
         }
 
         var session = _listenEngine.Store.ListSessions(limit: 1, id: sessionId).FirstOrDefault();
         if (session is null) return;
-        var lines = _listenEngine.Store.FetchTranscriptLines(sessionId, limit: 1000);
+        var lines = _listenEngine.Store.FetchTranscriptLines(sessionId, int.MaxValue);
         var proposals = _listenEngine.Store.ListProposals(meetingId: sessionId, status: "pending", limit: 1);
 
         SelectedTitleBox.Text = session.WindowTitle;
         SelectedMemoBox.Text = session.NotepadText;
         SelectedSummaryBox.Text = session.SummaryMarkdown;
-        SelectedTranscriptBox.Text = lines.Count == 0
-            ? "（该会议暂无转写条目）"
-            : string.Join("\n", lines.Select(l => $"[{TimeSpan.FromSeconds(l.ElapsedSeconds):mm\\:ss}] {l.DisplaySpeaker}: {l.Content}"));
+        TranscriptRows.ItemsSource = lines.Select(l => new TranscriptRow(l)).ToList();
+        RelinkBtn.Visibility = _relink?.MeetingId == sessionId ? Visibility.Visible : Visibility.Collapsed;
         TranscriptMetaText.Text = $"共 {lines.Count} 条转写 · {session.StartedAtUtc.LocalDateTime:yyyy-MM-dd HH:mm}";
 
         var hasAudio = !string.IsNullOrWhiteSpace(session.AudioFilePath) && File.Exists(session.AudioFilePath);
         PlayAudioBtn.Visibility = DeleteAudioBtn.Visibility = hasAudio ? Visibility.Visible : Visibility.Collapsed;
+        RetranscribeBtn.Visibility = hasAudio && _listenEngine.Consent.Stt ? Visibility.Visible : Visibility.Collapsed;
 
         _initializing = true;
         try { SelectComboTag(HistoryTemplateCombo, session.TemplateId); }
@@ -626,7 +741,7 @@ public partial class MeetingMainWindow : Window
         HistoryStatusText.Text = "已新建空白会议笔记。";
     }
 
-    private void OnImportMediaOrSubtitleClicked(object sender, RoutedEventArgs e)
+    private async void OnImportMediaOrSubtitleClicked(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFileDialog
         {
@@ -663,6 +778,57 @@ public partial class MeetingMainWindow : Window
             RefreshHistoryList();
             LoadSelectedSession(id);
             HistoryStatusText.Text = $"已导入本地音频「{title}」，可在转写页播放回听。";
+            SwitchHistorySubtab("transcript");
+            if (_listenEngine.Consent.Stt && _transcribing == null) await RetranscribeAsync(id);
+        }
+    }
+
+    private async void OnRetranscribeClicked(object sender, RoutedEventArgs e)
+    {
+        if (_transcribing != null) _transcribing.Cancel();
+        else if (_selectedSessionId != null) await RetranscribeAsync(_selectedSessionId);
+    }
+
+    private async Task RetranscribeAsync(string id)
+    {
+        if (_listenEngine.CloudApi(c => c.Stt) is not { } api) return;
+        var session = _listenEngine.Store.ListSessions(limit: 1, id: id).FirstOrDefault();
+        if (session == null || (_listenEngine.Busy && id == _listenEngine.CurrentSessionId)) return;
+        if (MessageBox.Show(this, T("retranscribeConfirm"), T("retranscribe"), MessageBoxButton.OKCancel,
+                MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK || !api.IsCurrent) return;
+
+        using var cancel = _transcribing = new CancellationTokenSource();
+        RetranscribeBtn.SetCurrentValue(ContentControl.ContentProperty, L10nService.Instance["common.cancel"]);
+        HistoryStatusText.Text = T("processing");
+        var progress = new Progress<int>(value =>
+        {
+            if (_transcribing == cancel && id == _selectedSessionId) HistoryStatusText.Text = $"{T("processing")} {value}%";
+        });
+        try
+        {
+            var lines = await Task.Run(async () =>
+            {
+                using var input = File.OpenRead(session.AudioFilePath);
+                return await CloudWavTranscriber.RunAsync(input, session.AppBundleId == "TallyMeeting.Windows", api, progress, cancel.Token);
+            });
+            if (!api.IsCurrent || cancel.IsCancellationRequested ||
+                _listenEngine.Store.ListSessions(limit: 1, id: id).FirstOrDefault()?.AudioFilePath != session.AudioFilePath) return;
+            if (lines.Count == 0) { HistoryStatusText.Text = T("empty"); return; }
+            _listenEngine.Store.ReplaceSessionTranscripts(id, lines);
+            if (_selectedSessionId == id)
+            {
+                LoadSelectedSession(id);
+                SwitchHistorySubtab("transcript");
+                HistoryStatusText.Text = string.Empty;
+            }
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested) { HistoryStatusText.Text = string.Empty; }
+        catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException) { HistoryStatusText.Text = T("wav"); }
+        catch (Exception) { HistoryStatusText.Text = T("unavailable"); }
+        finally
+        {
+            RetranscribeBtn.SetCurrentValue(ContentControl.ContentProperty, T("retranscribe"));
+            _transcribing = null;
         }
     }
 
@@ -819,10 +985,17 @@ public partial class MeetingMainWindow : Window
         }
         var session = _listenEngine.Store.ListSessions(limit: 1, id: _selectedSessionId).FirstOrDefault();
         if (session is null || string.IsNullOrWhiteSpace(session.AudioFilePath) || !File.Exists(session.AudioFilePath)) return;
-        _audioPlayer = new MediaPlayer();
-        _audioPlayer.MediaEnded += (_, _) => Dispatcher.BeginInvoke(StopAudioPlayback);
-        _audioPlayer.Open(new Uri(session.AudioFilePath));
-        _audioPlayer.Play();
+        var at = (TranscriptRows.SelectedItem as TranscriptRow)?.Line.ElapsedSeconds ?? 0;
+        var player = _audioPlayer = new MediaPlayer();
+        player.MediaEnded += (_, _) => { if (player == _audioPlayer) StopAudioPlayback(); };
+        player.MediaFailed += (_, _) => { if (player == _audioPlayer) StopAudioPlayback(); };
+        player.MediaOpened += (_, _) =>
+        {
+            if (player != _audioPlayer) return;
+            player.Position = TimeSpan.FromSeconds(Math.Max(0, at));
+            player.Play();
+        };
+        player.Open(new Uri(session.AudioFilePath));
         _isPlayingAudio = true;
         PlayAudioBtn.Content = "停止播放";
     }

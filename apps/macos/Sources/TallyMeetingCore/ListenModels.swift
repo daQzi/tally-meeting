@@ -871,7 +871,7 @@ public struct ListenSettingsConfig: Codable, Sendable, Equatable {
         disabledSkillIDs: [String] = [],
         scanExternalAgentSkills: Bool = false,
         useTallyCloudManagedAI: Bool = false,
-        useTallyCloudManagedSTT: Bool = true,
+        useTallyCloudManagedSTT: Bool = false,
         syncLiveQAToMobile: Bool = true,
         customSummaryTemplates: [SummaryTemplate] = [],
         autoSummaryFormatInstruction: String = "",
@@ -999,7 +999,7 @@ public struct ListenSettingsConfig: Codable, Sendable, Equatable {
         disabledSkillIDs = try c.decodeIfPresent([String].self, forKey: .disabledSkillIDs) ?? []
         scanExternalAgentSkills = try c.decodeIfPresent(Bool.self, forKey: .scanExternalAgentSkills) ?? false
         useTallyCloudManagedAI = try c.decodeIfPresent(Bool.self, forKey: .useTallyCloudManagedAI) ?? false
-        useTallyCloudManagedSTT = try c.decodeIfPresent(Bool.self, forKey: .useTallyCloudManagedSTT) ?? true
+        useTallyCloudManagedSTT = try c.decodeIfPresent(Bool.self, forKey: .useTallyCloudManagedSTT) ?? false
         syncLiveQAToMobile = try c.decodeIfPresent(Bool.self, forKey: .syncLiveQAToMobile) ?? true
         customSummaryTemplates = try c.decodeIfPresent([SummaryTemplate].self, forKey: .customSummaryTemplates) ?? []
         autoSummaryFormatInstruction = try c.decodeIfPresent(String.self, forKey: .autoSummaryFormatInstruction) ?? ""

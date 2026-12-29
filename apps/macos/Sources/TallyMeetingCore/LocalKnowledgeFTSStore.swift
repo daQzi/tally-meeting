@@ -19,7 +19,7 @@ public enum LocalKnowledgeStoreError: Error, LocalizedError, Sendable {
 
 /// 纯 SQLite3 + FTS5 本地知识库与会议转写检索存储（支持中英文混合检索）
 public final class LocalKnowledgeFTSStore: @unchecked Sendable {
-    private let lock = NSLock()
+    let lock = NSLock()
     private var db: OpaquePointer?
     private var transcriptRowIDs: [UUID: Int64] = [:]
     private var transcriptRowIDOrder: [UUID] = []
@@ -39,6 +39,7 @@ public final class LocalKnowledgeFTSStore: @unchecked Sendable {
             throw LocalKnowledgeStoreError.openFailed(msg)
         }
         self.db = handle
+        try backUpBeforeFollowUpMigration()
         try migrateSchema()
     }
 
@@ -249,6 +250,7 @@ public final class LocalKnowledgeFTSStore: @unchecked Sendable {
             try? executeLocked("ALTER TABLE meeting_sessions ADD COLUMN deleted_at REAL;")
             try? executeLocked("ALTER TABLE meeting_sessions ADD COLUMN updated_at REAL NOT NULL DEFAULT 0;")
             try migrateLegacyTranscriptsIfNeededLocked()
+            try migrateFollowUpsLocked()
         }
     }
 
@@ -284,6 +286,17 @@ public final class LocalKnowledgeFTSStore: @unchecked Sendable {
         lock.withLock {
             transcriptRowIDs.removeAll(keepingCapacity: false)
             transcriptRowIDOrder.removeAll(keepingCapacity: false)
+        }
+    }
+
+    func trackedRowIDLocked(_ entryID: UUID) -> Int64? { transcriptRowIDs[entryID] }
+
+    public func markTranscriptTodo(sessionID: String, entry: TranscriptEntry) throws {
+        try lock.withLock {
+            guard let row = entry.dbRowID ?? transcriptRowIDs[entry.id] else {
+                throw LocalKnowledgeStoreError.stepFailed("未找到原话")
+            }
+            try markTodoLocked(sessionID: sessionID, rowID: row, marked: entry.isTodo)
         }
     }
 
@@ -552,6 +565,7 @@ public final class LocalKnowledgeFTSStore: @unchecked Sendable {
                 sqlite3_bind_double(stmt, 15, session.updatedAt.timeIntervalSince1970)
                 try stepDoneLocked(stmt)
             }
+            try ensureMeetingZoneLocked(session.id)
         }
     }
 
@@ -872,6 +886,7 @@ public final class LocalKnowledgeFTSStore: @unchecked Sendable {
         try lock.withLock {
             try executeLocked("BEGIN IMMEDIATE TRANSACTION;")
             do {
+                try bumpTranscriptRevisionLocked(sessionId)
                 try withPreparedStatementLocked(
                     "DELETE FROM meeting_transcript_fts WHERE rowid IN (SELECT id FROM meeting_transcripts WHERE session_id = ?);"
                 ) { stmt in
@@ -896,6 +911,7 @@ public final class LocalKnowledgeFTSStore: @unchecked Sendable {
                         try stepDoneLocked(stmt)
                     }
                     let rowID = sqlite3_last_insert_rowid(db)
+                    if entry.isTodo { try markTodoLocked(sessionID: sessionId, rowID: rowID, marked: true) }
                     try withPreparedStatementLocked(
                         "INSERT INTO meeting_transcript_fts (rowid, session_id, speaker, timestamp_sec, content) VALUES (?, ?, ?, ?, ?);"
                     ) { stmt in
@@ -1133,10 +1149,11 @@ public final class LocalKnowledgeFTSStore: @unchecked Sendable {
         }
     }
 
-    public func deleteMeetingSession(id: String) throws {
+    public func deleteMeetingSession(id: String, keepConfirmedTasks: Bool = false) throws {
         try lock.withLock {
             try executeLocked("BEGIN IMMEDIATE TRANSACTION;")
             do {
+                try removeFollowUpsLocked(id, keepConfirmedTasks: keepConfirmedTasks)
                 try withPreparedStatementLocked(
                     "DELETE FROM meeting_transcript_fts WHERE rowid IN (SELECT id FROM meeting_transcripts WHERE session_id = ?);"
                 ) { stmt in
@@ -1281,6 +1298,7 @@ public final class LocalKnowledgeFTSStore: @unchecked Sendable {
                     try stepDoneLocked(stmt)
                 }
                 let rowID = sqlite3_last_insert_rowid(db)
+                if entry.isTodo { try markTodoLocked(sessionID: sessionId, rowID: rowID, marked: true) }
                 try withPreparedStatementLocked(
                     "INSERT INTO meeting_transcript_fts (rowid, session_id, speaker, timestamp_sec, content) VALUES (?, ?, ?, ?, ?);"
                 ) { stmt in
@@ -1469,7 +1487,7 @@ public final class LocalKnowledgeFTSStore: @unchecked Sendable {
         try lock.withLock {
             var rows: [TranscriptEntry] = []
             try withPreparedStatementLocked(
-                "SELECT id, speaker, timestamp_sec, content FROM meeting_transcripts WHERE session_id = ? ORDER BY timestamp_sec, id LIMIT ? OFFSET ?;"
+                "SELECT id, speaker, timestamp_sec, content FROM meeting_transcripts WHERE session_id = ? AND NOT EXISTS (SELECT 1 FROM meeting_sessions s WHERE s.id = session_id AND s.deleted_at IS NOT NULL) ORDER BY timestamp_sec, id LIMIT ? OFFSET ?;"
             ) { stmt in
                 bindText(stmt, index: 1, value: sessionId)
                 sqlite3_bind_int(stmt, 2, Int32(clamping: max(1, limit)))
@@ -1537,9 +1555,9 @@ public final class LocalKnowledgeFTSStore: @unchecked Sendable {
                 let pattern = "%\(Self.escapeLikePattern(term))%"
                 let sql: String
                 if sessionId != nil {
-                    sql = "SELECT speaker, timestamp_sec, content FROM meeting_transcripts WHERE session_id = ? AND content LIKE ? LIMIT ?;"
+                    sql = "SELECT speaker, timestamp_sec, content FROM meeting_transcripts WHERE session_id = ? AND NOT EXISTS (SELECT 1 FROM meeting_sessions s WHERE s.id = session_id AND s.deleted_at IS NOT NULL) AND content LIKE ? LIMIT ?;"
                 } else {
-                    sql = "SELECT speaker, timestamp_sec, content FROM meeting_transcripts WHERE content LIKE ? LIMIT ?;"
+                    sql = "SELECT speaker, timestamp_sec, content FROM meeting_transcripts WHERE NOT EXISTS (SELECT 1 FROM meeting_sessions s WHERE s.id = session_id AND s.deleted_at IS NOT NULL) AND content LIKE ? LIMIT ?;"
                 }
                 try withPreparedStatementLocked(sql) { stmt in
                     if let sessionId {
@@ -1582,7 +1600,7 @@ public final class LocalKnowledgeFTSStore: @unchecked Sendable {
         }
     }
 
-    private func executeLocked(_ sql: String) throws {
+    func executeLocked(_ sql: String) throws {
         var errorMessage: UnsafeMutablePointer<CChar>?
         if sqlite3_exec(db, sql, nil, nil, &errorMessage) != SQLITE_OK {
             let msg = errorMessage.map { String(cString: $0) } ?? currentErrorMessage()
@@ -1591,7 +1609,7 @@ public final class LocalKnowledgeFTSStore: @unchecked Sendable {
         }
     }
 
-    private func withPreparedStatementLocked(_ sql: String, body: (OpaquePointer) throws -> Void) throws {
+    func withPreparedStatementLocked(_ sql: String, body: (OpaquePointer) throws -> Void) throws {
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else {
             throw LocalKnowledgeStoreError.prepareFailed(currentErrorMessage())
@@ -1600,7 +1618,7 @@ public final class LocalKnowledgeFTSStore: @unchecked Sendable {
         try body(stmt)
     }
 
-    private func nextRowLocked(_ stmt: OpaquePointer) throws -> Bool {
+    func nextRowLocked(_ stmt: OpaquePointer) throws -> Bool {
         switch sqlite3_step(stmt) {
         case SQLITE_ROW: return true
         case SQLITE_DONE: return false
@@ -1608,20 +1626,20 @@ public final class LocalKnowledgeFTSStore: @unchecked Sendable {
         }
     }
 
-    private func stepDoneLocked(_ stmt: OpaquePointer) throws {
+    func stepDoneLocked(_ stmt: OpaquePointer) throws {
         let rc = sqlite3_step(stmt)
         guard rc == SQLITE_DONE || rc == SQLITE_ROW else {
             throw LocalKnowledgeStoreError.stepFailed(currentErrorMessage())
         }
     }
 
-    private func bindText(_ stmt: OpaquePointer, index: Int32, value: String) {
+    func bindText(_ stmt: OpaquePointer, index: Int32, value: String) {
         value.withCString { cString in
             _ = sqlite3_bind_text(stmt, index, cString, -1, sqliteTransientDestructor)
         }
     }
 
-    private func columnText(_ stmt: OpaquePointer, _ index: Int32) -> String {
+    func columnText(_ stmt: OpaquePointer, _ index: Int32) -> String {
         guard let ptr = sqlite3_column_text(stmt, index) else { return "" }
         return String(cString: ptr)
     }

@@ -34,6 +34,7 @@ struct MeetingAndQAHomeView: View {
     }
 
     private var sttEngineDisplayName: String {
+        if appState.usesManagedSTT { return "Tally Cloud" }
         switch appState.persisted.listenConfig.sttEngine {
         case .appleNative: return "Apple 原生"
         case .localONNX: return "本机离线 ONNX"
@@ -42,7 +43,7 @@ struct MeetingAndQAHomeView: View {
     }
 
     private var aiProviderDisplayName: String {
-        appState.persisted.listenConfig.preferredProvider.displayName
+        appState.usesManagedAI ? "Tally Cloud" : appState.persisted.listenConfig.preferredProvider.displayName
     }
 
     var body: some View {
@@ -89,7 +90,7 @@ struct MeetingAndQAHomeView: View {
         let screenOK = appState.permissionManager.hasScreenRecordingAccess()
         let micOK = appState.permissionManager.hasMicrophoneAccess()
         let speechOK = appState.permissionManager.hasSpeechRecognitionAccess()
-        let needsSpeech = appState.persisted.listenConfig.sttEngine == .appleNative
+        let needsSpeech = !appState.usesManagedSTT && appState.persisted.listenConfig.sttEngine == .appleNative
 
         var missing: [String] = []
         if !screenOK { missing.append("录屏与系统录音") }
@@ -147,6 +148,16 @@ struct MeetingAndQAHomeView: View {
                     .foregroundStyle(paper.secondary)
             }
             Spacer(minLength: 8)
+            if let item = banner.meetingItem, !item.seriesID.isEmpty, let coord = activeCoordinator {
+                Button(followText("brief")) {
+                    appState.meetingDetector.cancelAutoCountdown()
+                    _ = coord.createBlankMeetingSession(title: item.title, seriesID: item.seriesID)
+                    coord.requestedNoteSubtab = "followUps"
+                    appState.requestedHubSection = .pastMeetings
+                    appState.selectedMainSection = .knowledgeAndHistory
+                }
+                .buttonStyle(DingPinButtonStyle(.secondary, size: .compact, palette: palette))
+            }
             Button("取消") {
                 appState.meetingDetector.dismissCurrentSuggestion()
             }

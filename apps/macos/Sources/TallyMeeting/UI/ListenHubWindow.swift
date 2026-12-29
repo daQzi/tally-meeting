@@ -38,6 +38,7 @@ enum SingleMeetingSubtab: String, CaseIterable, Identifiable {
     case memo
     case summary
     case transcript
+    case followUps
 
     var id: String { rawValue }
 
@@ -46,6 +47,7 @@ enum SingleMeetingSubtab: String, CaseIterable, Identifiable {
         case .memo: return "速记 Memo"
         case .summary: return "纪要 Summary"
         case .transcript: return "转写 Transcript"
+        case .followUps: return followText("task")
         }
     }
 
@@ -54,6 +56,7 @@ enum SingleMeetingSubtab: String, CaseIterable, Identifiable {
         case .memo: return "square.and.pencil"
         case .summary: return "sparkles.rectangle.stack"
         case .transcript: return "text.quote"
+        case .followUps: return "checklist"
         }
     }
 }
@@ -650,6 +653,7 @@ struct SingleMeetingWorkspaceDetailView: View {
     let isPopoutWindow: Bool
 
     @State private var activeSubtab: SingleMeetingSubtab = .summary
+    @State private var followUpDraft: MeetingFollowUp?
     @State private var titleDraft: String = ""
     @State private var memoDraft: String = ""
     @State private var summaryDraft: String = ""
@@ -678,6 +682,7 @@ struct SingleMeetingWorkspaceDetailView: View {
                         meetingCanvasHeader(session: session)
                         Rectangle().fill(paper.engraveDark).frame(height: 0.5)
 
+                        ScrollViewReader { proxy in
                         ScrollView {
                             VStack(alignment: .leading, spacing: 14) {
                                 ProposalDiffBannerView(
@@ -712,6 +717,9 @@ struct SingleMeetingWorkspaceDetailView: View {
                                     summaryTabView(session: session)
                                 case .transcript:
                                     transcriptTabView(session: session)
+                                case .followUps:
+                                    FollowUpBoard(coordinator: coordinator, session: session, paper: paper) {}
+                                        .id(session.id)
                                 }
                             }
                             .padding(.horizontal, 22)
@@ -719,6 +727,13 @@ struct SingleMeetingWorkspaceDetailView: View {
                             .padding(.bottom, chatMode == .rightPanelOpen ? 24 : 84)
                             .frame(maxWidth: 920, alignment: .leading)
                             .frame(maxWidth: .infinity, alignment: .center)
+                        }
+                        .task(id: coordinator.highlightedLine) {
+                            guard let target = coordinator.highlightedLine else { return }
+                            activeSubtab = .transcript
+                            await Task.yield()
+                            proxy.scrollTo(target, anchor: .center)
+                        }
                         }
                     }
 
@@ -797,6 +812,11 @@ struct SingleMeetingWorkspaceDetailView: View {
             }
             return true
         }
+        .sheet(item: $followUpDraft) { draft in
+            FollowUpEditor(coordinator: coordinator, item: draft, paper: paper) {
+                activeSubtab = .followUps
+            }
+        }
         .sheet(isPresented: $showCustomTemplateSheet) {
             CustomSummaryTemplateEditorSheet(
                 palette: palette,
@@ -819,6 +839,7 @@ struct SingleMeetingWorkspaceDetailView: View {
         case "memo": activeSubtab = .memo
         case "transcript": activeSubtab = .transcript
         case "summary": activeSubtab = .summary
+        case "followUps": activeSubtab = .followUps
         default: break
         }
         coordinator.requestedNoteSubtab = nil
@@ -833,7 +854,11 @@ struct SingleMeetingWorkspaceDetailView: View {
         isEditingTranscript = false
         editingRowID = nil
         renamingRowID = nil
-        if session.summaryMarkdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if coordinator.requestedNoteSubtab == "followUps" {
+            activeSubtab = .followUps
+        } else if coordinator.highlightedLine != nil {
+            activeSubtab = .transcript
+        } else if session.summaryMarkdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             activeSubtab = .memo
         } else if coordinator.requestedNoteSubtab == nil {
             activeSubtab = .summary
@@ -1361,7 +1386,7 @@ struct SingleMeetingWorkspaceDetailView: View {
                             if idx > 0 {
                                 Rectangle().fill(paper.engraveDark).frame(height: 0.5)
                             }
-                            transcriptRowView(row)
+                            transcriptRowView(row).id(row.id)
                         }
                     }
                 }
@@ -1375,6 +1400,12 @@ struct SingleMeetingWorkspaceDetailView: View {
 
         return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 8) {
+                Menu {
+                    Button(followText("add")) { startFollowUp(row, kind: .task) }
+                    Button(followText("decision")) { startFollowUp(row, kind: .decision) }
+                } label: { Image(systemName: "plus.circle") }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .help(followText("add"))
                 Button {
                     if audioPlayback.loadedURL != nil {
                         audioPlayback.seek(to: row.elapsedSeconds, autoPlay: true)
@@ -1533,6 +1564,19 @@ struct SingleMeetingWorkspaceDetailView: View {
                 : Color.clear,
             in: RoundedRectangle(cornerRadius: 6, style: .continuous)
         )
+    }
+
+    private func startFollowUp(_ row: TranscriptEntry, kind: MeetingFollowUp.Kind) {
+        guard let session = coordinator.selectedRecord else { return }
+        coordinator.historyOperation({ store in
+            try MeetingFollowUp(sessionID: session.id, kind: kind, title: row.text,
+                                sources: store.evidence(sessionID: session.id, entries: [row]),
+                                mine: row.speaker != .window, timeZoneID: store.meetingTimeZone(session.id).identifier,
+                                createdAt: session.startedAt.addingTimeInterval(row.elapsedSeconds))
+        }) { result in
+            guard session.id == coordinator.selectedRecord?.id else { return }
+            do { followUpDraft = try result.get() } catch { coordinator.historyError = error.localizedDescription }
+        }
     }
 
     private var emptyCanvasPlaceholder: some View {

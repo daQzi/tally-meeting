@@ -29,12 +29,12 @@ public sealed class NativeLlmClient
             (cfg.BaseUrl ?? string.Empty).Trim().TrimEnd('/'),
             (cfg.ModelName ?? string.Empty).Trim());
 
-        public static ModelSpec FromCloudManaged(string managedBaseUrl) =>
-            new("openai", managedBaseUrl.Trim().TrimEnd('/'), "tally-fast");
     }
 
     private readonly ModelSpec _model;
     private readonly string _apiKey;
+    private readonly MeetingCloudApi? _managed;
+    private readonly string _tier = "tally-pro";
 
     public NativeLlmClient(ModelSpec model, string apiKey)
     {
@@ -42,8 +42,35 @@ public sealed class NativeLlmClient
         _apiKey = (apiKey ?? string.Empty).Trim();
     }
 
-    public async Task<string> ReplyAsync(string systemPrompt, string userPrompt, int maxTokens, CancellationToken ct)
+    internal NativeLlmClient(ModelSpec fallback, string fallbackKey, MeetingCloudApi? managed, string tier) : this(fallback, fallbackKey)
     {
+        _managed = managed;
+        _tier = tier;
+    }
+
+    public async Task<string> ReplyAsync(string systemPrompt, string userPrompt, int maxTokens, CancellationToken ct,
+        Action<string>? update = null)
+    {
+        if (_managed != null)
+        {
+            var emitted = false;
+            try
+            {
+                return await _managed.ChatAsync(_tier, systemPrompt, userPrompt, maxTokens, answer =>
+                {
+                    emitted = true;
+                    update?.Invoke(answer);
+                }, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                var canRetry = ex is HttpRequestException { StatusCode: System.Net.HttpStatusCode.Forbidden
+                    or System.Net.HttpStatusCode.TooManyRequests or System.Net.HttpStatusCode.ServiceUnavailable };
+                if (!canRetry || emitted || !_managed.IsCurrent || (_model.Provider != "ollama" && string.IsNullOrEmpty(_apiKey)))
+                    throw new InvalidOperationException(L10nService.Instance["managed.unavailable"], ex);
+                // Only definitive rejections can go to the user's configured fallback provider.
+            }
+        }
         if (string.IsNullOrWhiteSpace(_model.Name) ||
             !Uri.TryCreate(_model.BaseUrl, UriKind.Absolute, out var baseUri) ||
             baseUri.Scheme is not ("http" or "https") ||
