@@ -47,8 +47,7 @@ public sealed class MeetingSettings
     public string ListenModel { get; set; } = "qwen3";
     public string ListenHotwords { get; set; } = string.Empty;
     public string ListenMode { get; set; } = "meeting";
-    public bool UseTallyCloudManagedAi { get; set; } = false;
-    public bool UseTallyCloudManagedStt { get; set; } = false;
+    public Dictionary<string, ManagedConsent> ManagedByAccount { get; set; } = new();
     public string DefaultSummaryTemplateId { get; set; } = "auto";
     public string AutoSummaryFormatInstruction { get; set; } = string.Empty;
     public bool RetainLocalAudioRecording { get; set; } = true;
@@ -57,6 +56,10 @@ public sealed class MeetingSettings
     public bool AutoExportMarkdownOnSummary { get; set; } = false;
     public string ObsidianExportDirectory { get; set; } = string.Empty;
     public string SelfSpeakerDisplayName { get; set; } = string.Empty;
-    public bool CallAutoRecordCountdownEnabled { get; set; } = true;
-    public bool CallAutoStopOnMicRelease { get; set; } = false;
+    public bool CallDetectionEnabled { get; set; }
+    public bool BackgroundCallReminders { get; set; } = true;
+    public bool RecordShortcutEnabled { get; set; }
+    public HashSet<string> CallDetectionApps { get; set; } = new(DingPin.Windows.Services.MeetingCallState.Apps);
 }
+
+public sealed record ManagedConsent(bool Ai = false, bool Stt = false);

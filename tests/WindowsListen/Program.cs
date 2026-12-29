@@ -41,6 +41,12 @@ try
     File.WriteAllText(second, "sample");
     RecordingSegments.Delete(recordings.FullName, id, playlist, () => cleared = true);
     Check(cleared && !File.Exists(first) && !File.Exists(second), "Retry did not remove all audio");
+    var external = Path.Combine(recordings.FullName, "import-source.wav");
+    File.WriteAllText(first, "owned");
+    File.WriteAllText(second, "shared");
+    File.WriteAllText(external, "original");
+    RecordingSegments.Delete(recordings.FullName, id, RecordingSegments.Append(playlist, external), () => { }, [second]);
+    Check(!File.Exists(first) && File.Exists(second) && File.Exists(external), "Deleted a shared or imported source");
 }
 finally { recordings.Delete(recursive: true); }
 
@@ -144,3 +150,14 @@ using (var store = new LocalMeetingStore(":memory:"))
 }
 
 Console.WriteLine("Windows Listen: speech, previews, templates, diff, RFC 6902 patch, subtitles, long summaries, recordings and saved notes passed.");
+await CloudTests.RunAsync();
+FollowUpTests.Run();
+MeetingCallTests.Run();
+InsightTests.Run();
+var selected = new InsightHit("id", "private-title", DateTimeOffset.UtcNow, "private-project", "private-series", "transcript", 123, 3.0, "visible");
+var payload = InsightQuestion.Request("question", [selected]);
+Check(payload.Contains("visible") && !payload.Contains("private-"), "Unselected meeting metadata was included");
+var citation = InsightQuestion.Parse("First [2], second [1]", 2);
+Check(citation.Where(p => p.Source.HasValue).Select(p => p.Source).SequenceEqual([1, 0]), "Citation mapping failed");
+foreach (var bad in new[] { "None", "Bad [0]", "Bad [3]", "One [1]\nNo source", "Bad [1] [invented]", "[1]", "Claim [1]\n[2]" })
+    Check(InsightQuestion.Parse(bad, 2).Count == 0, "Invalid citation accepted");

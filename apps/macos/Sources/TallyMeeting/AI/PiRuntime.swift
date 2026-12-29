@@ -37,6 +37,7 @@ enum PiRuntime {
         apiKey: String,
         images: [Data] = [],
         fast: Bool = false,
+        requireComplete: Bool = false,
         native: @Sendable (FusedCopilotPrompt) async throws -> String,
         emit: Emit
     ) async throws {
@@ -91,6 +92,7 @@ enum PiRuntime {
                 system: prompt.systemInstructions,
                 userPrompt: prompt.userPrompt,
                 images: images,
+                requireComplete: requireComplete,
                 emit: emit
             )
         } else {
@@ -102,6 +104,7 @@ enum PiRuntime {
                 userPrompt: prompt.userPrompt,
                 images: images,
                 fastLowThinking: fastLowThinking,
+                requireComplete: requireComplete,
                 emit: emit
             )
         }
@@ -145,9 +148,7 @@ enum PiRuntime {
     }
 
     private static func isPinnedTallyCloudURL(_ url: URL) -> Bool {
-        let cloudBase = PinnedCACloudTransport.shared.loadCloudConfig().cloudURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cloudBase.isEmpty else { return false }
-        return url.absoluteString.lowercased().hasPrefix(cloudBase.lowercased())
+        MeetingCloudEndpoint.matches(url, cloud: MeetingCloudTransport.cloud, suffix: "chat/completions")
     }
 
     // MARK: - OpenAI-Compatible Streaming (OpenAI, Ollama, DeepSeek, Qwen, Tally Cloud)
@@ -166,6 +167,7 @@ enum PiRuntime {
         userPrompt: String,
         images: [Data],
         fastLowThinking: Bool,
+        requireComplete: Bool,
         emit: Emit
     ) async throws {
         var currentImages = images
@@ -196,9 +198,9 @@ enum PiRuntime {
                 let isOfficialOpenAI = endpointURL.host?.lowercased() == "api.openai.com"
                 let usePinnedCloud = isPinnedTallyCloudURL(endpointURL)
                 var bodyObj: [String: Any] = [
-                    "model": model,
+                    "model": usePinnedCloud && !currentImages.isEmpty ? "tally-vision" : model,
                     "messages": messages,
-                    "stream": !usePinnedCloud,
+                    "stream": true,
                 ]
                 if isOfficialOpenAI {
                     bodyObj["max_completion_tokens"] = 4096
@@ -216,6 +218,7 @@ enum PiRuntime {
                     apiKey: apiKey,
                     bodyData: bodyData,
                     usePinnedCloud: usePinnedCloud,
+                    requireComplete: requireComplete,
                     emit: { delta in
                         emittedAnyText = true
                         emit(delta)
@@ -224,7 +227,7 @@ enum PiRuntime {
                 guard emittedAnyText else { throw ReasoningRouterError.emptyResponse }
                 return
             } catch let ReasoningRouterError.httpError(code, _)
-                where !retriedWithoutImages && !emittedAnyText && !currentImages.isEmpty && (code == 400 || code == 422) {
+                where !isPinnedTallyCloudURL(endpointURL) && !retriedWithoutImages && !emittedAnyText && !currentImages.isEmpty && (code == 400 || code == 422) {
                 retriedWithoutImages = true
                 currentImages = []
                 continue
@@ -237,30 +240,11 @@ enum PiRuntime {
         apiKey: String,
         bodyData: Data,
         usePinnedCloud: Bool,
+        requireComplete: Bool,
         emit: (String) -> Void
     ) async throws -> (text: String, toolCalls: [PendingToolCall]) {
-        if usePinnedCloud {
-            let bodyStr = String(data: bodyData, encoding: .utf8) ?? "{}"
-            let wire = await PinnedCACloudTransport.shared.request(
-                method: "POST",
-                url: endpointURL.absoluteString,
-                headers: [
-                    "Content-Type": "application/json",
-                    "Authorization": "Bearer \(apiKey)",
-                ],
-                body: bodyStr,
-                timeoutMs: 120_000
-            )
-            if wire.status == 0 {
-                throw ReasoningRouterError.providerUnavailable("网络连接失败，请检查接口地址、网络或服务状态。")
-            }
-            guard (200..<300).contains(wire.status) else {
-                throw ReasoningRouterError.httpError(wire.status, String(wire.body.prefix(240)))
-            }
-            return try parseNonStreamingOpenAIResponse(Data(wire.body.utf8), emit: emit)
-        }
-
         var req = URLRequest(url: endpointURL, timeoutInterval: 120)
+        if usePinnedCloud { req = try MeetingCloudTransport.request("chat/completions", token: apiKey) }
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
@@ -269,7 +253,8 @@ enum PiRuntime {
 
         let (bytes, response): (URLSession.AsyncBytes, URLResponse)
         do {
-            (bytes, response) = try await streamSession.bytes(for: req)
+            let session = usePinnedCloud ? MeetingCloudTransport.session : streamSession
+            (bytes, response) = try await session.bytes(for: req)
         } catch is CancellationError {
             throw CancellationError()
         } catch {
@@ -290,6 +275,8 @@ enum PiRuntime {
         var callsByIndex: [Int: PendingToolCall] = [:]
         var nonSSELines: [String] = []
         var sawSSEData = false
+        var completed = false
+        var creditsUsed: Int?
 
         for try await rawLine in bytes.lines {
             try Task.checkCancellation()
@@ -303,12 +290,18 @@ enum PiRuntime {
             }
             sawSSEData = true
             let payload = trimmed.dropFirst(5).trimmingCharacters(in: .whitespaces)
-            if payload == "[DONE]" { break }
+            if payload == "[DONE]" { completed = true; break }
             guard let data = payload.data(using: .utf8),
-                  let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-                  let choices = obj["choices"] as? [[String: Any]],
-                  let first = choices.first,
-                  let delta = first["delta"] as? [String: Any] else { continue }
+                  let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { continue }
+            if obj["error"] is [String: Any] { throw URLError(.badServerResponse) }
+            if usePinnedCloud, let credits = obj["credits_used"] as? Int, credits >= 0 {
+                creditsUsed = credits
+            }
+            guard let choices = obj["choices"] as? [[String: Any]], let first = choices.first else { continue }
+            if requireComplete, let reason = first["finish_reason"] as? String, reason != "stop" {
+                throw URLError(.badServerResponse)
+            }
+            guard let delta = first["delta"] as? [String: Any] else { continue }
 
             if let content = delta["content"] as? String, !content.isEmpty {
                 collectedText.append(content)
@@ -328,6 +321,10 @@ enum PiRuntime {
             }
         }
 
+        if (usePinnedCloud || requireComplete) && !completed { throw URLError(.networkConnectionLost) }
+        if completed, let creditsUsed {
+            await MainActor.run { MeetingCloudTransport.onCharge?(apiKey, creditsUsed) }
+        }
         if !sawSSEData && !nonSSELines.isEmpty {
             let joined = nonSSELines.joined(separator: "\n")
             return try parseNonStreamingOpenAIResponse(Data(joined.utf8), emit: emit)
@@ -379,6 +376,7 @@ enum PiRuntime {
         system: String,
         userPrompt: String,
         images: [Data],
+        requireComplete: Bool,
         emit: Emit
     ) async throws {
         var messages: [[String: Any]] = []
@@ -436,14 +434,20 @@ enum PiRuntime {
         }
 
         var emittedAnyText = false
+        var complete = false
         for try await rawLine in bytes.lines {
             try Task.checkCancellation()
             let trimmed = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
             guard trimmed.hasPrefix("data:") else { continue }
             let payload = trimmed.dropFirst(5).trimmingCharacters(in: .whitespaces)
             guard let data = payload.data(using: .utf8),
-                  let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-                  (obj["type"] as? String) == "content_block_delta",
+                  let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { continue }
+            if requireComplete, let type = obj["type"] as? String {
+                if type == "message_stop" { complete = true; break }
+                let delta = obj["delta"] as? [String: Any]
+                if type == "error" || delta?["stop_reason"] as? String == "max_tokens" { throw URLError(.badServerResponse) }
+            }
+            guard (obj["type"] as? String) == "content_block_delta",
                   let delta = obj["delta"] as? [String: Any],
                   (delta["type"] as? String) == "text_delta",
                   let text = delta["text"] as? String,
@@ -451,6 +455,7 @@ enum PiRuntime {
             emittedAnyText = true
             emit(text)
         }
+        if requireComplete && !complete { throw URLError(.networkConnectionLost) }
         guard emittedAnyText else { throw ReasoningRouterError.emptyResponse }
     }
 }

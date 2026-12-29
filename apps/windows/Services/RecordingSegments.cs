@@ -23,20 +23,25 @@ internal static class RecordingSegments
         string.IsNullOrEmpty(next) ? existing : string.IsNullOrEmpty(existing) ? next :
             JsonSerializer.Serialize(Read(existing).Append(next));
 
-    public static void Delete(string directory, string sessionId, string value, Action clearRecord)
+    public static void Delete(string directory, string sessionId, string value, Action clearRecord,
+        IEnumerable<string>? otherPlaylists = null)
     {
         var paths = Read(value);
+        var shared = (otherPlaylists ?? Array.Empty<string>()).SelectMany(Read).Select(Path.GetFullPath)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var owned = new List<string>();
         foreach (var path in paths)
         {
             var name = Path.GetFileNameWithoutExtension(path);
             var validName = name == sessionId || (name.StartsWith(sessionId + "-", StringComparison.Ordinal) &&
                 Guid.TryParseExact(name[(sessionId.Length + 1)..], "N", out _));
-            if (!validName || !Guid.TryParse(sessionId, out _) || Path.GetExtension(path) != ".wav" ||
-                !string.Equals(Path.GetDirectoryName(Path.GetFullPath(path)), Path.GetFullPath(directory), StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException();
+            var full = Path.GetFullPath(path);
+            if (validName && Guid.TryParse(sessionId, out _) && Path.GetExtension(path) == ".wav" &&
+                string.Equals(Path.GetDirectoryName(full), Path.GetFullPath(directory), StringComparison.OrdinalIgnoreCase) &&
+                !shared.Contains(full)) owned.Add(full);
         }
         // File.Delete is idempotent for already-removed files; errors keep the playlist for retry.
-        foreach (var path in paths) File.Delete(path);
+        foreach (var path in owned) File.Delete(path);
         clearRecord();
     }
 }

@@ -10,6 +10,10 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+CLI_VERSIONS = {
+    "apps/macos/Sources/TallyMeetingCore/MeetingCLIAndMCPCore.swift": 'public static let cliVersion = "',
+    "apps/windows/Services/LocalMcpServer.cs": 'public const string Version = "',
+}
 
 SEMVER_RE = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?$")
 
@@ -55,6 +59,9 @@ def update_plist_version(path: Path, version: str, build: int) -> None:
 
 def apply_version(version: str, major: int, minor: int, patch: int, build: int) -> None:
     update_plist_version(ROOT / "apps/macos/Resources/Info.plist", version, build)
+    for path, prefix in CLI_VERSIONS.items():
+        replace_exact_count(ROOT / path, re.compile(re.escape(prefix) + '[^"]+"'),
+                            f'{prefix}{version}"', 1, "CLI version")
     for csproj_rel in (
         "apps/windows/TallyMeeting.csproj",
     ):
@@ -114,6 +121,9 @@ def check_versions() -> list[str]:
         return errors
 
     expected_file_ver = f"{major}.{minor}.{patch}.{build}"
+    for path, prefix in CLI_VERSIONS.items():
+        if f'{prefix}{version}"' not in (ROOT / path).read_text(encoding="utf-8"):
+            errors.append(f"{path} CLI version mismatch (expected {version})")
     for csproj_rel in (
         "apps/windows/TallyMeeting.csproj",
     ):
@@ -122,6 +132,8 @@ def check_versions() -> list[str]:
             errors.append(f"{csproj_rel} <Version> mismatch (expected {version})")
         if f"<FileVersion>{expected_file_ver}</FileVersion>" not in csproj:
             errors.append(f"{csproj_rel} <FileVersion> mismatch (expected {expected_file_ver})")
+        if f"<AssemblyVersion>{major}.{minor}.{patch}.0</AssemblyVersion>" not in csproj:
+            errors.append(f"{csproj_rel} <AssemblyVersion> mismatch")
 
     for iss_rel in (
         "apps/windows/installer/TallyMeeting.iss",

@@ -5,6 +5,7 @@ import TallySharedUI
 
 public struct PersistedMeetingState: Codable, Sendable, Equatable {
     public var listenConfig: ListenSettingsConfig = ListenSettingsConfig()
+    public var managedConsent: [String: MeetingCloudConsent] = [:]
     public var stealthEnabled: Bool = true
     public var stealthInScreenShare: Bool {
         get { stealthEnabled }
@@ -15,7 +16,9 @@ public struct PersistedMeetingState: Codable, Sendable, Equatable {
     public var appLanguage: AppLanguage = .system
     public var dockPresenceMode: DockPresenceMode = .alwaysInDock
     public var autoDetectMeetingsEnabled: Bool = true
-    public var autoStopMeetingAfterSilenceMinutes: Int = 15
+    public var detectionApps = Set(MeetingCallApp.allCases)
+    public var detectionNotifications = false
+    public var detectionShortcut = false
     public var calendarSyncEnabled: Bool = false
     public var selectedCalendarIDs: [String] = []
     public var launchAtLogin: Bool = false
@@ -25,13 +28,17 @@ public struct PersistedMeetingState: Codable, Sendable, Equatable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         listenConfig = try c.decodeIfPresent(ListenSettingsConfig.self, forKey: .listenConfig) ?? ListenSettingsConfig()
+        managedConsent = try c.decodeIfPresent([String: MeetingCloudConsent].self, forKey: .managedConsent) ?? [:]
         stealthEnabled = try c.decodeIfPresent(Bool.self, forKey: .stealthEnabled) ?? true
         appearanceMode = try c.decodeIfPresent(AppAppearanceMode.self, forKey: .appearanceMode) ?? .system
         visualThemePreset = try c.decodeIfPresent(VisualThemePreset.self, forKey: .visualThemePreset) ?? .cloudAzure
         appLanguage = try c.decodeIfPresent(AppLanguage.self, forKey: .appLanguage) ?? .system
         dockPresenceMode = try c.decodeIfPresent(DockPresenceMode.self, forKey: .dockPresenceMode) ?? .alwaysInDock
         autoDetectMeetingsEnabled = try c.decodeIfPresent(Bool.self, forKey: .autoDetectMeetingsEnabled) ?? true
-        autoStopMeetingAfterSilenceMinutes = try c.decodeIfPresent(Int.self, forKey: .autoStopMeetingAfterSilenceMinutes) ?? 15
+        let excluded = Set(listenConfig.callDetectExcludedBundleIDs.compactMap { MeetingCallApp.resolve(bundleID: $0) })
+        detectionApps = try c.decodeIfPresent(Set<MeetingCallApp>.self, forKey: .detectionApps) ?? Set(MeetingCallApp.allCases).subtracting(excluded)
+        detectionNotifications = try c.decodeIfPresent(Bool.self, forKey: .detectionNotifications) ?? false
+        detectionShortcut = try c.decodeIfPresent(Bool.self, forKey: .detectionShortcut) ?? false
         calendarSyncEnabled = try c.decodeIfPresent(Bool.self, forKey: .calendarSyncEnabled) ?? false
         selectedCalendarIDs = try c.decodeIfPresent([String].self, forKey: .selectedCalendarIDs) ?? []
         launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? false
@@ -41,6 +48,8 @@ public struct PersistedMeetingState: Codable, Sendable, Equatable {
 public enum MeetingMainSection: String, CaseIterable, Identifiable {
     case meetingAndQA
     case knowledgeAndHistory
+    case followUps
+    case insights
     case settings
 
     public var id: String { rawValue }
@@ -49,6 +58,8 @@ public enum MeetingMainSection: String, CaseIterable, Identifiable {
         switch self {
         case .meetingAndQA: return "工作台"
         case .knowledgeAndHistory: return "历史与知识"
+        case .followUps: return followText("title")
+        case .insights: return insightText("title")
         case .settings: return "设置"
         }
     }
@@ -57,6 +68,8 @@ public enum MeetingMainSection: String, CaseIterable, Identifiable {
         switch self {
         case .meetingAndQA: return "waveform.and.mic"
         case .knowledgeAndHistory: return "books.vertical"
+        case .followUps: return "checklist"
+        case .insights: return "chart.bar.doc.horizontal"
         case .settings: return "gearshape"
         }
     }
@@ -142,6 +155,64 @@ public final class MeetingAppState {
         cloudAccount.isFeatureEnabled && cloudAccount.isAuthenticated && cloudAccount.isPro
     }
 
+    var managedAccountID: String? {
+        guard hasMeetingCloudProAccess, !cloudAccount.isOfflineGraceMode,
+              let id = cloudAccount.user?.id, !id.isEmpty, cloudAccount.config.cloudURL == MeetingCloudTransport.cloud,
+              MeetingCloudEndpoint.origin(cloudAccount.config.cloudURL) != nil else { return nil }
+        return cloudAccount.config.cloudURL + "#" + id
+    }
+    private var catalogOwner: String?
+    private(set) var lastManagedCharge: Int?
+    private var catalogSnapshot: MeetingCloudCatalog?
+    private var catalogGeneration = 0
+    var managedCatalog: MeetingCloudCatalog? { catalogOwner == managedAccountID ? catalogSnapshot : nil }
+    var managedConsent: MeetingCloudConsent {
+        guard let id = managedAccountID else { return .init() }
+        return persisted.managedConsent[id] ?? .init()
+    }
+    var usesManagedSTT: Bool { managedConsent.stt && managedCatalog?.available("tally-stt-realtime") == true }
+    var canUseManagedAI: Bool { managedCatalog?.available("tally-fast") == true || managedCatalog?.available("tally-pro") == true }
+    var usesManagedAI: Bool { managedConsent.ai && canUseManagedAI }
+
+    func setManagedConsent(_ value: MeetingCloudConsent) {
+        guard let id = managedAccountID else { return }
+        let previous = managedConsent
+        persisted.managedConsent[id] = value
+        if previous.ai && !value.ai { standaloneListenCoordinator?.revokeManagedAI() }
+        if previous.stt && !value.stt { standaloneListenCoordinator?.revokeManagedSpeech() }
+        persistNow()
+    }
+
+    func refreshManagedCatalog() async {
+        catalogGeneration &+= 1
+        let generation = catalogGeneration
+        if catalogOwner != managedAccountID {
+            lastManagedCharge = nil
+            if let owner = catalogOwner, persisted.managedConsent[owner]?.ai == true {
+                standaloneListenCoordinator?.revokeManagedAI()
+            }
+            standaloneListenCoordinator?.revokeManagedSpeech()
+            catalogSnapshot = nil
+            catalogOwner = managedAccountID
+        }
+        guard let owner = managedAccountID else { return }
+        do {
+            let catalog = try await MeetingCloudTransport.fetchCatalog(token: cloudAccount.currentAccessTokenSnapshot())
+            guard generation == catalogGeneration, owner == managedAccountID else { return }
+            catalogSnapshot = catalog
+        } catch {
+            guard generation == catalogGeneration, !Task.isCancelled else { return }
+            catalogSnapshot = nil
+        }
+    }
+
+    private func managedToken(for model: String) -> String? {
+        let granted = model.hasPrefix("tally-stt-") ? managedConsent.stt : managedConsent.ai
+        guard granted, managedCatalog?.available(model) == true else { return nil }
+        let token = cloudAccount.currentAccessTokenSnapshot()
+        return token.isEmpty ? nil : token
+    }
+
     public var isMeetingSummaryActive: Bool {
         isListenActive && standaloneListenCoordinator?.activeMode.id != "interview"
     }
@@ -203,6 +274,22 @@ public final class MeetingAppState {
         L10n.setOverrideLanguage(loaded.appLanguage)
         self.loginItemStatus = loginItemManager.status
 
+        MeetingCloudTransport.onCharge = { [weak self] token, credits in
+            guard let self, let owner = self.managedAccountID, owner == self.catalogOwner,
+                  self.cloudAccount.currentAccessTokenSnapshot() == token else { return }
+            self.lastManagedCharge = credits
+        }
+        cloudAccount.onCloudSessionCleared = { [weak self] in
+            guard let self else { return }
+            if let owner = self.catalogOwner, self.persisted.managedConsent[owner]?.ai == true {
+                self.standaloneListenCoordinator?.revokeManagedAI()
+            }
+            self.standaloneListenCoordinator?.revokeManagedSpeech()
+            self.catalogOwner = nil
+            self.lastManagedCharge = nil
+            self.catalogSnapshot = nil
+            self.catalogGeneration &+= 1
+        }
         cloudAccount.startBackgroundLifecycle()
         refreshCalendarConfig()
     }
@@ -241,7 +328,7 @@ public final class MeetingAppState {
         let config = persisted.listenConfig
         if config.requiresSystemAudio && !permissionManager.hasScreenRecordingAccess() { return true }
         if config.requiresMicrophone && !permissionManager.hasMicrophoneAccess() { return true }
-        if config.requiresAppleSpeech && !permissionManager.hasSpeechRecognitionAccess() { return true }
+        if !usesManagedSTT && config.requiresAppleSpeech && !permissionManager.hasSpeechRecognitionAccess() { return true }
         return false
     }
 
@@ -292,18 +379,15 @@ public final class MeetingAppState {
                 self.schedulePersist()
             }
         )
-        coord.setSilenceAutoStopMinutesProvider { [weak self] in
-            self?.persisted.autoStopMeetingAfterSilenceMinutes ?? 15
+        coord.managedTokenProvider = { [weak self] model in self?.managedToken(for: model) }
+        coord.onManagedUsage = { [weak self] remaining, warning in
+            guard let self, let owner = self.managedAccountID, self.catalogOwner == owner else { return }
+            self.catalogSnapshot?.credits.monthly_remaining = remaining
+            self.catalogSnapshot?.credits.daily_warning = warning
         }
-        coord.cloudManagedAIConfigProvider = { [weak self] in
-            guard let self,
-                  self.hasMeetingCloudProAccess,
-                  !self.cloudAccount.managedAIBaseURL.isEmpty else {
-                return nil
-            }
-            let token = self.cloudAccount.currentAccessTokenSnapshot()
-            guard !token.isEmpty else { return nil }
-            return (baseURL: self.cloudAccount.managedAIBaseURL, apiKey: token)
+        coord.onAICallCompleted = { [weak self] in
+            guard self?.managedConsent.ai == true || self?.managedConsent.stt == true else { return }
+            Task { await self?.refreshManagedCatalog() }
         }
         coord.onResumeFromHistory = { [weak self] in self?.openActiveListenDrawer() }
         standaloneListenCoordinator = coord
@@ -385,33 +469,44 @@ public final class MeetingAppState {
 
     public func refreshCalendarConfig() {
         calendarService.configure(
-            enabled: persisted.calendarSyncEnabled && permissionManager.hasCalendarAccess(),
+            enabled: persisted.autoDetectMeetingsEnabled && persisted.calendarSyncEnabled && permissionManager.hasCalendarAccess(),
             selectedCalendarIdentifiers: persisted.selectedCalendarIDs,
             preAlertMinutes: 5
         )
         meetingDetector.configure(
             enabled: persisted.autoDetectMeetingsEnabled,
-            preAlertMinutes: 5,
+            allowed: persisted.detectionApps,
             calendarService: calendarService,
-            autoRecordCountdownEnabled: persisted.listenConfig.callAutoRecordCountdownEnabled,
-            autoStopOnMicRelease: persisted.listenConfig.callAutoStopOnMicRelease,
-            excludedBundleIDs: persisted.listenConfig.callDetectExcludedBundleIDs,
-            isListeningProvider: { [weak self] in
-                guard let coord = self?.standaloneListenCoordinator else { return false }
-                return coord.isPaused || !coord.canStartRecording
+            notifications: persisted.detectionNotifications,
+            hotkey: persisted.detectionShortcut,
+            recording: { [weak self] in
+                guard let self, self.isListenActive else { return nil }
+                return self.standaloneListenCoordinator?.currentSessionID
             },
-            onAutoStartTriggered: { [weak self] banner in
-                guard let self, let coord = self.resolveListenHubCoordinator(), coord.canStartRecording, !coord.isPaused else { return }
-                if let item = banner.meetingItem {
-                    coord.applyCalendarMeetingContext(item, preBrief: self.calendarService.buildPreBriefMarkdown(for: item))
-                }
-                self.toggleDualLineListen(modeID: "meeting")
+            canPresent: { [weak self] in
+                guard let self, !self.cloudAccount.requiresLoginGate else { return false }
+                guard let coord = self.standaloneListenCoordinator else { return true }
+                return coord.isListening || (coord.canStartRecording && !coord.isPaused)
             },
-            onCallMicReleased: { [weak self] in
-                guard let self, self.isListenActive else { return }
-                self.standaloneListenCoordinator?.stopAndSummarize()
-            }
+            start: { [weak self] in self?.startDetectedMeeting() },
+            show: { [weak self] in self?.onShowMainWindow?(.meetingAndQA, nil) }
         )
+    }
+
+    func startDetectedMeeting() {
+        guard !cloudAccount.requiresLoginGate else { onShowMainWindow?(.meetingAndQA, nil); return }
+        guard let coord = resolveListenHubCoordinator() else { return }
+        guard coord.canStartRecording, !coord.isPaused else {
+            openActiveListenDrawer()
+            return
+        }
+        if let banner = meetingDetector.pendingMeetingSuggestion, !banner.ending {
+            if let item = banner.meetingItem {
+                coord.applyCalendarMeetingContext(item, preBrief: calendarService.buildPreBriefMarkdown(for: item))
+            }
+            meetingDetector.dismissCurrentSuggestion()
+        }
+        toggleDualLineListen(modeID: "meeting")
     }
 
     public func isAppleIntelligenceReady() -> Bool {
@@ -420,16 +515,15 @@ public final class MeetingAppState {
 
     public func testListenConnection() async -> (ok: Bool, message: String) {
         let cfg = persisted.listenConfig
-        if cfg.preferredProvider == .openAICompatible,
-           cfg.useTallyCloudManagedAI,
-           hasMeetingCloudProAccess,
-           !cloudAccount.managedAIBaseURL.isEmpty {
-            let token = cloudAccount.currentAccessTokenSnapshot()
-            if !token.isEmpty {
-                var managedCfg = cfg
-                managedCfg.openAIBaseURL = cloudAccount.managedAIBaseURL
-                return await reasoningRouter.testConnection(config: managedCfg, apiKey: token)
-            }
+        let model = managedCatalog?.available("tally-fast") == true ? "tally-fast" : "tally-pro"
+        if let token = managedToken(for: model) {
+            var managed = cfg
+            managed.preferredProvider = .openAICompatible
+            managed.openAIBaseURL = cloudAccount.managedAIBaseURL
+            managed.openAIModel = model
+            let result = await reasoningRouter.testConnection(config: managed, apiKey: token)
+            await refreshManagedCatalog()
+            return result
         }
         let key = cfg.resolvedOpenAIAPIKey(for: cfg.aiProviderPresetID)
         return await reasoningRouter.testConnection(config: cfg, apiKey: key)
@@ -548,6 +642,8 @@ public final class MeetingAppState {
 
     public func shutdown() {
         persistNow()
+        meetingDetector.stop()
+        calendarService.stop()
         cloudAccount.stopBackgroundLifecycle()
         standaloneListenCoordinator?.stopListening()
     }

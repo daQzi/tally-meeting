@@ -35,6 +35,7 @@ struct MeetingAndQAHomeView: View {
     }
 
     private var sttEngineDisplayName: String {
+        if appState.usesManagedSTT { return "Tally Cloud" }
         switch appState.persisted.listenConfig.sttEngine {
         case .appleNative: return "Apple 原生"
         case .localONNX: return "本机离线 ONNX"
@@ -43,7 +44,7 @@ struct MeetingAndQAHomeView: View {
     }
 
     private var aiProviderDisplayName: String {
-        appState.persisted.listenConfig.preferredProvider.displayName
+        appState.usesManagedAI ? "Tally Cloud" : appState.persisted.listenConfig.preferredProvider.displayName
     }
 
     var body: some View {
@@ -90,11 +91,12 @@ struct MeetingAndQAHomeView: View {
         let screenOK = appState.permissionManager.hasScreenRecordingAccess()
         let micOK = appState.permissionManager.hasMicrophoneAccess()
         let speechOK = appState.permissionManager.hasSpeechRecognitionAccess()
-        let needsSpeech = appState.persisted.listenConfig.sttEngine == .appleNative
+        let config = appState.persisted.listenConfig
+        let needsSpeech = !appState.usesManagedSTT && config.requiresAppleSpeech
 
         var missing: [String] = []
-        if !screenOK { missing.append("录屏与系统录音") }
-        if appState.persisted.listenConfig.micDualTrackEnabled && !micOK { missing.append("麦克风") }
+        if config.requiresSystemAudio && !screenOK { missing.append("录屏与系统录音") }
+        if config.requiresMicrophone && !micOK { missing.append("麦克风") }
         if needsSpeech && !speechOK { missing.append("语音识别") }
 
         return HStack(spacing: 12) {
@@ -134,35 +136,42 @@ struct MeetingAndQAHomeView: View {
                     Text(banner.title)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(paper.ink)
-                    if let countdown = appState.meetingDetector.autoStartCountdownRemaining {
-                        Text("\(countdown)s 后自动开录")
-                            .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
-                            .foregroundStyle(paper.meetingAccentInk)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(paper.meetingAccent, in: Capsule())
-                    }
+
                 }
                 Text(banner.subtitle)
                     .font(.system(size: 11))
                     .foregroundStyle(paper.secondary)
             }
             Spacer(minLength: 8)
-            Button("取消") {
+            if !banner.ending, let item = banner.meetingItem, !item.seriesID.isEmpty, let coord = activeCoordinator {
+                Button(followText("brief")) {
+                    _ = coord.createBlankMeetingSession(title: item.title, seriesID: item.seriesID)
+                    coord.requestedNoteSubtab = "followUps"
+                    appState.requestedHubSection = .pastMeetings
+                    appState.selectedMainSection = .knowledgeAndHistory
+                }
+                .buttonStyle(DingPinButtonStyle(.secondary, size: .compact, palette: palette))
+            }
+            Button(detectionText(banner.ending ? "continue" : "ignore")) {
                 appState.meetingDetector.dismissCurrentSuggestion()
             }
             .buttonStyle(DingPinButtonStyle(.subtle, size: .compact, palette: palette))
-            Button("立即开始") {
-                appState.meetingDetector.cancelAutoCountdown()
-                guard activeCoordinator?.isPaused != true, activeCoordinator?.canStartRecording != false else { return }
-                if let item = banner.meetingItem, let coord = activeCoordinator {
-                    coord.applyCalendarMeetingContext(item, preBrief: appState.calendarService.buildPreBriefMarkdown(for: item))
+            if !banner.ending {
+                Button(detectionText("later")) { appState.meetingDetector.snooze() }
+                    .buttonStyle(DingPinButtonStyle(.secondary, size: .compact, palette: palette))
+            }
+            Button(detectionText(banner.ending ? "stop" : "start")) {
+                if banner.ending {
+                    appState.meetingDetector.dismissCurrentSuggestion()
+                    guard let active = appState.standaloneListenCoordinator, active.isListening,
+                          banner.recordingID == active.currentSessionID else { return }
+                    active.endWorkspaceSession()
+                } else {
+                    appState.startDetectedMeeting()
                 }
-                appState.meetingDetector.dismissCurrentSuggestion()
-                appState.toggleDualLineListen(modeID: "meeting")
             }
             .buttonStyle(DingPinButtonStyle(.primary, size: .compact, palette: palette))
-            .disabled(activeCoordinator?.isPaused == true || activeCoordinator?.canStartRecording == false)
+            .disabled(!banner.ending && (activeCoordinator?.isPaused == true || activeCoordinator?.canStartRecording == false))
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)

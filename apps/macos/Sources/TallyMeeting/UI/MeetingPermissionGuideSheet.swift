@@ -34,7 +34,7 @@ struct MeetingPermissionGuideSheet: View {
     private var needsSystemAudio: Bool { appState.persisted.listenConfig.requiresSystemAudio }
     private var screenGranted: Bool { !needsSystemAudio || canCaptureSystemAudio }
     private var needsMic: Bool { appState.persisted.listenConfig.requiresMicrophone }
-    private var needsAppleSpeech: Bool { appState.persisted.listenConfig.requiresAppleSpeech }
+    private var needsAppleSpeech: Bool { !appState.usesManagedSTT && appState.persisted.listenConfig.requiresAppleSpeech }
 
     private var allPromptablesReady: Bool {
         (!needsMic || micGranted) && (!needsAppleSpeech || speechGranted)

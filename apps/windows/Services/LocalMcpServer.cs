@@ -13,7 +13,7 @@ namespace DingPin.Windows.Services;
 /// </summary>
 public sealed class LocalMcpServer
 {
-    public const string Version = "0.2.0";
+    public const string Version = "0.5.0";
     private readonly LocalMeetingStore _store;
     private readonly string? _scopedMeetingId;
 

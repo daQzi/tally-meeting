@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading.Channels;
+using DingPin.Windows.Meeting.Services;
 using NAudio.CoreAudioApi;
 using NAudio.CoreAudioApi.Interfaces;
 using NAudio.Wave;
@@ -151,7 +152,8 @@ internal sealed class LocalSpeechCapture
         if (segment.IsFinal) Fail(new InvalidOperationException("识别积压，已停止录音，末尾可能不完整。请改用轻量模型。"));
     }
 
-    private void Start(WasapiCapture source, SpeechSegmenter segmenter, bool isMic, DualTrackWavRecorder? recorder)
+    private void Start(WasapiCapture source, SpeechSegmenter segmenter, bool isMic, DualTrackWavRecorder? recorder,
+        CloudRealtimeTrack? track)
     {
         // Shared-mode WASAPI does channel mixing and rate conversion with AutoConvertPcm.
         source.WaveFormat = new WaveFormat(SpeechSegmenter.Rate, 16, 1);
@@ -160,8 +162,9 @@ internal sealed class LocalSpeechCapture
             if (e.BytesRecorded == 0) return;
             var span = MemoryMarshal.Cast<byte, short>(e.Buffer.AsSpan(0, e.BytesRecorded));
             recorder?.WriteTrack(isMic, span);
-            lock (segmenter)
-                segmenter.Feed(span, _clock.Elapsed.TotalSeconds);
+            var now = _clock.Elapsed.TotalSeconds;
+            track?.Feed(span, now);
+            lock (segmenter) segmenter.Feed(span, now);
         };
         source.RecordingStopped += (_, e) =>
         {
@@ -174,35 +177,94 @@ internal sealed class LocalSpeechCapture
     }
 
     public async Task<bool> RunAsync(LocalSpeechModel model, string terms, bool microphone, bool meeting, bool autoFinish,
-        Action started, Action stopping, Action<SpeechSegment, string> publish, ulong? window = null, string? recordingOutputPath = null)
+        Action started, Action stopping, Action<SpeechSegment, string> publish, ulong? window = null, string? recordingOutputPath = null,
+        MeetingCloudApi? managed = null, Action<bool>? fallback = null, Action? usageChanged = null)
     {
-        using var recognizer = model.Open(terms);
+        using var recognizer = managed == null ? model.Open(terms) : null;
         if (_stop.Task.IsCompleted) return false;
-        var output = new SpeechSegmenter("Remote", meeting, Enqueue);
-        var mic = new SpeechSegmenter("Me", meeting, Enqueue);
+        using var watcher = window.HasValue ? null : new WasapiDeviceChangeWatcher(() => Interlocked.Exchange(ref _rebindRequested, 1));
         using var recorder = string.IsNullOrWhiteSpace(recordingOutputPath)
             ? null
             : new DualTrackWavRecorder(recordingOutputPath, microphone);
+        var localAvailable = managed == null || model.Installed;
+        var local = managed == null;
+        var switching = new object();
+        var buffered = new Queue<SpeechSegment>();
+        CloudRealtimeTrack? outputTrack = null, micTrack = null;
+        void DecodeLocal(SpeechSegment job)
+        {
+            var track = job.Speaker == "Me" ? micTrack : outputTrack;
+            if (track == null) { Enqueue(job); return; }
+            var skip = (int)Math.Clamp(Math.Round((track.LastFinalEnd - job.Start) * SpeechSegmenter.Rate), 0, job.Samples.Length);
+            if (skip < job.Samples.Length)
+                Enqueue(skip == 0 ? job : job with { Start = track.LastFinalEnd, Samples = job.Samples[skip..] });
+        }
+        void Route(SpeechSegment job)
+        {
+            lock (switching)
+            {
+                if (!localAvailable) return;
+                if (local) DecodeLocal(job);
+                else if (job.IsFinal && job.Samples.Length != 0)
+                {
+                    buffered.Enqueue(job);
+                    while (buffered.Count > 12) buffered.Dequeue();
+                }
+            }
+        }
+        void SwitchToLocal()
+        {
+            lock (switching)
+            {
+                if (local) return;
+                local = true;
+                outputTrack?.Abort();
+                micTrack?.Abort();
+                fallback?.Invoke(localAvailable);
+                while (buffered.TryDequeue(out var job)) DecodeLocal(job);
+            }
+        }
+        void PublishCloud(SpeechSegment job, string text)
+        {
+            lock (switching) { if (!local) publish(job, text); }
+        }
+        var output = new SpeechSegmenter("Remote", meeting, Route);
+        var mic = new SpeechSegmenter("Me", meeting, Route);
+        if (managed != null)
+        {
+            var meetingId = Guid.NewGuid().ToString();
+            outputTrack = new CloudRealtimeTrack(managed, meetingId, "window", terms, PublishCloud, SwitchToLocal, usageChanged);
+            if (microphone) micTrack = new CloudRealtimeTrack(managed, meetingId, "mic", terms, PublishCloud, SwitchToLocal, usageChanged);
+        }
         var idle = false;
         var decode = Task.Run(async () =>
         {
+            SherpaOnnx.OfflineRecognizer? backup = null;
             try
             {
                 await foreach (var job in _queue.Reader.ReadAllAsync())
                 {
                     if (job.IsFinal || Volatile.Read(ref _pending) == 1)
                     {
-                        var text = job.Samples.Length == 0 ? "" : LocalSpeechModel.Decode(recognizer, job.Samples);
+                        var text = job.Samples.Length == 0 ? "" : LocalSpeechModel.Decode(recognizer ?? (backup ??= model.Open(terms)), job.Samples);
                         publish(job, text);
                     }
                     Interlocked.Decrement(ref _pending);
                 }
             }
-            catch (Exception e) { Fail(e); }
+            catch (Exception e)
+            {
+                if (managed == null) Fail(e);
+                else
+                {
+                    lock (switching) localAvailable = false;
+                    fallback?.Invoke(false);
+                }
+            }
+            finally { backup?.Dispose(); }
         });
         WasapiLoopbackCapture? systemAudio = null;
         WasapiCapture? microphoneAudio = null;
-        using var watcher = window.HasValue ? null : new WasapiDeviceChangeWatcher(() => Interlocked.Exchange(ref _rebindRequested, 1));
         try
         {
             using var samples = new AutoResetEvent(false);
@@ -215,8 +277,8 @@ internal sealed class LocalSpeechCapture
                 try { microphoneAudio?.StopRecording(); microphoneAudio?.Dispose(); } catch { }
                 systemAudio = window.HasValue ? null : new WasapiLoopbackCapture();
                 microphoneAudio = microphone ? new WasapiCapture() : null;
-                if (systemAudio != null) Start(systemAudio, output, isMic: false, recorder);
-                if (microphoneAudio != null) Start(microphoneAudio, mic, isMic: true, recorder);
+                if (systemAudio != null) Start(systemAudio, output, isMic: false, recorder, outputTrack);
+                if (microphoneAudio != null) Start(microphoneAudio, mic, isMic: true, recorder, micTrack);
             }
 
             _clock.Start();
@@ -227,7 +289,7 @@ internal sealed class LocalSpeechCapture
                 if (microphone)
                 {
                     microphoneAudio = new WasapiCapture();
-                    Start(microphoneAudio, mic, isMic: true, recorder);
+                    Start(microphoneAudio, mic, isMic: true, recorder, micTrack);
                 }
             }
             else
@@ -238,6 +300,7 @@ internal sealed class LocalSpeechCapture
 
             while (!_stop.Task.IsCompleted)
             {
+                if (managed != null && !managed.IsCurrent) SwitchToLocal();
                 if (Interlocked.Exchange(ref _rebindRequested, 0) == 1 && app == null && !_stop.Task.IsCompleted)
                 {
                     await Task.Delay(350);
@@ -270,8 +333,17 @@ internal sealed class LocalSpeechCapture
             stopping();
             output.Flush();
             mic.Flush();
-            _queue.Writer.Complete();
-            await decode;
+            try
+            {
+                await Task.WhenAll(outputTrack?.FinishAsync() ?? Task.CompletedTask, micTrack?.FinishAsync() ?? Task.CompletedTask);
+            }
+            finally
+            {
+                outputTrack?.Dispose();
+                micTrack?.Dispose();
+                _queue.Writer.Complete();
+                await decode;
+            }
         }
         if (_error != null) throw _error;
         return idle;
