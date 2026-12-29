@@ -57,7 +57,13 @@ public static class BrushedReelTokens
         Color SelectedViolet,
         Color MeetingAccent,
         Color MeetingAccentSoft,
-        Color MeetingAccentInk);
+        Color MeetingAccentInk,
+        Color ProGold,
+        Color ProGoldBright,
+        Color ProGoldBg,
+        Color ProGoldBgEnd,
+        Color ProGoldInk,
+        Color ProGoldBorder);
 
     public static readonly Palette Light = new(
         Color.FromArgb(255, 244, 245, 247),
@@ -111,7 +117,13 @@ public static class BrushedReelTokens
         Color.FromArgb(255, 79, 91, 213),
         Color.FromArgb(255, 15, 138, 108),
         Color.FromArgb(255, 230, 246, 241),
-        Color.FromArgb(255, 11, 110, 85));
+        Color.FromArgb(255, 11, 110, 85),
+        Color.FromArgb(255, 184, 130, 18),
+        Color.FromArgb(255, 217, 164, 54),
+        Color.FromArgb(255, 254, 246, 224),
+        Color.FromArgb(255, 247, 227, 172),
+        Color.FromArgb(255, 122, 82, 0),
+        Color.FromArgb(255, 212, 162, 55));
 
     public static readonly Palette Dark = new(
         Color.FromArgb(255, 20, 21, 24),
@@ -165,7 +177,13 @@ public static class BrushedReelTokens
         Color.FromArgb(255, 124, 137, 255),
         Color.FromArgb(255, 45, 212, 168),
         Color.FromArgb(255, 19, 46, 40),
-        Color.FromArgb(255, 94, 234, 212));
+        Color.FromArgb(255, 94, 234, 212),
+        Color.FromArgb(255, 240, 198, 96),
+        Color.FromArgb(255, 250, 217, 128),
+        Color.FromArgb(255, 45, 35, 16),
+        Color.FromArgb(255, 62, 47, 20),
+        Color.FromArgb(255, 247, 213, 126),
+        Color.FromArgb(255, 212, 162, 55));
 
     public const int Margin = 16;
     public const int StripPadding = 16;

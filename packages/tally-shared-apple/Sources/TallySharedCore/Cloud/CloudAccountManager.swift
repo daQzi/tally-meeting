@@ -121,7 +121,30 @@ public struct DesktopCloudOrderResponse: Codable, Sendable, Equatable {
     }
 }
 
-/// Manages native Tally Cloud authentication (`tally-cloud` password API),
+public enum CloudBrowserProvider: String, CaseIterable, Sendable {
+    case google, github, linuxdo
+
+    public var name: String {
+        switch self {
+        case .google: "Google"
+        case .github: "GitHub"
+        case .linuxdo: "LINUX DO"
+        }
+    }
+}
+
+public struct CloudLoginMethods: Decodable, Sendable {
+    public let password: Bool
+    public let email: Bool
+    private let email_password: Bool?
+    private let oauth: [String]
+    public var emailPassword: Bool { email_password == true }
+    public var providers: [CloudBrowserProvider] { CloudBrowserProvider.allCases.filter { oauth.contains($0.rawValue) } }
+
+    static let legacy = Self(password: true, email: false, email_password: false, oauth: [])
+}
+
+/// Manages native Tally Cloud authentication,
 /// live Free/Pro entitlements, dynamic coordinator/direct-domain routing, V1 Pro redemption codes,
 /// device/host sync, and 55s Pro relay leases.
 @Observable
@@ -137,7 +160,9 @@ public final class CloudAccountManager {
     public private(set) var relayToken: RelayTokenResponse?
     public private(set) var syncedDevices: [CloudDeviceItem] = []
     public private(set) var offers: [DesktopCloudOfferItem] = []
+    public private(set) var redemptionPortal: DesktopRedemptionPortalConfig = DesktopRedemptionPortalConfig()
     public private(set) var activeCheckoutOrder: DesktopCloudOrderResponse?
+    public var pendingDeepLinkRedeemCode: String?
     public var epayOffers: [DesktopCloudOfferItem] { offers.filter(\.isEpay) }
     public private(set) var maxBoundHosts: Int = 1
     public private(set) var activeHostCount: Int = 0
@@ -158,6 +183,9 @@ public final class CloudAccountManager {
     public var qrTicket: String = ""
     public var qrURI: String = ""
     public var otpChallengeID: String = ""
+    public private(set) var loginMethods: CloudLoginMethods = .legacy
+    public private(set) var otpRetryAt = Date.distantPast
+    private var loginGeneration: UInt64 = 0
 
     public var onRelayTokenUpdated: (@MainActor (RelayTokenResponse?) -> Void)?
     public var onCloudNetworkConfigUpdated: (@MainActor (CloudNetworkConfig) -> Void)?
@@ -171,6 +199,8 @@ public final class CloudAccountManager {
     private var accessToken: String = ""
     private var refreshToken: String = ""
     private var currentRelayTicket: String = ""
+    private var renewingRelay = false
+    private enum RelayFailure: Error { case expired, paused }
     private var isSelfRegisteringHost: Bool = false
     private var lastSelfRegisteredFingerprint: String = ""
     private var dismissedHostQuotaPrompt: Bool = false
@@ -274,7 +304,12 @@ public final class CloudAccountManager {
             if self.isHostRunningProvider?() ?? false {
                 await self.sendBoundHostHeartbeatIfBound()
                 if self.entitlementPayload.features.proRelay && !self.boundHostID.isEmpty {
-                    await self.leaseOrRenewHostRelayOnce()
+                    if await self.leaseOrRenewHostRelayOnce() == nil {
+                        // Wi-Fi often finishes re-associating ~1-2s after macOS wake notification.
+                        try? await Task.sleep(for: .seconds(2))
+                        guard !Task.isCancelled, self.isAuthenticated else { return }
+                        _ = await self.leaseOrRenewHostRelayOnce()
+                    }
                 }
             }
             if !self.isActivelyStreamingVideo {
@@ -292,7 +327,82 @@ public final class CloudAccountManager {
         qrPollTask = nil
     }
 
-    // MARK: - Native tally-cloud Auth (Username + Password Register / Login)
+    // MARK: - Account sign-in
+
+    public func loadLoginMethods() async throws {
+        guard requiresLoginGate else { return }
+        do {
+            let methods: CloudLoginMethods = try await requestJSON(
+                method: "GET", path: "/v1/auth/methods", authenticated: false
+            )
+            try Task.checkCancellation()
+            loginMethods = methods
+        } catch CloudAccountError.serverError(404, _) {
+            loginMethods = .legacy
+        }
+    }
+
+    private struct DeviceLogin: Decodable {
+        let token: String
+        let account_id: String
+        let device_id: String
+        let product_id: String?
+        let client_id: String?
+    }
+
+    private var loginDevice: [String: String] {
+        let name = deviceRegistrationProvider?().deviceName ?? ""
+        return [
+            "client_id": "tally.macos", "installation_id": stableInstallationID,
+            "device_name": name.isEmpty ? Host.current().localizedName ?? "Mac" : name,
+            "app_version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.2"
+        ]
+    }
+
+    private func withLogin<T>(_ action: (UInt64) async throws -> T) async throws -> T {
+        try Task.checkCancellation()
+        guard requiresLoginGate, !isBusy else { throw CancellationError() }
+        loginGeneration &+= 1
+        let generation = loginGeneration
+        isBusy = true
+        errorMessage = nil
+        statusMessage = ""
+        defer { if generation == loginGeneration { isBusy = false } }
+        return try await action(generation)
+    }
+
+    public func cancelLogin() {
+        loginGeneration &+= 1
+        isBusy = false
+    }
+
+    private func checkLogin(_ generation: UInt64) throws {
+        try Task.checkCancellation()
+        guard generation == loginGeneration && requiresLoginGate else { throw CancellationError() }
+    }
+
+    private func finishLogin(_ resp: DeviceLogin, displayName: String, generation: UInt64) async throws {
+        try checkLogin(generation)
+        guard !resp.token.isEmpty, !resp.account_id.isEmpty, !resp.device_id.isEmpty,
+              resp.client_id == nil || resp.client_id == "tally.macos",
+              resp.product_id == nil || resp.product_id == "tally" else { throw CloudAccountError.invalidResponse }
+        accessToken = resp.token
+        refreshToken = ""
+        cloudDeviceID = resp.device_id
+        UserDefaults.standard.set(resp.device_id, forKey: cloudDeviceIDKey)
+        let profile = CloudUserProfile(id: resp.account_id, displayName: displayName, identifier: displayName)
+        user = profile
+        persistSession(token: resp.token, user: profile)
+        onCloudAuthContextUpdated?(config.cloudURL, resp.token)
+        statusMessage = "登录成功"
+        await syncAccountStateSilently()
+    }
+
+    public static func validLoginEmail(_ email: String) -> Bool {
+        let parts = email.split(separator: "@", omittingEmptySubsequences: false)
+        return parts.count == 2 && !parts[0].isEmpty && parts[1].contains(".") &&
+            !parts[1].hasPrefix(".") && !parts[1].hasSuffix(".") && !email.contains(where: \.isWhitespace)
+    }
 
     public func registerWithPassword(username: String, password: String) async throws {
         try await authenticatePassword(username: username, password: password, isRegister: true)
@@ -312,7 +422,11 @@ public final class CloudAccountManager {
             throw CloudAccountError.serverError(400, "请输入用户名与密码")
         }
         if isRegister {
-            guard cleanUser.range(of: #"^[a-zA-Z0-9_]{4,32}$"#, options: .regularExpression) != nil else {
+            if loginMethods.emailPassword {
+                guard Self.validLoginEmail(cleanUser) else {
+                    throw CloudAccountError.serverError(422, L10n.tr("cloud.login.invalid_email", default: "请输入有效的邮箱地址。"))
+                }
+            } else if cleanUser.range(of: #"^[a-zA-Z0-9_]{4,32}$"#, options: .regularExpression) == nil {
                 throw CloudAccountError.serverError(422, "用户名需为 4-32 位字母、数字或下划线")
             }
             guard password.count >= 6 && password.count <= 18 else {
@@ -324,69 +438,118 @@ public final class CloudAccountManager {
             }
         }
 
-        struct PasswordAuthReq: Encodable {
-            let username: String
-            let password: String
-            let client_id: String
-            let installation_id: String
-            let device_name: String
-            let app_version: String
+        try await withLogin { generation in
+            var body = loginDevice
+            body["username"] = cleanUser.lowercased()
+            body["password"] = password
+            let resp: DeviceLogin = try await requestJSON(
+                method: "POST", path: isRegister ? "/v1/auth/register" : "/v1/auth/login",
+                body: body, authenticated: false
+            )
+            try await finishLogin(resp, displayName: cleanUser, generation: generation)
         }
-        struct PasswordAuthResp: Decodable {
-            let token: String
-            let expires_at: String?
-            let account_id: String
-            let device_id: String
-            let product_id: String?
-            let client_id: String?
-        }
-
-        isBusy = true
-        errorMessage = nil
-        statusMessage = ""
-        defer { isBusy = false }
-
-        let reg = deviceRegistrationProvider?()
-        let hostName = reg?.deviceName.isEmpty == false ? reg!.deviceName : (Host.current().localizedName ?? "Mac")
-        let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.2"
-
-        let resp: PasswordAuthResp = try await requestJSON(
-            method: "POST",
-            path: isRegister ? "/v1/auth/register" : "/v1/auth/login",
-            body: PasswordAuthReq(
-                username: cleanUser.lowercased(),
-                password: password,
-                client_id: "tally.macos",
-                installation_id: stableInstallationID,
-                device_name: hostName,
-                app_version: appVersion
-            ),
-            authenticated: false
-        )
-
-        accessToken = resp.token
-        refreshToken = ""
-        cloudDeviceID = resp.device_id
-        UserDefaults.standard.set(resp.device_id, forKey: cloudDeviceIDKey)
-        let profile = CloudUserProfile(
-            id: resp.account_id,
-            displayName: cleanUser,
-            identifier: cleanUser
-        )
-        user = profile
-        persistSession(token: resp.token, user: profile)
-        onCloudAuthContextUpdated?(config.cloudURL, resp.token)
-        statusMessage = isRegister ? "注册并登录成功" : "登录成功"
-        await syncAccountStateSilently()
     }
 
-    // Compatibility stubs for legacy OTP/QR callers
     public func sendOTP(identifier: String) async throws -> Int {
-        throw CloudAccountError.serverError(404, "当前云端已启用用户名密码模式，请使用密码登录或注册")
+        let email = identifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard loginMethods.email, Self.validLoginEmail(email) else {
+            throw CloudAccountError.serverError(422, L10n.tr("cloud.login.invalid_email", default: "请输入有效的邮箱地址。"))
+        }
+        guard otpRetryAt <= Date() else {
+            throw CloudAccountError.serverError(429, L10n.tr("cloud.login.rate_limited", default: "请稍后再试。"))
+        }
+        struct Sent: Decodable { let ok: Bool; let retry_after_seconds: Int? }
+        return try await withLogin { generation in
+            let sent: Sent = try await requestJSON(
+                method: "POST", path: "/v1/auth/otp", body: ["email": email, "client_id": "tally.macos"], authenticated: false
+            )
+            try checkLogin(generation)
+            guard sent.ok else { throw CloudAccountError.invalidResponse }
+            let wait = min(3600, max(1, sent.retry_after_seconds ?? 60))
+            otpRetryAt = Date().addingTimeInterval(Double(wait))
+            statusMessage = L10n.tr("cloud.login.code_sent", default: "验证码已发送，请查看邮箱。")
+            return wait
+        }
     }
 
     public func verifyOTP(identifier: String, code: String) async throws {
-        throw CloudAccountError.serverError(404, "当前云端已启用用户名密码模式，请使用密码登录或注册")
+        let email = identifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        let otp = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard loginMethods.email, Self.validLoginEmail(email), [6, 8].contains(otp.count),
+              otp.utf8.allSatisfy({ (48...57).contains($0) }) else {
+            throw CloudAccountError.serverError(422, L10n.tr("cloud.login.invalid_code", default: "请输入有效的验证码。"))
+        }
+        try await withLogin { generation in
+            var body = loginDevice
+            body["email"] = email
+            body["code"] = otp
+            let resp: DeviceLogin = try await requestJSON(method: "POST", path: "/v1/auth/verify", body: body, authenticated: false)
+            try await finishLogin(resp, displayName: email, generation: generation)
+        }
+    }
+
+    public static func authorizationURL(_ raw: String, cloudURL: String) -> URL? {
+        guard let cloud = URLComponents(string: cloudURL), let link = URLComponents(string: raw),
+              cloud.scheme?.lowercased() == "https", link.scheme?.lowercased() == "https",
+              let host = cloud.host, !host.isEmpty, link.host?.lowercased() == host.lowercased(),
+              (link.port ?? 443) == (cloud.port ?? 443), link.user == nil, link.password == nil,
+              link.fragment == nil, link.query == nil,
+              link.percentEncodedPath.range(of: #"^/v1/auth/oauth/authorize/[A-Za-z0-9_-]{43}$"#, options: .regularExpression) != nil
+        else { return nil }
+        return link.url
+    }
+
+    public func loginWithBrowser(
+        _ provider: CloudBrowserProvider, open: (URL) -> Bool
+    ) async throws {
+        struct Start: Decodable {
+            let authorization_url: String
+            let poll_token: String
+            let interval: Int
+            let expires_in: Int
+        }
+        enum Poll: Decodable {
+            case pending, complete(DeviceLogin)
+            enum Keys: CodingKey { case pending }
+
+            init(from decoder: Decoder) throws {
+                let values = try decoder.container(keyedBy: Keys.self)
+                if try values.decodeIfPresent(Bool.self, forKey: .pending) == true {
+                    self = .pending
+                } else {
+                    self = .complete(try DeviceLogin(from: decoder))
+                }
+            }
+        }
+        guard loginMethods.providers.contains(provider) else { throw CloudAccountError.invalidResponse }
+        try await withLogin { generation in
+            var body = loginDevice
+            body["provider"] = provider.rawValue
+            let start: Start = try await requestJSON(
+                method: "POST", path: "/v1/auth/oauth/start", body: body, authenticated: false
+            )
+            try checkLogin(generation)
+            guard let url = Self.authorizationURL(start.authorization_url, cloudURL: config.cloudURL),
+                  !start.poll_token.isEmpty, start.expires_in > 0, start.interval > 0, open(url) else {
+                throw CloudAccountError.serverError(400, L10n.tr("cloud.login.failed", default: "登录失败，请重试。"))
+            }
+            let deadline = ContinuousClock.now + .seconds(min(start.expires_in, 300))
+            while ContinuousClock.now < deadline {
+                try await Task.sleep(for: .seconds(min(start.interval, 30)))
+                try checkLogin(generation)
+                guard ContinuousClock.now < deadline else { break }
+                let result: Poll = try await requestJSON(
+                    method: "POST", path: "/v1/auth/oauth/poll", body: ["poll_token": start.poll_token], authenticated: false
+                )
+                try checkLogin(generation)
+                guard ContinuousClock.now < deadline else { break }
+                if case .complete(let session) = result {
+                    try await finishLogin(session, displayName: provider.name, generation: generation)
+                    return
+                }
+            }
+            throw CloudAccountError.serverError(410, L10n.tr("cloud.login.expired", default: "授权已过期，请重试。"))
+        }
     }
 
     public func startQRLoginSession() async {
@@ -403,7 +566,7 @@ public final class CloudAccountManager {
     // MARK: - V1 Pro Redemption Code (`POST /v1/products/tally/redemptions`)
 
     public func redeemCode(_ rawCode: String) async throws -> RedeemCodeResponse {
-        let trimmed = rawCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let trimmed = RedeemCodeNormalizer.normalize(rawCode)
         guard trimmed.count >= 8 else {
             throw CloudAccountError.serverError(400, "请输入有效的 Pro 兑换卡密（TALLY-PRO-...）")
         }
@@ -459,13 +622,22 @@ public final class CloudAccountManager {
 
     public func fetchOffersSilently() async {
         guard isFeatureEnabled else { return }
-        struct OffersResp: Decodable { let offers: [DesktopCloudOfferItem] }
+        struct OffersResp: Decodable {
+            let offers: [DesktopCloudOfferItem]
+            let redemptionPortal: DesktopRedemptionPortalConfig?
+
+            enum CodingKeys: String, CodingKey {
+                case offers
+                case redemptionPortal = "redemption_portal"
+            }
+        }
         if let resp: OffersResp = try? await requestJSON(
             method: "GET",
             path: "/v1/products/tally/offers?platform=macos",
             authenticated: false
         ) {
             offers = resp.offers
+            redemptionPortal = resp.redemptionPortal ?? DesktopRedemptionPortalConfig()
         }
     }
 
@@ -977,21 +1149,30 @@ public final class CloudAccountManager {
         }
         if relayLeaseTask != nil { return }
         relayLeaseTask = Task { [weak self] in
+            var consecutiveFailures = 0
             while let self, !Task.isCancelled, self.isAuthenticated,
                   (self.isHostRunningProvider?() ?? true),
                   self.entitlementPayload.features.proRelay {
-                await self.leaseOrRenewHostRelayOnce()
-                try? await Task.sleep(for: .seconds(35))
+                if let ttl = await self.leaseOrRenewHostRelayOnce() {
+                    consecutiveFailures = 0
+                    let nextDelay = min(max(ttl / 3, 25), 55)
+                    try? await Task.sleep(for: .seconds(nextDelay))
+                } else {
+                    let retryDelay = consecutiveFailures >= 3 ? 55 : 5 * (1 << consecutiveFailures)
+                    consecutiveFailures += 1
+                    try? await Task.sleep(for: .seconds(retryDelay))
+                }
             }
-            self?.relayLeaseTask = nil
+            if !Task.isCancelled { self?.relayLeaseTask = nil }
         }
     }
 
-    private func leaseOrRenewHostRelayOnce() async {
+    @discardableResult
+    private func leaseOrRenewHostRelayOnce() async -> Int? {
         guard let reg = deviceRegistrationProvider?(),
               reg.endpointID.count == 64,
               !boundHostID.isEmpty
-        else { return }
+        else { return nil }
 
         struct LeaseReq: Encodable {
             let endpoint: String
@@ -1008,25 +1189,52 @@ public final class CloudAccountManager {
             let udp_relay_port: Int?
         }
 
-        let ticketToRenew = currentRelayTicket.isEmpty ? nil : currentRelayTicket
-        var resp: LeaseResp? = try? await requestJSON(
-            method: "POST",
-            path: "/v1/products/tally/relay/lease",
-            body: LeaseReq(endpoint: reg.endpointID, host: reg.endpointID, host_id: boundHostID, ticket: ticketToRenew),
-            authenticated: true
-        )
-        if resp == nil && ticketToRenew != nil {
-            currentRelayTicket = ""
-            resp = try? await requestJSON(
-                method: "POST",
-                path: "/v1/products/tally/relay/lease",
-                body: LeaseReq(endpoint: reg.endpointID, host: reg.endpointID, host_id: boundHostID, ticket: nil),
+        guard !renewingRelay else { return nil }
+        renewingRelay = true
+        defer { renewingRelay = false }
+        let hostID = boundHostID
+        let original = currentRelayTicket
+        func current() -> Bool {
+            !Task.isCancelled && isAuthenticated && boundHostID == hostID && currentRelayTicket == original &&
+                entitlementPayload.features.proRelay && (isHostRunningProvider?() ?? true)
+        }
+        func requestLease(_ ticket: String?) async throws -> LeaseResp {
+            try await requestJSON(
+                method: "POST", path: "/v1/products/tally/relay/lease",
+                body: LeaseReq(endpoint: reg.endpointID, host: reg.endpointID, host_id: hostID, ticket: ticket),
                 authenticated: true
             )
         }
-        guard let lease = resp else { return }
+        let lease: LeaseResp
+        do {
+            do {
+                lease = try await requestLease(original.isEmpty ? nil : original)
+            } catch RelayFailure.expired where !original.isEmpty && current() {
+                lease = try await requestLease(nil)
+            }
+        } catch {
+            guard current() else { return nil }
+            switch error {
+            case RelayFailure.expired, RelayFailure.paused, CloudAccountError.unauthenticated,
+                 CloudAccountError.quotaExhausted, CloudAccountError.serverError(403, _),
+                 CloudAccountError.serverError(404, _), CloudAccountError.serverError(410, _):
+                currentRelayTicket = ""
+                relayToken = nil
+                onRelayTokenUpdated?(nil)
+                relayLeaseTask?.cancel()
+                relayLeaseTask = nil
+            default:
+                // Preserve a live ticket on a transport error. No mint on timeouts or 5xx.
+                if let token = relayToken, token.expiresAtMs <= Int64(Date().timeIntervalSince1970 * 1000) {
+                    relayToken = nil
+                    onRelayTokenUpdated?(nil)
+                }
+            }
+            return nil
+        }
+        guard current(), !lease.ticket.isEmpty else { return nil }
         let leasedRelay = lease.relay_url.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !leasedRelay.isEmpty else { return }
+        guard !leasedRelay.isEmpty else { return nil }
         let leasedPool: [String] = {
             var out: [String] = [leasedRelay]
             for item in (lease.relay_urls ?? []) {
@@ -1059,6 +1267,7 @@ public final class CloudAccountManager {
         if changed {
             onRelayTokenUpdated?(token)
         }
+        return lease.ttl_seconds
     }
 
     public func claimFreeTrial() async throws -> Bool {
@@ -1132,6 +1341,7 @@ public final class CloudAccountManager {
     }
 
     public func logout() async {
+        cancelLogin()
         cancelQRLoginSession()
         relayLeaseTask?.cancel()
         relayLeaseTask = nil
@@ -1328,10 +1538,30 @@ public final class CloudAccountManager {
             throw CloudAccountError.serverError(0, "连接云端失败：\(wire.error)")
         }
         let data = Data(wire.body.utf8)
+        if path.hasPrefix("/v1/auth/") && !(200..<300).contains(wire.status) {
+            let error = try? JSONDecoder().decode(APIErrorBody.self, from: data)
+            if wire.status == 429 && path == "/v1/auth/otp" {
+                otpRetryAt = Date().addingTimeInterval(Double(min(3600, max(1, error?.retry_after_seconds ?? 60))))
+            }
+            let reason = error?.code ?? error?.error ?? ""
+            let message: String
+            switch reason {
+            case "invalid_code": message = L10n.tr("cloud.login.invalid_code", default: "验证码错误或已过期。")
+            case "invalid_email", "email_required": message = L10n.tr("cloud.login.invalid_email", default: "请输入有效的邮箱地址。")
+            case "invalid_credentials", "username_taken", "invalid_password", "account_closed":
+                message = Self.localizedCloudError(code: reason, fallback: nil, status: wire.status)
+            case _ where wire.status == 429: message = L10n.tr("cloud.login.rate_limited", default: "请稍后再试。")
+            case _ where wire.status == 410: message = L10n.tr("cloud.login.expired", default: "授权已过期，请重试。")
+            case _ where wire.status >= 500: message = L10n.tr("cloud.login.unavailable", default: "登录服务暂不可用。")
+            default: message = L10n.tr("cloud.login.failed", default: "登录失败，请重试。")
+            }
+            throw CloudAccountError.serverError(wire.status, message)
+        }
         return try decodeResponse(code: wire.status, data: data)
     }
 
     private struct APIErrorBody: Decodable {
+        let retry_after_seconds: Int?
         let error: String?
         let code: String?
         let message: String?
@@ -1342,6 +1572,8 @@ public final class CloudAccountManager {
         guard (200..<300).contains(code) else {
             let parsed = try? JSONDecoder().decode(APIErrorBody.self, from: data)
             let rawCode = parsed?.code ?? parsed?.error ?? ""
+            if code == 403 && rawCode == "relay_lease_expired" { throw RelayFailure.expired }
+            if code == 503 && rawCode == "relay_temporarily_paused" { throw RelayFailure.paused }
             let msg = Self.localizedCloudError(code: rawCode, fallback: parsed?.message ?? parsed?.detail, status: code)
             if code == 401 {
                 throw CloudAccountError.unauthenticated

@@ -55,6 +55,12 @@ public enum BrushedReelTokens {
         public let meetingAccent: Color
         public let meetingAccentSoft: Color
         public let meetingAccentInk: Color
+        public let proGold: Color
+        public let proGoldBright: Color
+        public let proGoldBg: Color
+        public let proGoldBgEnd: Color
+        public let proGoldInk: Color
+        public let proGoldBorder: Color
     }
 
     public static let light = Palette(
@@ -109,7 +115,13 @@ public enum BrushedReelTokens {
         selectedViolet: color(0xFF4F5BD5),
         meetingAccent: color(0xFF0F8A6C),
         meetingAccentSoft: color(0xFFE6F6F1),
-        meetingAccentInk: color(0xFF0B6E55)
+        meetingAccentInk: color(0xFF0B6E55),
+        proGold: color(0xFFB88212),
+        proGoldBright: color(0xFFD9A436),
+        proGoldBg: color(0xFFFEF6E0),
+        proGoldBgEnd: color(0xFFF7E3AC),
+        proGoldInk: color(0xFF7A5200),
+        proGoldBorder: color(0xFFD4A237)
     )
 
     public static let dark = Palette(
@@ -164,7 +176,13 @@ public enum BrushedReelTokens {
         selectedViolet: color(0xFF7C89FF),
         meetingAccent: color(0xFF2DD4A8),
         meetingAccentSoft: color(0xFF132E28),
-        meetingAccentInk: color(0xFF5EEAD4)
+        meetingAccentInk: color(0xFF5EEAD4),
+        proGold: color(0xFFF0C660),
+        proGoldBright: color(0xFFFAD980),
+        proGoldBg: color(0xFF2D2310),
+        proGoldBgEnd: color(0xFF3E2F14),
+        proGoldInk: color(0xFFF7D57E),
+        proGoldBorder: color(0xFFD4A237)
     )
 
     public static let margin: CGFloat = 16

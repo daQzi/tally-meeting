@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 
 namespace DingPin.Windows.Models;
 
@@ -192,3 +194,120 @@ public sealed record LiveQATeleprompterEvent(
     [property: JsonPropertyName("cited_sources")] List<string>? CitedSources = null,
     [property: JsonPropertyName("elapsed_seconds")] int ElapsedSeconds = 0,
     [property: JsonPropertyName("updated_at_ms")] long UpdatedAtMs = 0);
+
+public sealed record CloudOfferItem(
+    [property: JsonPropertyName("offer_id")] string OfferId = "",
+    [property: JsonPropertyName("plan_id")] string PlanId = "pro",
+    [property: JsonPropertyName("title")] string Title = "",
+    [property: JsonPropertyName("subtitle")] string Subtitle = "",
+    [property: JsonPropertyName("badge")] string Badge = "",
+    [property: JsonPropertyName("recommended")] bool Recommended = false,
+    [property: JsonPropertyName("currency")] string Currency = "CNY",
+    [property: JsonPropertyName("amount_minor")] int AmountMinor = 0,
+    [property: JsonPropertyName("original_amount_minor")] int? OriginalAmountMinor = null,
+    [property: JsonPropertyName("duration_days")] int DurationDays = 30,
+    [property: JsonPropertyName("channel")] string Channel = "",
+    [property: JsonPropertyName("payment_methods")] List<string>? PaymentMethods = null,
+    [property: JsonPropertyName("purchasable")] bool Purchasable = true)
+{
+    [JsonIgnore]
+    public bool IsEpay => string.Equals(Channel, "epay", StringComparison.OrdinalIgnoreCase) && AmountMinor > 0 && Purchasable;
+
+    [JsonIgnore]
+    public string DisplayPriceYuan
+    {
+        get
+        {
+            var yuan = AmountMinor / 100;
+            var fen = AmountMinor % 100;
+            return fen == 0 ? $"¥{yuan}" : $"¥{yuan}.{fen:D2}";
+        }
+    }
+
+    [JsonIgnore]
+    public string? DisplayOriginalYuan
+    {
+        get
+        {
+            if (OriginalAmountMinor is not { } orig || orig <= AmountMinor) return null;
+            var yuan = orig / 100;
+            var fen = orig % 100;
+            return fen == 0 ? $"¥{yuan}" : $"¥{yuan}.{fen:D2}";
+        }
+    }
+}
+
+public sealed record CloudRedemptionPortalPlanHint(
+    [property: JsonPropertyName("title")] string Title = "",
+    [property: JsonPropertyName("price_text")] string PriceText = "",
+    [property: JsonPropertyName("duration_days")] int DurationDays = 30,
+    [property: JsonPropertyName("url")] string Url = "");
+
+public sealed record CloudRedemptionPortalConfig(
+    [property: JsonPropertyName("enabled")] bool Enabled = false,
+    [property: JsonPropertyName("purchase_url")] string PurchaseUrl = "",
+    [property: JsonPropertyName("button_label")] string ButtonLabel = "前往购买卡密",
+    [property: JsonPropertyName("guide_text")] string GuideText = "在发卡页下单付款后复制 Pro 兑换码，返回此处粘贴即可秒级激活 Pro。",
+    [property: JsonPropertyName("plan_hints")] List<CloudRedemptionPortalPlanHint>? PlanHints = null)
+{
+    [JsonIgnore]
+    public bool IsActive => Enabled && IsSafeExternalUrl(PurchaseUrl);
+
+    public static bool IsSafeExternalUrl(string? raw)
+    {
+        var clean = (raw ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(clean) || clean.Any(char.IsWhiteSpace)) return false;
+        return clean.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+            || clean.StartsWith("http://127.0.0.1", StringComparison.OrdinalIgnoreCase)
+            || clean.StartsWith("http://localhost", StringComparison.OrdinalIgnoreCase);
+    }
+}
+
+public sealed record CloudOrderResponse(
+    [property: JsonPropertyName("order_id")] string OrderId = "",
+    [property: JsonPropertyName("offer_id")] string OfferId = "",
+    [property: JsonPropertyName("plan_id")] string PlanId = "pro",
+    [property: JsonPropertyName("channel")] string Channel = "",
+    [property: JsonPropertyName("payment_method")] string PaymentMethod = "",
+    [property: JsonPropertyName("currency")] string Currency = "CNY",
+    [property: JsonPropertyName("amount_minor")] int AmountMinor = 0,
+    [property: JsonPropertyName("duration_days")] int DurationDays = 30,
+    [property: JsonPropertyName("status")] string Status = "pending_payment",
+    [property: JsonPropertyName("checkout_url")] string CheckoutUrl = "",
+    [property: JsonPropertyName("qr_code_url")] string? QrCodeUrl = null)
+{
+    [JsonIgnore]
+    public bool IsPaid => string.Equals(Status, "paid", StringComparison.OrdinalIgnoreCase);
+}
+
+public static class RedeemCodeNormalizer
+{
+    private static readonly Regex CanonicalRegex = new(
+        @"TALLY-PRO-[A-Z2-9]{4}(?:-[A-Z2-9]{4}){4}",
+        RegexOptions.Compiled);
+
+    private static readonly Regex CompactRegex = new(
+        @"TALLYPRO([A-Z2-9]{20})",
+        RegexOptions.Compiled);
+
+    private static readonly Regex WhitespaceRegex = new(@"\s+", RegexOptions.Compiled);
+    private static readonly Regex SeparatorRegex = new(@"[\s\-_]+", RegexOptions.Compiled);
+
+    public static string Normalize(string? raw)
+    {
+        var upper = (raw ?? string.Empty).Trim().ToUpperInvariant();
+        if (string.IsNullOrEmpty(upper)) return string.Empty;
+
+        var canonical = CanonicalRegex.Match(upper);
+        if (canonical.Success) return canonical.Value;
+
+        var collapsed = SeparatorRegex.Replace(upper, string.Empty);
+        var compact = CompactRegex.Match(collapsed);
+        if (compact.Success)
+        {
+            var payload = compact.Groups[1].Value;
+            return $"TALLY-PRO-{payload[..4]}-{payload.Substring(4, 4)}-{payload.Substring(8, 4)}-{payload.Substring(12, 4)}-{payload.Substring(16, 4)}";
+        }
+        return WhitespaceRegex.Replace(upper, string.Empty);
+    }
+}

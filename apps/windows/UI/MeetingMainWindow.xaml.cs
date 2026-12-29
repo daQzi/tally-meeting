@@ -36,7 +36,6 @@ public partial class MeetingMainWindow : Window
     private CancellationTokenSource? _installing;
     private string _installStatus = string.Empty;
     private bool _selectedModelInstalled;
-    private bool _isRegister;
     private bool _initializing = true;
     private string? _selectedSessionId;
     private string _activeHistorySubtab = "summary";
@@ -71,6 +70,11 @@ public partial class MeetingMainWindow : Window
         _secrets = secrets;
         _cloudAccount = cloudAccount;
         _listenEngine = listenEngine;
+        LoginPanel.Attach(_cloudAccount, () =>
+        {
+            RefreshAccountUi();
+            OfferCloudOnce();
+        });
 
         _listenEngine.StateChanged += () => Dispatcher.BeginInvoke(RefreshListenUi);
         _listenEngine.HistoryChanged += () => Dispatcher.BeginInvoke(RefreshHistoryList);
@@ -580,39 +584,6 @@ public partial class MeetingMainWindow : Window
         RefreshRecent();
         RefreshAccountUi();
         _settings.Save();
-    }
-
-    private void OnLoginModeChanged(object sender, RoutedEventArgs e)
-    {
-        if (LoginConfirmRow is null || LoginSubmitBtn is null) return;
-        _isRegister = LoginRegisterRadio.IsChecked == true;
-        LoginConfirmRow.Visibility = _isRegister ? Visibility.Visible : Visibility.Collapsed;
-        LoginSubmitBtn.Content = _isRegister ? "注册并登录" : "登录并进入工作台";
-        LoginStatusText.Text = string.Empty;
-    }
-
-    private async void OnSubmitLoginClicked(object sender, RoutedEventArgs e)
-    {
-        if (_isRegister && LoginConfirmBox.Password != LoginPasswordBox.Password)
-        {
-            LoginStatusText.Text = "两次输入的密码不一致。";
-            return;
-        }
-        LoginStatusText.Text = _isRegister ? "正在注册账号…" : "正在登录…";
-        try
-        {
-            if (_isRegister)
-                await _cloudAccount.RegisterWithPasswordAsync(LoginUserBox.Text, LoginPasswordBox.Password);
-            else
-                await _cloudAccount.LoginWithPasswordAsync(LoginUserBox.Text, LoginPasswordBox.Password);
-            LoginStatusText.Text = string.Empty;
-            RefreshAccountUi();
-            OfferCloudOnce();
-        }
-        catch (Exception ex)
-        {
-            LoginStatusText.Text = ex.Message;
-        }
     }
 
     private async void OnLogoutClicked(object sender, RoutedEventArgs e)

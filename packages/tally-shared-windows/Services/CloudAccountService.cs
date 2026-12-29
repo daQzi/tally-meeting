@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net.Mail;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -10,9 +11,9 @@ using DingPin.Windows.Models;
 namespace DingPin.Windows.Services;
 
 /// <summary>
-/// Native Windows client for live <c>tally-cloud:password-v3</c>.
+/// Native Windows client for Tally Cloud.
 /// All HTTPS calls route through pinned TLS using optional custom CA strictly for configured origins.
-/// Manages password auth, DPAPI token storage, Pro redeem-code activation, bound-host heartbeats,
+/// Manages sign-in, DPAPI token storage, Pro redeem-code activation, bound-host heartbeats,
 /// and 35-second Pro hosted relay lease renewals.
 /// </summary>
 public sealed class CloudAccountService : IDisposable
@@ -34,6 +35,11 @@ public sealed class CloudAccountService : IDisposable
     private string _cloudDeviceId = string.Empty;
     private string _boundHostId = string.Empty;
     private string _activeRelayTicket = string.Empty;
+    private int _renewingRelay;
+    private sealed class RelayFailure(bool expired) : Exception
+    {
+        public bool Expired { get; } = expired;
+    }
     private CancellationTokenSource? _lifecycleCts;
 
     public CloudConfig Config { get; }
@@ -44,6 +50,11 @@ public sealed class CloudAccountService : IDisposable
     public string LatestBindingCode { get; private set; } = string.Empty;
     public RelayTokenResponse? RelayToken { get; private set; }
     public List<CloudDeviceItem> SyncedDevices { get; private set; } = new();
+    public List<CloudOfferItem> Offers { get; private set; } = new();
+    public List<CloudOfferItem> EpayOffers => Offers.Where(o => o.IsEpay).ToList();
+    public CloudRedemptionPortalConfig RedemptionPortal { get; private set; } = new();
+    public CloudOrderResponse? ActiveCheckoutOrder { get; private set; }
+    public bool TrialAvailable { get; private set; }
     public int MaxBoundHosts { get; private set; } = 1;
     public int ActiveHostCount { get; private set; }
     public string CurrentHostQuotaState { get; private set; } = "active";
@@ -112,8 +123,10 @@ public sealed class CloudAccountService : IDisposable
     private async Task RunLifecycleLoopAsync(CancellationToken ct)
     {
         var tick = 0;
+        var consecutiveLeaseFailures = 0;
         while (!ct.IsCancellationRequested)
         {
+            var nextDelaySeconds = 35;
             if (IsAuthenticated)
             {
                 if (tick == 0 || tick % 10 == 0)
@@ -123,16 +136,61 @@ public sealed class CloudAccountService : IDisposable
                 else if (_enableHostSync)
                 {
                     await SendBoundHostHeartbeatIfBoundAsync();
-                    await RefreshRelayLeaseSilentlyAsync();
+                    var ttl = await RefreshRelayLeaseCoreAsync(ct);
+                    var wantsRelay = (IsHostRunningProvider?.Invoke() ?? true)
+                        && (Entitlement.Features?.ProRelay ?? false)
+                        && !string.IsNullOrWhiteSpace(_boundHostId);
+                    if (ttl is int grantedTtl)
+                    {
+                        consecutiveLeaseFailures = 0;
+                        nextDelaySeconds = Math.Clamp(grantedTtl / 3, 25, 55);
+                    }
+                    else if (wantsRelay)
+                    {
+                        nextDelaySeconds = consecutiveLeaseFailures >= 3 ? 55 : 5 * (1 << consecutiveLeaseFailures);
+                        consecutiveLeaseFailures++;
+                    }
                 }
             }
             tick++;
-            try { await Task.Delay(TimeSpan.FromSeconds(35), ct); }
+            try { await Task.Delay(TimeSpan.FromSeconds(nextDelaySeconds), ct); }
             catch (OperationCanceledException) { break; }
         }
     }
 
-    // --- Auth (`tally-cloud:password-v3`) ---
+    // --- Sign-in ---
+
+    public sealed record SignInMethods(bool Password, bool EmailPassword, bool EmailCode, string[] Providers);
+
+    public async Task<SignInMethods> GetSignInMethodsAsync(CancellationToken ct)
+    {
+        EnsureConfigured();
+        var (status, raw, _) = await _httpHandler("GET", Config.NormalizedCloudUrl + "/v1/auth/methods",
+            new Dictionary<string, string>(), null, 10000, ct);
+        ct.ThrowIfCancellationRequested();
+        if (status == 404) return new(true, false, false, Array.Empty<string>());
+        if (status != 200) throw SignInUnavailable();
+        using var doc = JsonDocument.Parse(raw);
+        var root = doc.RootElement;
+        bool Flag(string name) => root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
+        var providers = root.TryGetProperty("oauth", out var list) && list.ValueKind == JsonValueKind.Array
+            ? list.EnumerateArray().Select(p => p.GetString()).OfType<string>().Where(IsOAuthProvider).Distinct().ToArray()
+            : Array.Empty<string>();
+        if (!Flag("password") && !Flag("email") && providers.Length == 0) throw SignInUnavailable();
+        return new(Flag("password"), Flag("email_password"), Flag("email"), providers);
+    }
+
+    private static bool IsOAuthProvider(string provider) => provider is "google" or "github" or "linuxdo";
+
+    private static InvalidOperationException SignInUnavailable() => new(L10nService.Instance["cloud.login.unavailable"]);
+
+    private static string CheckedEmail(string value)
+    {
+        var email = value.Trim();
+        if (email.Length > 254 || !MailAddress.TryCreate(email, out var parsed) || parsed.Address != email || !parsed.Host.Contains('.'))
+            throw new InvalidOperationException(L10nService.Instance["cloud.login.invalid_email"]);
+        return email;
+    }
 
     public Task RegisterWithPasswordAsync(string username, string password, CancellationToken ct = default) =>
         AuthenticateAsync("/v1/auth/register", username, password, ct);
@@ -144,7 +202,8 @@ public sealed class CloudAccountService : IDisposable
     {
         EnsureConfigured();
         var cleanUser = (username ?? string.Empty).Trim();
-        if (!UsernameRegex.IsMatch(cleanUser))
+        if (cleanUser.Contains('@')) cleanUser = CheckedEmail(cleanUser);
+        else if (!UsernameRegex.IsMatch(cleanUser))
             throw new InvalidOperationException("用户名需为 4-32 位字母、数字或下划线。");
         var isRegister = path.EndsWith("/register", StringComparison.OrdinalIgnoreCase);
         if (isRegister)
@@ -158,25 +217,107 @@ public sealed class CloudAccountService : IDisposable
                 throw new InvalidOperationException("密码长度至少 6 位字符。");
         }
 
-        var appVer = DeviceRegistrationProvider?.Invoke().AppVersion ?? "1.0.2";
-        var devName = DeviceRegistrationProvider?.Invoke().DeviceName ?? Environment.MachineName;
-        var respRaw = await SendRawAsync("POST", path, new
+        var payload = DeviceLoginBody();
+        payload["username"] = cleanUser;
+        payload["password"] = password;
+        var response = await SendRawAsync("POST", path, payload, false, null, ct);
+        await CompleteSignInAsync(response, cleanUser, ct);
+    }
+
+    private Dictionary<string, string> DeviceLoginBody()
+    {
+        var device = DeviceRegistrationProvider?.Invoke();
+        return new()
         {
-            username = cleanUser,
-            password,
-            client_id = "tally.windows",
-            installation_id = _installationId,
-            device_name = string.IsNullOrWhiteSpace(devName) ? Environment.MachineName : devName,
-            app_version = string.IsNullOrWhiteSpace(appVer) ? "1.0.2" : appVer
-        }, authenticated: false, extraHeaders: null, ct);
+            ["client_id"] = "tally.windows",
+            ["installation_id"] = _installationId,
+            ["device_name"] = string.IsNullOrWhiteSpace(device?.DeviceName) ? Environment.MachineName : device.DeviceName,
+            ["app_version"] = string.IsNullOrWhiteSpace(device?.AppVersion) ? "1.0.2" : device.AppVersion
+        };
+    }
+
+    public async Task<int> RequestEmailCodeAsync(string email, CancellationToken ct)
+    {
+        EnsureConfigured();
+        var raw = await SendRawAsync("POST", "/v1/auth/otp", new { email = CheckedEmail(email), client_id = "tally.windows" }, false, null, ct);
+        using var doc = JsonDocument.Parse(raw);
+        if (!doc.RootElement.GetProperty("ok").GetBoolean()) throw SignInUnavailable();
+        return doc.RootElement.TryGetProperty("retry_after_seconds", out var delay) ? Math.Clamp(delay.GetInt32(), 1, 3600) : 60;
+    }
+
+    public async Task LoginWithEmailCodeAsync(string email, string code, CancellationToken ct)
+    {
+        EnsureConfigured();
+        if (code.Length is not (6 or 8) || !code.All(char.IsAsciiDigit))
+            throw new InvalidOperationException(L10nService.Instance["cloud.login.invalid_code"]);
+        var payload = DeviceLoginBody();
+        payload["email"] = CheckedEmail(email);
+        payload["code"] = code;
+        var raw = await SendRawAsync("POST", "/v1/auth/verify", payload, false, null, ct);
+        await CompleteSignInAsync(raw, payload["email"], ct);
+    }
+
+    private static Uri CheckedAuthorizationUri(string origin, string? value)
+    {
+        if (!Uri.TryCreate(origin, UriKind.Absolute, out var cloud) ||
+            !Uri.TryCreate(value, UriKind.Absolute, out var authorization) ||
+            authorization.Scheme != Uri.UriSchemeHttps || cloud.Scheme != Uri.UriSchemeHttps ||
+            !string.Equals(authorization.IdnHost, cloud.IdnHost, StringComparison.OrdinalIgnoreCase) ||
+            authorization.Port != cloud.Port || authorization.UserInfo.Length != 0 ||
+            authorization.Query.Length != 0 || authorization.Fragment.Length != 0 ||
+            !Regex.IsMatch(authorization.AbsolutePath, @"^/v1/auth/oauth/authorize/[A-Za-z0-9_-]{43}$"))
+            throw SignInUnavailable();
+        return authorization;
+    }
+
+    public async Task LoginWithBrowserAsync(string provider, Action<Uri> openBrowser, CancellationToken ct)
+    {
+        EnsureConfigured();
+        if (!IsOAuthProvider(provider)) throw SignInUnavailable();
+        var payload = DeviceLoginBody();
+        payload["provider"] = provider;
+        var start = await SendRawAsync("POST", "/v1/auth/oauth/start", payload, false, null, ct);
+        using var doc = JsonDocument.Parse(start);
+        var root = doc.RootElement;
+        var uri = CheckedAuthorizationUri(Config.NormalizedCloudUrl, root.GetProperty("authorization_url").GetString());
+        var pollToken = root.GetProperty("poll_token").GetString();
+        var expires = root.GetProperty("expires_in").GetInt32();
+        var interval = root.GetProperty("interval").GetInt32();
+        if (string.IsNullOrWhiteSpace(pollToken) || expires <= 0 || interval <= 0 || interval > expires)
+            throw SignInUnavailable();
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(Math.Min(300, expires)));
+        ct.ThrowIfCancellationRequested();
+        openBrowser(uri);
+        try
+        {
+            while (true)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(Math.Max(2, interval)), deadline.Token);
+                var raw = await SendRawAsync("POST", "/v1/auth/oauth/poll", new { poll_token = pollToken }, false, null, deadline.Token);
+                using var poll = JsonDocument.Parse(raw);
+                if (poll.RootElement.TryGetProperty("pending", out var pending) && pending.ValueKind == JsonValueKind.True) continue;
+                await CompleteSignInAsync(raw, provider == "linuxdo" ? "LINUX DO" : provider == "google" ? "Google" : "GitHub", deadline.Token);
+                return;
+            }
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new InvalidOperationException(L10nService.Instance["cloud.login.expired"]);
+        }
+    }
+
+    private async Task CompleteSignInAsync(string respRaw, string cleanUser, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
 
         using var doc = JsonDocument.Parse(respRaw);
         var root = doc.RootElement;
         var token = root.TryGetProperty("token", out var tokEl) ? (tokEl.GetString() ?? string.Empty) : string.Empty;
         var accountId = root.TryGetProperty("account_id", out var accEl) ? (accEl.GetString() ?? string.Empty) : string.Empty;
         var deviceId = root.TryGetProperty("device_id", out var devEl) ? (devEl.GetString() ?? string.Empty) : string.Empty;
-        if (string.IsNullOrWhiteSpace(token))
-            throw new InvalidOperationException("云端未返回访问令牌。");
+        if (string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(accountId) || string.IsNullOrWhiteSpace(deviceId))
+            throw SignInUnavailable();
 
         _accessToken = token;
         _cloudDeviceId = deviceId;
@@ -195,7 +336,7 @@ public sealed class CloudAccountService : IDisposable
     public async Task<RedeemCodeResponse> RedeemCodeAsync(string rawCode, CancellationToken ct = default)
     {
         EnsureConfigured();
-        var normalized = (rawCode ?? string.Empty).Trim().Replace(" ", "").ToUpperInvariant();
+        var normalized = RedeemCodeNormalizer.Normalize(rawCode);
         if (normalized.Length < 10) throw new InvalidOperationException("请输入完整的兑换卡密（TALLY-PRO-...）。");
 
         var raw = await SendRawAsync(
@@ -288,6 +429,8 @@ public sealed class CloudAccountService : IDisposable
         }
         catch { }
 
+        await FetchOffersSilentlyAsync();
+
         CloudAuthContextUpdated?.Invoke(Config.NormalizedCloudUrl, _accessToken);
         if (_enableHostSync)
         {
@@ -296,6 +439,128 @@ public sealed class CloudAccountService : IDisposable
             await SendBoundHostHeartbeatIfBoundAsync();
             await RefreshRelayLeaseSilentlyAsync();
         }
+        StateChanged?.Invoke();
+    }
+
+    public async Task FetchOffersSilentlyAsync(CancellationToken ct = default)
+    {
+        if (!IsFeatureEnabled) return;
+        try
+        {
+            var raw = await SendRawAsync(
+                "GET",
+                "/v1/products/tally/offers?platform=windows",
+                body: null,
+                authenticated: false,
+                extraHeaders: null,
+                ct);
+            using var doc = JsonDocument.Parse(raw);
+            var root = doc.RootElement;
+            if (root.TryGetProperty("offers", out var offersEl) && offersEl.ValueKind == JsonValueKind.Array)
+            {
+                var parsedOffers = JsonSerializer.Deserialize<List<CloudOfferItem>>(offersEl.GetRawText()) ?? new List<CloudOfferItem>();
+                Offers = parsedOffers;
+            }
+            if (root.TryGetProperty("redemption_portal", out var portalEl) && portalEl.ValueKind == JsonValueKind.Object)
+            {
+                var parsedPortal = JsonSerializer.Deserialize<CloudRedemptionPortalConfig>(portalEl.GetRawText());
+                if (parsedPortal is not null)
+                {
+                    RedemptionPortal = parsedPortal with
+                    {
+                        PurchaseUrl = (parsedPortal.PurchaseUrl ?? string.Empty).Trim(),
+                        ButtonLabel = string.IsNullOrWhiteSpace(parsedPortal.ButtonLabel) ? "前往购买卡密" : parsedPortal.ButtonLabel.Trim(),
+                        GuideText = string.IsNullOrWhiteSpace(parsedPortal.GuideText)
+                            ? "在发卡页下单付款后复制 Pro 兑换码，返回此处粘贴即可秒级激活 Pro。"
+                            : parsedPortal.GuideText.Trim()
+                    };
+                }
+            }
+            else
+            {
+                RedemptionPortal = new CloudRedemptionPortalConfig();
+            }
+            StateChanged?.Invoke();
+        }
+        catch { }
+    }
+
+    public async Task<bool> ClaimFreeTrialAsync(CancellationToken ct = default)
+    {
+        EnsureConfigured();
+        if (!IsAuthenticated) throw new InvalidOperationException("请先登录账号。");
+        await SendRawAsync(
+            "POST",
+            "/v1/products/tally/trials",
+            new { offer_id = "trial" },
+            authenticated: true,
+            extraHeaders: new Dictionary<string, string> { ["Idempotency-Key"] = Guid.NewGuid().ToString() },
+            ct);
+        TrialAvailable = false;
+        await SyncAccountStateSilentlyAsync();
+        return IsPro;
+    }
+
+    public async Task<CloudOrderResponse> CreateEpayOrderAsync(
+        string offerId,
+        string paymentMethod,
+        CancellationToken ct = default)
+    {
+        EnsureConfigured();
+        if (!IsAuthenticated) throw new InvalidOperationException("请先登录账号。");
+        var raw = await SendRawAsync(
+            "POST",
+            "/v1/products/tally/orders",
+            new { offer_id = offerId, channel = "epay", payment_method = paymentMethod, device = "pc" },
+            authenticated: true,
+            extraHeaders: new Dictionary<string, string> { ["Idempotency-Key"] = Guid.NewGuid().ToString() },
+            ct);
+        var order = JsonSerializer.Deserialize<CloudOrderResponse>(raw)
+            ?? throw new InvalidOperationException("创建订单失败，服务端返回异常。");
+        ActiveCheckoutOrder = order;
+        StateChanged?.Invoke();
+        return order;
+    }
+
+    public async Task<bool> VerifyOrderPaymentAsync(string orderId, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(orderId)) return false;
+        EnsureConfigured();
+        var raw = await SendRawAsync(
+            "POST",
+            $"/v1/products/tally/orders/{Uri.EscapeDataString(orderId.Trim())}/verify",
+            new { },
+            authenticated: true,
+            extraHeaders: null,
+            ct);
+        using var doc = JsonDocument.Parse(raw);
+        var paid = doc.RootElement.TryGetProperty("order", out var ordEl)
+            && ordEl.TryGetProperty("status", out var stEl)
+            && string.Equals(stEl.GetString(), "paid", StringComparison.OrdinalIgnoreCase);
+        if (paid)
+        {
+            ActiveCheckoutOrder = null;
+            await SyncAccountStateSilentlyAsync();
+            return true;
+        }
+        return false;
+    }
+
+    public async Task<bool> SyncOrderPaidSilentAsync(string orderId, CancellationToken ct = default)
+    {
+        try
+        {
+            return await VerifyOrderPaymentAsync(orderId, ct);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public void ClearActiveCheckoutOrder()
+    {
+        ActiveCheckoutOrder = null;
         StateChanged?.Invoke();
     }
 
@@ -570,9 +835,11 @@ public sealed class CloudAccountService : IDisposable
         catch { }
     }
 
-    public async Task RefreshRelayLeaseSilentlyAsync()
+    public Task RefreshRelayLeaseSilentlyAsync() => RefreshRelayLeaseCoreAsync(CancellationToken.None);
+
+    private async Task<int?> RefreshRelayLeaseCoreAsync(CancellationToken ct)
     {
-        if (!IsFeatureEnabled || !IsAuthenticated) return;
+        if (!IsFeatureEnabled || !IsAuthenticated) return null;
         var hostRunning = IsHostRunningProvider?.Invoke() ?? true;
         if (!hostRunning || !(Entitlement.Features?.ProRelay ?? false) || string.IsNullOrWhiteSpace(_boundHostId))
         {
@@ -582,12 +849,19 @@ public sealed class CloudAccountService : IDisposable
                 RelayToken = null;
                 RelayTokenUpdated?.Invoke(null);
             }
-            return;
+            return null;
         }
         var reg = DeviceRegistrationProvider?.Invoke();
-        if (reg is null || reg.EndpointId.Length != 64) return;
+        if (reg is null || reg.EndpointId.Length != 64) return null;
 
-        try
+        if (Interlocked.Exchange(ref _renewingRelay, 1) != 0) return null;
+        var hostId = _boundHostId;
+        var previousTicket = _activeRelayTicket;
+        bool Current() => !ct.IsCancellationRequested && IsAuthenticated && hostId == _boundHostId &&
+            previousTicket == _activeRelayTicket && (Entitlement.Features?.ProRelay ?? false) &&
+            (IsHostRunningProvider?.Invoke() ?? true);
+
+        Task<string> RequestLeaseAsync(string? ticketToRenew)
         {
             var payload = new Dictionary<string, object?>
             {
@@ -595,10 +869,23 @@ public sealed class CloudAccountService : IDisposable
                 ["host"] = reg.EndpointId,
                 ["host_id"] = _boundHostId
             };
-            if (!string.IsNullOrWhiteSpace(_activeRelayTicket))
-                payload["ticket"] = _activeRelayTicket;
+            if (!string.IsNullOrWhiteSpace(ticketToRenew))
+                payload["ticket"] = ticketToRenew;
+            return SendRawAsync("POST", "/v1/products/tally/relay/lease", payload, authenticated: true, extraHeaders: null, ct);
+        }
 
-            var raw = await SendRawAsync("POST", "/v1/products/tally/relay/lease", payload, authenticated: true, extraHeaders: null, CancellationToken.None);
+        try
+        {
+            string raw;
+            try
+            {
+                raw = await RequestLeaseAsync(string.IsNullOrWhiteSpace(previousTicket) ? null : previousTicket);
+            }
+            catch (RelayFailure err) when (err.Expired && !string.IsNullOrWhiteSpace(previousTicket) && Current())
+            {
+                raw = await RequestLeaseAsync(null);
+            }
+            if (!Current() || string.IsNullOrWhiteSpace(raw)) return null;
             using var doc = JsonDocument.Parse(raw);
             var root = doc.RootElement;
             var ticket = root.TryGetProperty("ticket", out var tEl) ? (tEl.GetString() ?? "") : "";
@@ -621,6 +908,12 @@ public sealed class CloudAccountService : IDisposable
             }
             if (!string.IsNullOrWhiteSpace(ticket) && !string.IsNullOrWhiteSpace(relayUrl))
             {
+                var changed = RelayToken is null
+                    || !string.Equals(ticket, previousTicket, StringComparison.Ordinal)
+                    || !string.Equals(RelayToken.RelayUrl, relayUrl, StringComparison.Ordinal)
+                    || RelayToken.UdpRelayEnabled != udpEnabled
+                    || RelayToken.UdpRelayPort != udpPort
+                    || !(RelayToken.RelayUrls ?? new List<string>()).SequenceEqual(relayPool, StringComparer.Ordinal);
                 _activeRelayTicket = ticket;
                 var token = new RelayTokenResponse(
                     CoordUrl: string.Empty,
@@ -632,10 +925,31 @@ public sealed class CloudAccountService : IDisposable
                     UdpRelayEnabled: udpEnabled,
                     UdpRelayPort: udpPort);
                 RelayToken = token;
-                RelayTokenUpdated?.Invoke(token);
+                if (changed)
+                {
+                    RelayTokenUpdated?.Invoke(token);
+                }
+                return ttl;
             }
         }
-        catch { }
+        catch (RelayFailure) when (Current())
+        {
+            _activeRelayTicket = string.Empty;
+            RelayToken = null;
+            RelayTokenUpdated?.Invoke(null);
+        }
+        catch (Exception error)
+        {
+            if (ct.IsCancellationRequested) return null;
+            System.Diagnostics.Trace.TraceWarning("Relay lease unavailable: {0}", error.GetType().Name);
+            if (Current() && RelayToken is { } token && token.ExpiresAtMs <= DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())
+            {
+                RelayToken = null;
+                RelayTokenUpdated?.Invoke(null);
+            }
+        }
+        finally { Interlocked.Exchange(ref _renewingRelay, 0); }
+        return null;
     }
 
     public async Task SubmitOfflineInboxAlertAsync(
@@ -805,6 +1119,7 @@ public sealed class CloudAccountService : IDisposable
                 SyncedDevicesCount: SyncedDevices.Count));
 
         PlanExpiresAtText = expiresIso.Length >= 10 ? expiresIso[..10] : string.Empty;
+        TrialAvailable = root.TryGetProperty("trial_available", out var taEl) && taEl.ValueKind == JsonValueKind.True;
         IsOfflineGrace = false;
         if (root.TryGetProperty("network", out var netEl) && netEl.ValueKind == JsonValueKind.Object)
         {
@@ -873,6 +1188,7 @@ public sealed class CloudAccountService : IDisposable
 
         var url = Config.NormalizedCloudUrl + path;
         var (status, raw, netErr) = await _httpHandler(method, url, headers, bodyJson, 15000, ct);
+        ct.ThrowIfCancellationRequested();
 
         if (status == 401 && authenticated)
         {
@@ -881,6 +1197,33 @@ public sealed class CloudAccountService : IDisposable
         }
         if (status is < 200 or >= 300)
         {
+            if (path.StartsWith("/v1/auth/oauth/", StringComparison.Ordinal) || path is "/v1/auth/otp" or "/v1/auth/verify")
+            {
+                var key = status switch
+                {
+                    429 => "rate_limited",
+                    410 => "expired",
+                    400 or 401 or 422 when path == "/v1/auth/verify" => "invalid_code",
+                    400 or 422 when path == "/v1/auth/otp" => "invalid_email",
+                    0 or 404 or >= 500 => "unavailable",
+                    _ => "failed"
+                };
+                throw new InvalidOperationException(L10nService.Instance["cloud.login." + key]);
+            }
+            if (path == "/v1/products/tally/relay/lease" && status is 402 or 403 or 404 or 410 or 503)
+            {
+                string? code = null;
+                try
+                {
+                    using var bodyDoc = JsonDocument.Parse(raw);
+                    if (bodyDoc.RootElement.ValueKind == JsonValueKind.Object &&
+                        bodyDoc.RootElement.TryGetProperty("code", out var c) && c.ValueKind == JsonValueKind.String)
+                        code = c.GetString();
+                }
+                catch (JsonException) { /* An unreadable denial must still clear the lease. */ }
+                if (status != 503 || code == "relay_temporarily_paused")
+                    throw new RelayFailure(status == 403 && code == "relay_lease_expired");
+            }
             throw new InvalidOperationException(ExtractError(status, raw, netErr));
         }
         return raw;
@@ -910,10 +1253,12 @@ public sealed class CloudAccountService : IDisposable
         {
             "invalid_credentials" => "用户名或密码错误。",
             "username_taken" => "该用户名已被注册。",
-            "code_already_redeemed" => "该卡密已被兑换。",
-            "code_invalid" or "code_not_found" => "卡密无效或不存在。",
-            "code_expired" => "该卡密已过期。",
-            "rate_limited" => "请求过于频繁，请稍后再试。",
+            "code_already_redeemed" or "redemption_code_used" => "该卡密已被兑换。",
+            "code_invalid" or "code_not_found" or "redemption_code_invalid" => "卡密无效或不存在。",
+            "code_expired" or "redemption_code_expired" => "该卡密已过期。",
+            "redemption_code_revoked" => "该卡密已被撤销。",
+            "payment_provider_unconfigured" => "线上易支付渠道暂未开启，请使用卡密兑换。",
+            "rate_limited" or "too_many_attempts" => "请求过于频繁，请稍后再试。",
             "" => $"云端请求失败 (HTTP {status})",
             _ => code
         };

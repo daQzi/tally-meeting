@@ -778,11 +778,127 @@ public struct LiveQATeleprompterEvent: Codable, Sendable, Equatable {
     }
 }
 
+public struct DesktopRedemptionPortalPlanHint: Codable, Sendable, Equatable, Identifiable {
+    public var id: String { "\(title)-\(durationDays)-\(url)" }
+    public let title: String
+    public let priceText: String
+    public let durationDays: Int
+    public let url: String
+
+    enum CodingKeys: String, CodingKey {
+        case title
+        case priceText = "price_text"
+        case durationDays = "duration_days"
+        case url
+    }
+
+    public init(title: String = "", priceText: String = "", durationDays: Int = 30, url: String = "") {
+        self.title = title
+        self.priceText = priceText
+        self.durationDays = durationDays
+        self.url = url
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        priceText = try c.decodeIfPresent(String.self, forKey: .priceText) ?? ""
+        durationDays = try c.decodeIfPresent(Int.self, forKey: .durationDays) ?? 30
+        url = try c.decodeIfPresent(String.self, forKey: .url) ?? ""
+    }
+}
+
+public struct DesktopRedemptionPortalConfig: Codable, Sendable, Equatable {
+    public let enabled: Bool
+    public let purchaseURL: String
+    public let buttonLabel: String
+    public let guideText: String
+    public let planHints: [DesktopRedemptionPortalPlanHint]
+
+    enum CodingKeys: String, CodingKey {
+        case enabled
+        case purchaseURL = "purchase_url"
+        case buttonLabel = "button_label"
+        case guideText = "guide_text"
+        case planHints = "plan_hints"
+    }
+
+    public init(
+        enabled: Bool = false,
+        purchaseURL: String = "",
+        buttonLabel: String = "前往购买卡密",
+        guideText: String = "在发卡页下单付款后复制 Pro 兑换码，返回此处粘贴即可秒级激活 Pro。",
+        planHints: [DesktopRedemptionPortalPlanHint] = []
+    ) {
+        self.enabled = enabled
+        self.purchaseURL = purchaseURL
+        self.buttonLabel = buttonLabel
+        self.guideText = guideText
+        self.planHints = planHints
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
+        purchaseURL = (try c.decodeIfPresent(String.self, forKey: .purchaseURL) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawLabel = (try c.decodeIfPresent(String.self, forKey: .buttonLabel) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        buttonLabel = rawLabel.isEmpty ? "前往购买卡密" : rawLabel
+        let rawGuide = (try c.decodeIfPresent(String.self, forKey: .guideText) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guideText = rawGuide.isEmpty ? "在发卡页下单付款后复制 Pro 兑换码，返回此处粘贴即可秒级激活 Pro。" : rawGuide
+        planHints = try c.decodeIfPresent([DesktopRedemptionPortalPlanHint].self, forKey: .planHints) ?? []
+    }
+
+    public var isActive: Bool {
+        enabled && Self.isSafeExternalURL(purchaseURL)
+    }
+
+    public static func isSafeExternalURL(_ raw: String) -> Bool {
+        let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, clean.rangeOfCharacter(from: .whitespacesAndNewlines) == nil else {
+            return false
+        }
+        let lower = clean.lowercased()
+        return lower.hasPrefix("https://")
+            || lower.hasPrefix("http://127.0.0.1")
+            || lower.hasPrefix("http://localhost")
+    }
+}
+
 public enum RedeemCodeNormalizer {
+    private static let canonicalPattern = try! NSRegularExpression(
+        pattern: #"TALLY-PRO-[A-Z2-9]{4}(?:-[A-Z2-9]{4}){4}"#,
+        options: []
+    )
+    private static let compactPattern = try! NSRegularExpression(
+        pattern: #"TALLYPRO([A-Z2-9]{20})"#,
+        options: []
+    )
+
     public static func normalize(_ raw: String) -> String {
-        raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: " ", with: "")
-            .uppercased()
+        let upper = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard !upper.isEmpty else { return "" }
+        let fullRange = NSRange(upper.startIndex..<upper.endIndex, in: upper)
+        if let match = canonicalPattern.firstMatch(in: upper, options: [], range: fullRange),
+           let range = Range(match.range, in: upper) {
+            return String(upper[range])
+        }
+        let collapsed = upper
+            .components(separatedBy: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "-_")))
+            .joined()
+        let collapsedRange = NSRange(collapsed.startIndex..<collapsed.endIndex, in: collapsed)
+        if let match = compactPattern.firstMatch(in: collapsed, options: [], range: collapsedRange),
+           let payloadRange = Range(match.range(at: 1), in: collapsed) {
+            let payload = String(collapsed[payloadRange])
+            var groups: [String] = []
+            var idx = payload.startIndex
+            while idx < payload.endIndex {
+                let next = payload.index(idx, offsetBy: 4, limitedBy: payload.endIndex) ?? payload.endIndex
+                groups.append(String(payload[idx..<next]))
+                idx = next
+            }
+            return "TALLY-PRO-" + groups.joined(separator: "-")
+        }
+        return upper.components(separatedBy: .whitespacesAndNewlines).joined()
     }
 }
 

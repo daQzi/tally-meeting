@@ -56,7 +56,13 @@
       "selectedViolet": "#4F5BD5",
       "meetingAccent": "#0F8A6C",
       "meetingAccentSoft": "#E6F6F1",
-      "meetingAccentInk": "#0B6E55"
+      "meetingAccentInk": "#0B6E55",
+      "proGold": "#B88212",
+      "proGoldBright": "#D9A436",
+      "proGoldBg": "#FEF6E0",
+      "proGoldBgEnd": "#F7E3AC",
+      "proGoldInk": "#7A5200",
+      "proGoldBorder": "#D4A237"
     },
     "dark": {
       "plateTop": "#141518",
@@ -110,7 +116,13 @@
       "selectedViolet": "#7C89FF",
       "meetingAccent": "#2DD4A8",
       "meetingAccentSoft": "#132E28",
-      "meetingAccentInk": "#5EEAD4"
+      "meetingAccentInk": "#5EEAD4",
+      "proGold": "#F0C660",
+      "proGoldBright": "#FAD980",
+      "proGoldBg": "#2D2310",
+      "proGoldBgEnd": "#3E2F14",
+      "proGoldInk": "#F7D57E",
+      "proGoldBorder": "#D4A237"
     }
   },
   "type": {
