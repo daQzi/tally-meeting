@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>DingPin.Windows</RootNamespace>
+    <AssemblyName>Tally.Shared</AssemblyName>
+    <Shared>../../../packages/tally-shared-windows</Shared>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(Shared)/Models/SharedUiModels.cs" />
+    <Compile Include="$(Shared)/Services/*.cs" Exclude="$(Shared)/Services/Cloud*.cs;$(Shared)/Services/PinnedCaCloudTransport.cs" />
+    <Compile Include="$(Shared)/UI/**/*.cs" Exclude="$(Shared)/UI/Controls/CloudLoginPanel.xaml.cs" />
+    <Page Include="$(Shared)/UI/**/*.xaml" Exclude="$(Shared)/UI/Controls/CloudLoginPanel.xaml" Link="UI/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Resource Include="$(Shared)/Resources/Tally.png" Link="Resources/Tally.png" />
+  </ItemGroup>
+</Project>

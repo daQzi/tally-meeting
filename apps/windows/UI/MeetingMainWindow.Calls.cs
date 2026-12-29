@@ -82,7 +82,7 @@ public partial class MeetingMainWindow
             handled = true;
             Dispatcher.BeginInvoke(() =>
             {
-                if (_registered && !_listenEngine.Busy && IsEnabled && !_cloudAccount.RequiresLoginGate) OpenFromReminder();
+                if (_registered && !_listenEngine.Busy && IsEnabled && !RequiresLogin) OpenFromReminder();
             });
         }
         return 0;
@@ -90,7 +90,7 @@ public partial class MeetingMainWindow
 
     private void OpenFromReminder()
     {
-        if (_listenEngine.Busy || !IsEnabled || _cloudAccount.RequiresLoginGate) return;
+        if (_listenEngine.Busy || !IsEnabled || RequiresLogin) return;
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate();
         SwitchSection("listen");
@@ -119,14 +119,14 @@ public partial class MeetingMainWindow
 
     private async void SampleCalls(object? sender, EventArgs e)
     {
-        if (_sampling || _cloudAccount.RequiresLoginGate) return;
+        if (_sampling || RequiresLogin) return;
         _sampling = true;
         try
         {
             var state = _calls;
             var allowed = _settings.Current.CallDetectionApps;
             var sample = await Task.Run(() => WindowsCallDetector.Observe(allowed));
-            if (state != _calls || _cloudAccount.RequiresLoginGate) return;
+            if (state != _calls || RequiresLogin) return;
             DetectionStatus.Text = sample == null ? D("unavailable") :
                 _settings.Current.RecordShortcutEnabled && !_registered ? D("shortcutBusy") : "";
             state.Observe(Environment.TickCount64, sample, RecordingId);
@@ -140,7 +140,7 @@ public partial class MeetingMainWindow
         _calls.RecordingChanged(RecordingId);
         var alert = _calls.Reminder;
         if (_callPopup != null && !ReferenceEquals(_callPopup.Tag, alert)) _callPopup.Close();
-        if (_callPopup != null || alert == null || _cloudAccount.RequiresLoginGate ||
+        if (_callPopup != null || alert == null || RequiresLogin ||
             (!_settings.Current.BackgroundCallReminders && !IsActive)) return;
         var end = alert.RecordingId != null;
         var box = new StackPanel { Margin = new Thickness(16) };
@@ -173,7 +173,7 @@ public partial class MeetingMainWindow
                 Margin = new Thickness(0,4,6,0), Padding = new Thickness(9,5,9,5) };
             btn.Click += (_, _) =>
             {
-                if (ReferenceEquals(_calls.Reminder, alert) && !_cloudAccount.RequiresLoginGate) action();
+                if (ReferenceEquals(_calls.Reminder, alert) && !RequiresLogin) action();
                 if (popup.IsVisible) popup.Close();
             };
             actions.Children.Add(btn);

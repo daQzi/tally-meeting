@@ -70,6 +70,7 @@ internal static class CloudWavTranscriber
         return bytes / (2d * channels * Rate);
     }
 
+    #if TALLY_OFFICIAL
     private sealed class SegmentProgress(IProgress<int> overall, int index, int count) : IProgress<int>
     {
         public void Report(int value) => overall.Report((index * 100 + value) / count);
@@ -140,4 +141,5 @@ internal static class CloudWavTranscriber
         }
         return lines.OrderBy(l => l.Seconds).ToList();
     }
+    #endif
 }

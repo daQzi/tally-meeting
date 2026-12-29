@@ -11,12 +11,18 @@
     <AssemblyName>TallyMeeting</AssemblyName>
     <Product>Tally Meeting</Product>
     <Company>Tally</Company>
-    <Version>0.5.0</Version>
-    <FileVersion>0.5.0.20008</FileVersion>
-    <AssemblyVersion>0.5.0.0</AssemblyVersion>
+    <Version>0.6.0</Version>
+    <FileVersion>0.6.0.20009</FileVersion>
+    <AssemblyVersion>0.6.0.0</AssemblyVersion>
     <ApplicationIcon>Resources\TallyMeeting.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TallyBuildFlavor Condition="'$(TallyBuildFlavor)' == ''">$(TALLY_BUILD_FLAVOR)</TallyBuildFlavor>
+    <TallyBuildFlavor Condition="'$(TallyBuildFlavor)' == ''">opensource</TallyBuildFlavor>
+    <DefineConstants Condition="'$(TallyBuildFlavor)' == 'official'">$(DefineConstants);TALLY_OFFICIAL</DefineConstants>
+    <Product Condition="'$(TallyBuildFlavor)' == 'opensource'">Tally Meeting Open Source</Product>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Community/**;build/**</DefaultItemExcludes>
+    <Python Condition="'$(Python)' == ''">python</Python>
   </PropertyGroup>
 
   <ItemGroup>
@@ -29,8 +35,21 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
-    <ProjectReference Include="..\..\packages\tally-shared-windows\Tally.Shared.csproj" />
+    <ProjectReference Condition="'$(TallyBuildFlavor)' == 'official'" Include="..\..\packages\tally-shared-windows\Tally.Shared.csproj" />
+    <ProjectReference Condition="'$(TallyBuildFlavor)' == 'opensource'" Include="Community\Tally.Shared.csproj" />
   </ItemGroup>
+
+  <ItemGroup Condition="'$(TallyBuildFlavor)' == 'opensource'">
+    <Compile Remove="Services\MeetingCloudApi.cs;Services\CloudRealtimeTrack.cs" />
+    <Page Remove="UI\MeetingMainWindow.xaml" />
+    <Page Include="$(IntermediateOutputPath)MeetingLocal.xaml" Link="UI\MeetingMainWindow.xaml" />
+  </ItemGroup>
+
+  <Target Name="MeetingEdition" BeforeTargets="PrepareForBuild">
+    <Error Condition="'$(TallyBuildFlavor)' != 'official' and '$(TallyBuildFlavor)' != 'opensource'" Text="Unknown TALLY_BUILD_FLAVOR." />
+    <Exec Condition="'$(TallyBuildFlavor)' == 'official'" EnvironmentVariables="TALLY_BUILD_FLAVOR=official" Command="&quot;$(Python)&quot; ../../scripts/sync_endpoints.py --validate-build" />
+    <Exec Condition="'$(TallyBuildFlavor)' == 'opensource'" Command="&quot;$(Python)&quot; ../../scripts/local_xaml.py UI/MeetingMainWindow.xaml &quot;$(IntermediateOutputPath)MeetingLocal.xaml&quot;" />
+  </Target>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.11" />

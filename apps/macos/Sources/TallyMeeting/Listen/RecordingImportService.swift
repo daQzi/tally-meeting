@@ -136,9 +136,11 @@ public enum RecordingImportService {
             )
         }
 
+        #if TALLY_OFFICIAL
         if let token = managedToken, overrideONNXModelID == nil {
             return try await transcribeManaged(decoded, token: token, locale: config.speechLocaleIdentifier, onProgress: onProgress)
         }
+        #endif
 
         let leftSegments = segmentTrack(decoded.leftSystemSamples)
         let rightSegments = decoded.isDualTrack ? segmentTrack(decoded.rightMicSamples) : []
@@ -231,6 +233,7 @@ public enum RecordingImportService {
         return results.sorted { $0.elapsedSeconds < $1.elapsedSeconds }
     }
 
+    #if TALLY_OFFICIAL
     private struct ManagedResult: Decodable {
         struct Segment: Decodable {
             let start_ms: Int
@@ -287,6 +290,7 @@ public enum RecordingImportService {
         guard !result.isEmpty else { throw ReasoningRouterError.providerUnavailable(L10n.tr("managed.empty", default: "No speech detected")) }
         return result.sorted { $0.elapsedSeconds < $1.elapsedSeconds }
     }
+    #endif
 
     private static func segmentTrack(_ samples: [Float]) -> [AdaptiveSpeechSegmenter.SegmentOutput] {
         let segmenter = AdaptiveSpeechSegmenter(

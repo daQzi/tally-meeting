@@ -92,8 +92,10 @@ struct MeetingInsightsView: View {
         .onChange(of: keywords) { _, _ in if tab != .weekReport { reload() } }
         .onChange(of: question) { _, _ in cancel() }
         .onChange(of: selection) { _, _ in cancel() }
+        #if TALLY_OFFICIAL
         .onChange(of: appState.managedAccountID) { _, _ in cancel() }
         .onChange(of: appState.managedConsent.ai) { _, _ in cancel() }
+        #endif
         .sheet(item: $edit) { item in FollowUpEditor(coordinator: coordinator, item: item, paper: paper) { reload() } }
         .sheet(isPresented: $asking) { reviewSelection }
     }
@@ -364,7 +366,9 @@ struct MeetingInsightsView: View {
     }
 
     private func providerLabel(_ config: ListenSettingsConfig) -> String {
+        #if TALLY_OFFICIAL
         if config.useTallyCloudManagedAI { return "Tally Cloud · " + config.openAIModel }
+        #endif
         switch config.preferredProvider {
         case .openAICompatible: return config.preferredProvider.displayName + " · " + config.openAIModel
         case .ollama: return "Ollama · " + config.ollamaModel

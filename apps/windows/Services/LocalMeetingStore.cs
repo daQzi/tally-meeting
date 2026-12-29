@@ -125,7 +125,7 @@ public sealed partial class LocalMeetingStore : IDisposable
     {
         var dir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "TallyMeeting");
+            MeetingEdition.Storage);
         Directory.CreateDirectory(dir);
         return Path.Combine(dir, "knowledge.sqlite");
     }

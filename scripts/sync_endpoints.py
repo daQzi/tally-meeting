@@ -144,6 +144,9 @@ def resolve_endpoints(
     environ: dict[str, str] | None = None,
 ) -> tuple[dict[str, Any], Path | None]:
     env = os.environ if environ is None else environ
+    flavor = env.get("TALLY_BUILD_FLAVOR", "opensource")
+    if flavor not in ("opensource", "official"):
+        raise ValueError("TALLY_BUILD_FLAVOR must be opensource or official")
     default_path = repo_root / "shared" / "network" / "default_endpoints.json"
     local_path = repo_root / "shared" / "network" / "default_endpoints.local.json"
 
@@ -159,6 +162,13 @@ def resolve_endpoints(
         "custom_ca_pem_path": str(base.get("custom_ca_pem_path", "")).strip(),
         "releases": dict(base.get("releases") or {}),
     }
+
+    # Self-builds must stay offline even in a checkout with official build inputs.
+    if flavor == "opensource":
+        cfg.update(cloud_url="", cloud_entitlement_pubkey="", coord_url="", relay_url="", relay_auth_token="",
+                   pinned_ca_origins=[], direct_domains=[], releases={key: "" for key in cfg["releases"]})
+        cfg.pop("custom_ca_pem_path")
+        return cfg, None
 
     ignore_local = env.get("TALLY_IGNORE_LOCAL_ENDPOINTS", "").strip() == "1"
     if not ignore_local and local_path.is_file():
@@ -210,6 +220,8 @@ def resolve_endpoints(
             cfg["releases"][rel_key] = val
 
     cfg["cloud_url"] = normalize_https_origin(cfg["cloud_url"])
+    if not cfg["cloud_url"]:
+        raise ValueError("Official Meeting builds require TALLY_CLOUD_URL (HTTPS)")
     cfg["coord_url"] = normalize_https_origin(cfg["coord_url"])
     if cfg["relay_url"]:
         relays = [normalize_https_origin(item) for item in split_csv(cfg["relay_url"])]
@@ -359,6 +371,7 @@ def emit_meeting_bundle(
     # Strip Agent-only coord_url, relay_url, and relay_auth_token from Tally Meeting bundles.
     meeting_pinned = [origin for origin in cfg["pinned_ca_origins"] if origin == cfg["cloud_url"]] if cfg["cloud_url"] else []
     meeting_payload = {
+        "build_flavor": "official" if cfg["cloud_url"] else "opensource",
         "cloud_url": cfg["cloud_url"],
         "cloud_entitlement_pubkey": cfg["cloud_entitlement_pubkey"],
         "pinned_ca_origins": meeting_pinned,
@@ -381,6 +394,13 @@ def emit_meeting_bundle(
             plist_data = plistlib.load(f)
         if not isinstance(plist_data, dict):
             raise ValueError(f"Expected dictionary root in {macos_info_plist}")
+
+        official = meeting_payload["build_flavor"] == "official"
+        name = "Tally Meeting" if official else "Tally Meeting Open Source"
+        plist_data.update(CFBundleIdentifier="app.tally.meeting" if official else "app.tally.meeting.opensource",
+                          CFBundleDisplayName=name, CFBundleName=name, TallyBuildFlavor=meeting_payload["build_flavor"])
+        if not official:
+            plist_data.pop("SUFeedURL", None)
 
         # macOS App Transport Security (ATS) rejects delegate-validated custom CAs with
         # NSURLErrorSecureConnectionFailed (-1200 / -9802) unless the exact pinned host has
@@ -421,12 +441,16 @@ def emit_meeting_bundle(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="Verify open-source endpoint defaults and repo hygiene")
+    parser.add_argument("--validate-build", action="store_true", help="Validate the selected build before compilation")
     parser.add_argument("--emit-meeting-bundle", type=Path, metavar="OUT_DIR", help="Emit minimal cloud_endpoints.json and optional custom-ca.pem for Tally Meeting")
     parser.add_argument("--macos-info-plist", type=Path, metavar="INFO_PLIST", help="Update built macOS bundle Info.plist with host-scoped ATS settings for bundled custom CA")
     parser.add_argument("--print-resolved", action="store_true", help="Print resolved endpoints JSON (redacting relay token)")
     args = parser.parse_args(argv)
 
-    if not (args.check or args.emit_meeting_bundle or args.print_resolved):
+    if args.validate_build:
+        resolve_endpoints()
+
+    if not (args.check or args.emit_meeting_bundle or args.print_resolved or args.validate_build):
         args.check = True
 
     if args.check:

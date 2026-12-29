@@ -343,9 +343,11 @@
 
                                 <!-- Transcript + RFC 6902 Term Correction + Audio Playback -->
                                 <DockPanel x:Name="TranscriptSubtabPanel" Visibility="Collapsed">
+                                    <!-- official -->
                                     <Button DockPanel.Dock="Top" HorizontalAlignment="Left" x:Name="RetranscribeBtn" Visibility="Collapsed"
                                             Style="{StaticResource FluidGhostButtonStyle}" Margin="0,0,0,6" Padding="10,4"
                                             Content="{Binding [managed.retranscribe], Source={x:Static svc:L10nService.Instance}}" Click="OnRetranscribeClicked" />
+                                    <!-- /official -->
                                     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
                                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                                             <Button x:Name="TermCorrectBtn" Content="AI 术语纠错" Click="OnTermCorrectClicked" Style="{StaticResource FluidGhostButtonStyle}" Padding="10,4" Margin="0,0,6,0" />
@@ -445,6 +447,7 @@
                     <Border Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
                             BorderThickness="1" CornerRadius="14" Padding="18">
                         <StackPanel>
+                            <!-- official -->
                             <DockPanel Margin="0,0,0,8">
                                 <Button x:Name="EnableCloudBtn" DockPanel.Dock="Right" Style="{StaticResource FluidPrimaryButtonStyle}" Padding="12,5"
                                         Content="{Binding [managed.enable], Source={x:Static svc:L10nService.Instance}}" Click="OnEnableCloudClicked" />
@@ -467,8 +470,9 @@
                                     <TextBlock x:Name="RecentUsageText" TextWrapping="Wrap" Margin="0,6" Typography.NumeralAlignment="Tabular" />
                                 </ScrollViewer>
                             </Expander>
-                            <TextBlock x:Name="CloudAiTierHintText" Text="本地离线模型与自带 API Key 永久免费；未开通 Tally Pro 时会自动回退到下方自有模型配置。"
+                            <TextBlock x:Name="CloudAiTierHintText" Text="本地离线模型与自带 API Key 永久免费；未开通会议会员 时会自动回退到下方自有模型配置。"
                                        FontSize="11.5" Foreground="{DynamicResource DpMutedBrush}" TextWrapping="Wrap" Margin="0,0,0,14" />
+                            <!-- /official -->
                             <ComboBox x:Name="AiProviderCombo" Width="240" HorizontalAlignment="Left" SelectionChanged="OnAiProviderChanged" Margin="0,0,0,12">
                                 <ComboBoxItem Content="OpenAI 兼容接口" Tag="OpenAI-Compatible" />
                                 <ComboBoxItem Content="Anthropic" Tag="Anthropic" />
@@ -515,6 +519,7 @@
                             <TextBlock x:Name="DetectionStatus" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource DpMutedBrush}" />
                         </StackPanel>
                     </Border>
+                    <!-- official -->
                     <Border Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
                             BorderThickness="1" CornerRadius="14" Padding="18" Margin="0,0,0,14">
                         <StackPanel>
@@ -527,9 +532,12 @@
                                     </Border>
                                 </StackPanel>
                             </DockPanel>
-                            <TextBlock Text="本地录音、离线转写、纪要模板、CLI/MCP 与自带 Key 永久免费；开通 Tally Pro（一卡双享）额外解锁官方托管云端 AI/STT 额度，不占用远控主机名额。"
+                            <TextBlock Text="本地录音、离线转写、纪要模板、CLI/MCP 与自带 Key 永久免费；开通 Meeting Pro 或 Tally Pro额外解锁官方托管云端 AI/STT 额度，不占用远控主机名额。"
                                        FontSize="12" Foreground="{DynamicResource DpMutedBrush}" TextWrapping="Wrap" Margin="0,0,0,12" />
                             <DockPanel x:Name="RedeemProRow">
+                                <Button x:Name="MeetingTrialBtn" DockPanel.Dock="Right" Visibility="Collapsed"
+                                        Content="试用 Meeting Pro" Click="OnMeetingTrialClicked"
+                                        Style="{StaticResource FluidGhostButtonStyle}" Margin="8,0,0,0" />
                                 <Button x:Name="RedeemProBtn" DockPanel.Dock="Right" Content="兑换 Pro 卡密" Click="OnRedeemProClicked"
                                         Style="{StaticResource FluidPrimaryButtonStyle}" Margin="8,0,0,0" />
                                 <TextBox x:Name="RedeemCodeBox" Padding="10,6" FontFamily="Consolas" ToolTip="输入 TALLY-PRO-... 兑换卡密" />
@@ -537,6 +545,7 @@
                             <TextBlock x:Name="RedeemStatusText" FontSize="11.5" Foreground="{DynamicResource DpMutedBrush}" Margin="0,6,0,0" TextWrapping="Wrap" />
                         </StackPanel>
                     </Border>
+                    <!-- /official -->
                     <Border Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
                             BorderThickness="1" CornerRadius="14" Padding="18" Margin="0,0,0,14">
                         <DockPanel>
@@ -582,6 +591,7 @@
             </ScrollViewer>
         </Grid>
 
+        <!-- official -->
         <!-- Native Full-Window 45/55 Architectural Split Login Gate (Free-tier, Acoustic Teal) -->
         <Grid x:Name="CloudLoginGate" Grid.RowSpan="2" Background="{DynamicResource DpSurfaceBrush}"
               Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle">
@@ -682,5 +692,6 @@
                 </StackPanel>
             </ScrollViewer>
         </Grid>
+        <!-- /official -->
     </Grid>
 </Window>

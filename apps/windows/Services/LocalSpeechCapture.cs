@@ -152,8 +152,12 @@ internal sealed class LocalSpeechCapture
         if (segment.IsFinal) Fail(new InvalidOperationException("识别积压，已停止录音，末尾可能不完整。请改用轻量模型。"));
     }
 
+    #if TALLY_OFFICIAL
     private void Start(WasapiCapture source, SpeechSegmenter segmenter, bool isMic, DualTrackWavRecorder? recorder,
         CloudRealtimeTrack? track)
+    #else
+    private void Start(WasapiCapture source, SpeechSegmenter segmenter, bool isMic, DualTrackWavRecorder? recorder)
+    #endif
     {
         // Shared-mode WASAPI does channel mixing and rate conversion with AutoConvertPcm.
         source.WaveFormat = new WaveFormat(SpeechSegmenter.Rate, 16, 1);
@@ -163,7 +167,9 @@ internal sealed class LocalSpeechCapture
             var span = MemoryMarshal.Cast<byte, short>(e.Buffer.AsSpan(0, e.BytesRecorded));
             recorder?.WriteTrack(isMic, span);
             var now = _clock.Elapsed.TotalSeconds;
+            #if TALLY_OFFICIAL
             track?.Feed(span, now);
+            #endif
             lock (segmenter) segmenter.Feed(span, now);
         };
         source.RecordingStopped += (_, e) =>
@@ -177,15 +183,22 @@ internal sealed class LocalSpeechCapture
     }
 
     public async Task<bool> RunAsync(LocalSpeechModel model, string terms, bool microphone, bool meeting, bool autoFinish,
+        #if TALLY_OFFICIAL
         Action started, Action stopping, Action<SpeechSegment, string> publish, ulong? window = null, string? recordingOutputPath = null,
         MeetingCloudApi? managed = null, Action<bool>? fallback = null, Action? usageChanged = null)
     {
         using var recognizer = managed == null ? model.Open(terms) : null;
+        #else
+        Action started, Action stopping, Action<SpeechSegment, string> publish, ulong? window = null, string? recordingOutputPath = null)
+    {
+        using var recognizer = model.Open(terms);
+        #endif
         if (_stop.Task.IsCompleted) return false;
         using var watcher = window.HasValue ? null : new WasapiDeviceChangeWatcher(() => Interlocked.Exchange(ref _rebindRequested, 1));
         using var recorder = string.IsNullOrWhiteSpace(recordingOutputPath)
             ? null
             : new DualTrackWavRecorder(recordingOutputPath, microphone);
+        #if TALLY_OFFICIAL
         var localAvailable = managed == null || model.Installed;
         var local = managed == null;
         var switching = new object();
@@ -236,6 +249,10 @@ internal sealed class LocalSpeechCapture
             outputTrack = new CloudRealtimeTrack(managed, meetingId, "window", terms, PublishCloud, SwitchToLocal, usageChanged);
             if (microphone) micTrack = new CloudRealtimeTrack(managed, meetingId, "mic", terms, PublishCloud, SwitchToLocal, usageChanged);
         }
+        #else
+        var output = new SpeechSegmenter("Remote", meeting, Enqueue);
+        var mic = new SpeechSegmenter("Me", meeting, Enqueue);
+        #endif
         var idle = false;
         var decode = Task.Run(async () =>
         {
@@ -254,12 +271,16 @@ internal sealed class LocalSpeechCapture
             }
             catch (Exception e)
             {
+                #if TALLY_OFFICIAL
                 if (managed == null) Fail(e);
                 else
                 {
                     lock (switching) localAvailable = false;
                     fallback?.Invoke(false);
                 }
+                #else
+                Fail(e);
+                #endif
             }
             finally { backup?.Dispose(); }
         });
@@ -277,8 +298,13 @@ internal sealed class LocalSpeechCapture
                 try { microphoneAudio?.StopRecording(); microphoneAudio?.Dispose(); } catch { }
                 systemAudio = window.HasValue ? null : new WasapiLoopbackCapture();
                 microphoneAudio = microphone ? new WasapiCapture() : null;
+                #if TALLY_OFFICIAL
                 if (systemAudio != null) Start(systemAudio, output, isMic: false, recorder, outputTrack);
                 if (microphoneAudio != null) Start(microphoneAudio, mic, isMic: true, recorder, micTrack);
+                #else
+                if (systemAudio != null) Start(systemAudio, output, isMic: false, recorder);
+                if (microphoneAudio != null) Start(microphoneAudio, mic, isMic: true, recorder);
+                #endif
             }
 
             _clock.Start();
@@ -289,7 +315,11 @@ internal sealed class LocalSpeechCapture
                 if (microphone)
                 {
                     microphoneAudio = new WasapiCapture();
+                    #if TALLY_OFFICIAL
                     Start(microphoneAudio, mic, isMic: true, recorder, micTrack);
+                    #else
+                    Start(microphoneAudio, mic, isMic: true, recorder);
+                    #endif
                 }
             }
             else
@@ -300,7 +330,9 @@ internal sealed class LocalSpeechCapture
 
             while (!_stop.Task.IsCompleted)
             {
+                #if TALLY_OFFICIAL
                 if (managed != null && !managed.IsCurrent) SwitchToLocal();
+                #endif
                 if (Interlocked.Exchange(ref _rebindRequested, 0) == 1 && app == null && !_stop.Task.IsCompleted)
                 {
                     await Task.Delay(350);
@@ -333,6 +365,7 @@ internal sealed class LocalSpeechCapture
             stopping();
             output.Flush();
             mic.Flush();
+            #if TALLY_OFFICIAL
             try
             {
                 await Task.WhenAll(outputTrack?.FinishAsync() ?? Task.CompletedTask, micTrack?.FinishAsync() ?? Task.CompletedTask);
@@ -344,6 +377,10 @@ internal sealed class LocalSpeechCapture
                 _queue.Writer.Complete();
                 await decode;
             }
+            #else
+            _queue.Writer.Complete();
+            await decode;
+            #endif
         }
         if (_error != null) throw _error;
         return idle;

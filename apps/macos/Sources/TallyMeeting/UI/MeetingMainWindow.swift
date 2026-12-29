@@ -8,7 +8,9 @@ struct MeetingMainRootView: View {
     @Bindable var appState: MeetingAppState
     @Environment(\.colorScheme) private var colorScheme
     @State private var showCommandPalette: Bool = false
+    #if TALLY_OFFICIAL
     @State private var managedPromptOwner: String?
+    #endif
 
     private var effectiveIsDark: Bool {
         ThemeManager.shared.effectiveIsDark(systemScheme: colorScheme)
@@ -27,12 +29,13 @@ struct MeetingMainRootView: View {
         let _ = appState.languageRevision
 
         Group {
-            if appState.cloudAccount.requiresLoginGate {
+            #if TALLY_OFFICIAL
+            if appState.requiresLogin {
                 CloudLoginGateView(
                     cloud: appState.cloudAccount,
                     palette: palette,
                     productName: "Tally Meeting",
-                    productSubtitle: "与 Tally Agent 共用同一云账号 · 会议总结与隐身实时解答全量免费",
+                    productSubtitle: "与 Tally Agent 共用同一账号 · 本地与自带 API Key 免费",
                     productEyebrow: "MEETING & LIVE QA",
                     heroStyle: .meetingWaveform,
                     features: [
@@ -44,11 +47,15 @@ struct MeetingMainRootView: View {
                             title: "2. 隐身实时解答与知识库",
                             subtitle: "关键场合边听边出答复，支持防录屏隐身提词浮窗与本地简历 / 文档全文检索。"
                         )
-                    ]
+                    ],
+                    footnote: "会议功能不占用远控主机名额"
                 )
             } else {
                 unifiedFlightDeckShell
             }
+            #else
+            unifiedFlightDeckShell
+            #endif
         }
         .background(palette.homeBackground)
         .foregroundStyle(palette.homeInk)
@@ -57,13 +64,14 @@ struct MeetingMainRootView: View {
         .onAppear {
             appState.runStartupPermissionCheckIfNeeded()
         }
+        #if TALLY_OFFICIAL
         .task(id: appState.managedAccountID) {
             managedPromptOwner = nil
             await appState.refreshManagedCatalog()
             guard !Task.isCancelled, let id = appState.managedAccountID,
                   appState.persisted.managedConsent[id] == nil,
                   appState.canUseManagedAI,
-                  appState.managedCatalog?.available("tally-stt-realtime") == true else { return }
+                  appState.canUseManagedSTT else { return }
             managedPromptOwner = id
         }
         .alert(L10n.tr("managed.title", default: "Managed AI and transcription"), isPresented: Binding(
@@ -84,6 +92,7 @@ struct MeetingMainRootView: View {
                 appState.runStartupPermissionCheckIfNeeded()
             }
         }
+        #endif
         .sheet(isPresented: $appState.isShowingPermissionGuide) {
             MeetingPermissionGuideSheet(appState: appState, palette: palette)
         }

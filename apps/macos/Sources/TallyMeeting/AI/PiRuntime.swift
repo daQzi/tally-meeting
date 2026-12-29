@@ -148,7 +148,11 @@ enum PiRuntime {
     }
 
     private static func isPinnedTallyCloudURL(_ url: URL) -> Bool {
+        #if TALLY_OFFICIAL
         MeetingCloudEndpoint.matches(url, cloud: MeetingCloudTransport.cloud, suffix: "chat/completions")
+        #else
+        false
+        #endif
     }
 
     // MARK: - OpenAI-Compatible Streaming (OpenAI, Ollama, DeepSeek, Qwen, Tally Cloud)
@@ -244,7 +248,9 @@ enum PiRuntime {
         emit: (String) -> Void
     ) async throws -> (text: String, toolCalls: [PendingToolCall]) {
         var req = URLRequest(url: endpointURL, timeoutInterval: 120)
+        #if TALLY_OFFICIAL
         if usePinnedCloud { req = try MeetingCloudTransport.request("chat/completions", token: apiKey) }
+        #endif
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
@@ -253,7 +259,11 @@ enum PiRuntime {
 
         let (bytes, response): (URLSession.AsyncBytes, URLResponse)
         do {
+            #if TALLY_OFFICIAL
             let session = usePinnedCloud ? MeetingCloudTransport.session : streamSession
+            #else
+            let session = streamSession
+            #endif
             (bytes, response) = try await session.bytes(for: req)
         } catch is CancellationError {
             throw CancellationError()
@@ -322,9 +332,11 @@ enum PiRuntime {
         }
 
         if (usePinnedCloud || requireComplete) && !completed { throw URLError(.networkConnectionLost) }
+        #if TALLY_OFFICIAL
         if completed, let creditsUsed {
             await MainActor.run { MeetingCloudTransport.onCharge?(apiKey, creditsUsed) }
         }
+        #endif
         if !sawSSEData && !nonSSELines.isEmpty {
             let joined = nonSSELines.joined(separator: "\n")
             return try parseNonStreamingOpenAIResponse(Data(joined.utf8), emit: emit)

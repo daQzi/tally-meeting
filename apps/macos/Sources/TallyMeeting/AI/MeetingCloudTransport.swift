@@ -31,6 +31,41 @@ enum MeetingCloudTransport {
         try await get("models", token: token)
     }
 
+    struct Entitlement: Decodable {
+        let capabilities: [String: Bool]
+        let trial_available: Bool
+        let expires_at: String?
+        let status: String
+
+        var active: Bool { status == "active" || status == "trialing" }
+        var ai: Bool { active && capabilities["meeting_cloud_ai"] == true }
+        var stt: Bool { active && capabilities["meeting_cloud_stt"] == true }
+    }
+
+    static func membership(token: String, claimTrial: Bool = false) async throws -> Entitlement {
+        guard !token.isEmpty, cloud.hasPrefix("https://"), MeetingCloudEndpoint.origin(cloud) != nil else {
+            throw URLError(.badURL)
+        }
+        let base = cloud + "/v1/products/tally/"
+        guard let url = URL(string: base + (claimTrial ? "trials" : "entitlements?scope=meeting")) else {
+            throw URLError(.badURL)
+        }
+        var req = URLRequest(url: url, timeoutInterval: 10)
+        req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        if claimTrial {
+            req.httpMethod = "POST"
+            req.setValue(UUID().uuidString, forHTTPHeaderField: "Idempotency-Key")
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = Data(#"{"offer_id":"meeting_trial"}"#.utf8)
+        }
+        let (data, response) = try await session.data(for: req)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw URLError(.badServerResponse)
+        }
+        if claimTrial { return try await membership(token: token) }
+        return try JSONDecoder().decode(Entitlement.self, from: data)
+    }
+
     static func fetchUsage(token: String) async throws -> MeetingUsageHistory {
         try await get("usage", token: token)
     }

@@ -49,13 +49,19 @@ PASS_ARGS+=("--arch" "$ARCH")
 "$SCRIPT_DIR/bundle_meeting_app.sh" "${PASS_ARGS[@]}"
 
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PROJECT_DIR/Resources/Info.plist")"
-APP_DIR="$PROJECT_DIR/build/Tally Meeting.app"
+APP_NAME="Tally Meeting"
+ARTIFACT="Tally-Meeting"
+if [[ "${TALLY_BUILD_FLAVOR-opensource}" == opensource ]]; then
+  APP_NAME="Tally Meeting Open Source"
+  ARTIFACT="Tally-Meeting-OpenSource"
+fi
+APP_DIR="$PROJECT_DIR/build/$APP_NAME.app"
 STAGE_DIR="$PROJECT_DIR/build/dmg_stage_meeting"
-DMG_PATH="$PROJECT_DIR/build/Tally-Meeting-v${VERSION}-macOS-${ARCH}.dmg"
+DMG_PATH="$PROJECT_DIR/build/$ARTIFACT-v${VERSION}-macOS-${ARCH}.dmg"
 
 rm -rf "$STAGE_DIR" "$DMG_PATH"
 mkdir -p "$STAGE_DIR"
-cp -R "$APP_DIR" "$STAGE_DIR/Tally Meeting.app"
+cp -R "$APP_DIR" "$STAGE_DIR/$APP_NAME.app"
 ln -s /Applications "$STAGE_DIR/Applications"
 
 TMP_DMG="$PROJECT_DIR/build/Tally-Meeting-${VERSION}-rw.dmg"
@@ -67,7 +73,7 @@ rm -f "$TMP_DMG"
 hdiutil create \
   -size "${VOL_MB}m" \
   -fs HFS+ \
-  -volname "Tally Meeting" \
+  -volname "$APP_NAME" \
   -srcfolder "$STAGE_DIR" \
   -ov \
   -format UDRW \

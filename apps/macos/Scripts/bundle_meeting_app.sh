@@ -12,6 +12,15 @@ if [[ -z "${SDKROOT:-}" ]] && [[ "$(xcode-select -p 2>/dev/null || true)" == "/L
 fi
 
 CONFIG="debug"
+FLAVOR="${TALLY_BUILD_FLAVOR-opensource}"
+export TALLY_BUILD_FLAVOR="$FLAVOR"
+python3 "$PROJECT_DIR/../../scripts/sync_endpoints.py" --validate-build
+APP_NAME="Tally Meeting"
+BUNDLE_ID="app.tally.meeting"
+if [[ "$FLAVOR" == opensource ]]; then
+  APP_NAME="Tally Meeting Open Source"
+  BUNDLE_ID="app.tally.meeting.opensource"
+fi
 TARGET_ARCH="$(uname -m)"
 LOCAL_TALLY=0
 
@@ -71,7 +80,7 @@ CLI_BIN_PATH="$BIN_DIR/tally-meeting-cli"
 
 mkdir -p "$PROJECT_DIR/build"
 LOCAL_STAGE="$(mktemp -d "$PROJECT_DIR/build/.tally-meeting.XXXXXX")"
-APP_DIR="$LOCAL_STAGE/Tally Meeting.app"
+APP_DIR="$LOCAL_STAGE/$APP_NAME.app"
 trap 'rm -rf "$LOCAL_STAGE"' EXIT
 CONTENTS_DIR="$APP_DIR/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
@@ -151,35 +160,35 @@ else
   SIGN_IDENTITY="-"
 fi
 
-echo "[bundle_meeting_app] Signing $APP_DIR with '$SIGN_IDENTITY' (identifier=app.tally.meeting)..."
+echo "[bundle_meeting_app] Signing $APP_DIR with '$SIGN_IDENTITY' (identifier=$BUNDLE_ID)..."
 case "$SIGN_IDENTITY" in
   "-")
-    codesign --force --sign - --identifier "app.tally.meeting.cli" "$MACOS_DIR/tally-meeting-cli"
-    codesign --force --sign - --identifier "app.tally.meeting" "$APP_DIR"
+    codesign --force --sign - --identifier "$BUNDLE_ID.cli" "$MACOS_DIR/tally-meeting-cli"
+    codesign --force --sign - --identifier "$BUNDLE_ID" "$APP_DIR"
     ;;
   "Developer ID Application"*|"Apple Development"*|"Mac Developer"*|"3rd Party Mac Developer"*)
-    codesign --force --options runtime --sign "$SIGN_IDENTITY" --identifier "app.tally.meeting.cli" --timestamp "$MACOS_DIR/tally-meeting-cli"
-    codesign --force --options runtime --entitlements "$PROJECT_DIR/Resources/TallyMeeting.entitlements" --sign "$SIGN_IDENTITY" --identifier "app.tally.meeting" --timestamp "$APP_DIR"
+    codesign --force --options runtime --sign "$SIGN_IDENTITY" --identifier "$BUNDLE_ID.cli" --timestamp "$MACOS_DIR/tally-meeting-cli"
+    codesign --force --options runtime --entitlements "$PROJECT_DIR/Resources/TallyMeeting.entitlements" --sign "$SIGN_IDENTITY" --identifier "$BUNDLE_ID" --timestamp "$APP_DIR"
     ;;
   *)
-    codesign --force --sign "$SIGN_IDENTITY" --identifier "app.tally.meeting.cli" --timestamp=none "$MACOS_DIR/tally-meeting-cli"
-    codesign --force --entitlements "$PROJECT_DIR/Resources/TallyMeeting.entitlements" --sign "$SIGN_IDENTITY" --identifier "app.tally.meeting" --timestamp=none "$APP_DIR"
+    codesign --force --sign "$SIGN_IDENTITY" --identifier "$BUNDLE_ID.cli" --timestamp=none "$MACOS_DIR/tally-meeting-cli"
+    codesign --force --entitlements "$PROJECT_DIR/Resources/TallyMeeting.entitlements" --sign "$SIGN_IDENTITY" --identifier "$BUNDLE_ID" --timestamp=none "$APP_DIR"
     ;;
 esac
 
 codesign --verify --deep --strict --verbose=2 "$APP_DIR"
 
-if [[ -e "$PROJECT_DIR/build/Tally Meeting.app" ]]; then
-  mv "$PROJECT_DIR/build/Tally Meeting.app" "$LOCAL_STAGE/previous.app"
+if [[ -e "$PROJECT_DIR/build/$APP_NAME.app" ]]; then
+  mv "$PROJECT_DIR/build/$APP_NAME.app" "$LOCAL_STAGE/previous.app"
 fi
-if ! mv "$APP_DIR" "$PROJECT_DIR/build/Tally Meeting.app"; then
+if ! mv "$APP_DIR" "$PROJECT_DIR/build/$APP_NAME.app"; then
   if [[ -e "$LOCAL_STAGE/previous.app" ]]; then
-    mv "$LOCAL_STAGE/previous.app" "$PROJECT_DIR/build/Tally Meeting.app" || trap - EXIT
+    mv "$LOCAL_STAGE/previous.app" "$PROJECT_DIR/build/$APP_NAME.app" || trap - EXIT
   fi
   exit 1
 fi
 
-APP_DIR="$PROJECT_DIR/build/Tally Meeting.app"
+APP_DIR="$PROJECT_DIR/build/$APP_NAME.app"
 APP_SIZE="$(du -sh "$APP_DIR" | awk '{print $1}')"
 BIN_SIZE="$(du -sh "$APP_DIR/Contents/MacOS/TallyMeeting" | awk '{print $1}')"
 echo "[bundle_meeting_app] Done: $APP_DIR (bundle=$APP_SIZE, binary=$BIN_SIZE)"

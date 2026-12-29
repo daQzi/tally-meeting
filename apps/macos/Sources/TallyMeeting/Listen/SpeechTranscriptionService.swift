@@ -39,11 +39,15 @@ public final class SpeechTranscriptionService: @unchecked Sendable {
     private let commitTracker: UtteranceCommitTracker
     private let cloudWhisper = CloudWhisperSTTService()
     private let localONNX = LocalONNXSTTService()
+    #if TALLY_OFFICIAL
     private var managedClient: TallyRealtimeSTTClient?
     private var managedID: UUID?
     private var managedFallback: (@MainActor @Sendable () -> Void)?
+    #endif
     private var requireLocalApple = false
+    #if TALLY_OFFICIAL
     private var fallbackTask: Task<Void, Never>?
+    #endif
 
     private var sessionStartedAt: Date = Date()
     private var locale: Locale = Locale(identifier: "zh-CN")
@@ -71,7 +75,9 @@ public final class SpeechTranscriptionService: @unchecked Sendable {
     public var onAudioLevel: (@Sendable (TranscriptSpeaker, Float) -> Void)?
     public var onEngineStatusChanged: (@Sendable (String) -> Void)?
     public var onErrorMessage: (@Sendable (String) -> Void)?
+    #if TALLY_OFFICIAL
     var onManagedUsage: TallyRealtimeSTTClient.Usage?
+    #endif
 
     public struct ModernSTTAssetStatus: Sendable, Equatable {
         public let code: String
@@ -231,6 +237,7 @@ public final class SpeechTranscriptionService: @unchecked Sendable {
             commitTracker.reset()
         }
 
+        #if TALLY_OFFICIAL
         if let token = managedToken {
             let id = UUID()
             let client = TallyRealtimeSTTClient(token: token, language: config.speechLocaleIdentifier, terms: cleanedTerms, usage: { [weak self] remaining, warning in
@@ -264,6 +271,7 @@ public final class SpeechTranscriptionService: @unchecked Sendable {
             emitStatus("Tally Cloud")
             return
         }
+        #endif
 
         // 1. 本地 ONNX 语音大模型（按需下载的 sherpa-onnx 离线热进程，永久免 Key）
         if config.sttEngine == .localONNX {
@@ -345,6 +353,7 @@ public final class SpeechTranscriptionService: @unchecked Sendable {
         emitStatus("Apple 连续语音识别（自动断句落盘）")
     }
 
+    #if TALLY_OFFICIAL
     @MainActor
     func revokeManagedSpeech() {
         let fallback = lock.withLock { () -> (@MainActor @Sendable () -> Void)? in
@@ -394,6 +403,7 @@ public final class SpeechTranscriptionService: @unchecked Sendable {
         emitError(message)
         emitStatus(message)
     }
+    #endif
 
     public func setLocalPreviewHandler(_ handler: LocalONNXSTTService.PreviewHandler?) {
         localONNX.setPreviewHandler(handler)
@@ -477,6 +487,7 @@ public final class SpeechTranscriptionService: @unchecked Sendable {
             }
         }
 
+        #if TALLY_OFFICIAL
         let mode = lock.withLock { (active: isActive, kind: activeEngineKind, modern: isUsingModernAnalyzer,
                                     client: managedClient, start: sessionStartedAt) }
         guard mode.active else { return }
@@ -485,6 +496,10 @@ public final class SpeechTranscriptionService: @unchecked Sendable {
             client.append(chunk.monoSamples, speaker: speaker, elapsedMS: Int(Date().timeIntervalSince(mode.start) * 1000))
             return
         }
+        #else
+        let mode = lock.withLock { (active: isActive, kind: activeEngineKind, modern: isUsingModernAnalyzer) }
+        guard mode.active else { return }
+        #endif
 
         if mode.kind == .localONNX {
             localONNX.appendSamples(chunk, speaker: speaker)
@@ -511,12 +526,14 @@ public final class SpeechTranscriptionService: @unchecked Sendable {
     }
 
     public func stop() async {
+        #if TALLY_OFFICIAL
         let client = lock.withLock { managedFallback = nil; return managedClient }
         await client?.finish()
         lock.withLock { managedID = nil; managedClient = nil }
         fallbackTask?.cancel()
         await fallbackTask?.value
         fallbackTask = nil
+        #endif
         await localONNX.finishPendingAudio()
         let timer = lock.withLock { () -> DispatchSourceTimer? in
             isActive = false

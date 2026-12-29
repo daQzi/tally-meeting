@@ -31,7 +31,12 @@ public sealed class ListenEngine : IDisposable
     public const string Desktop = "standalone";
     private readonly MeetingSettingsStore _settings;
     private readonly DpapiSecretStore _secrets;
+    #if TALLY_OFFICIAL
     private readonly CloudAccountService _cloudAccount;
+    private string? AccountId => _cloudAccount.User?.Id;
+    #else
+    private string? AccountId => null;
+    #endif
     private readonly LocalMeetingStore _store;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly object _lock = new();
@@ -53,18 +58,24 @@ public sealed class ListenEngine : IDisposable
 
     public event Action? StateChanged;
     public event Action? HistoryChanged;
+    #if TALLY_OFFICIAL
     public event Action? UsageChanged;
     internal event Action<string, string, int>? Charged;
+    #endif
 
     public ListenEngine(
         MeetingSettingsStore settings,
         DpapiSecretStore secrets,
+        #if TALLY_OFFICIAL
         CloudAccountService cloudAccount,
+        #endif
         LocalMeetingStore? store = null)
     {
         _settings = settings;
         _secrets = secrets;
+        #if TALLY_OFFICIAL
         _cloudAccount = cloudAccount;
+        #endif
         _store = store ?? new LocalMeetingStore();
     }
 
@@ -110,7 +121,7 @@ public sealed class ListenEngine : IDisposable
     {
         var dir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "TallyMeeting",
+            MeetingEdition.Storage,
             "recordings");
         Directory.CreateDirectory(dir);
         return dir;
@@ -126,8 +137,10 @@ public sealed class ListenEngine : IDisposable
     {
         var capture = new LocalSpeechCapture();
         var sessionId = resumeSessionId ?? Guid.NewGuid().ToString();
-        var owner = _cloudAccount.User?.Id;
+        var owner = AccountId;
+#if TALLY_OFFICIAL
         var managed = CloudApi(c => c.Stt);
+#endif
         lock (_lock)
         {
             if (_disposed || Busy || (_pausedSessionId is not null && resumeSessionId != _pausedSessionId)) return;
@@ -197,10 +210,15 @@ public sealed class ListenEngine : IDisposable
                     _session.MicEnabled = microphone;
                     _session.IsListening = true;
                     _session.StartedAtUtc = now.UtcDateTime;
+                    #if TALLY_OFFICIAL
                     _status = L10nService.Instance[managed != null ? "managed.stt" : "record.listening"];
+                    #else
+                    _status = L10nService.Instance["record.listening"];
+                    #endif
                 }
                 HistoryChanged?.Invoke();
                 StateChanged?.Invoke();
+            #if TALLY_OFFICIAL
             }, MarkStopping, (job, text) => { if (started) Publish(job, text, sessionId, offset); }, window: null, recordingOutputPath: audioPath,
                 managed: managed, fallback: local =>
                 {
@@ -211,6 +229,9 @@ public sealed class ListenEngine : IDisposable
                     }
                     StateChanged?.Invoke();
                 }, usageChanged: () => UsageChanged?.Invoke()));
+            #else
+            }, MarkStopping, (job, text) => { if (started) Publish(job, text, sessionId, offset); }, window: null, recordingOutputPath: audioPath));
+            #endif
 
             lock (_lock)
             {
@@ -242,7 +263,7 @@ public sealed class ListenEngine : IDisposable
             {
                 if (!started && audioPath.Length > 0) File.Delete(audioPath);
                 if (started) _store.SetRecordingEnd(sessionId, DateTimeOffset.UtcNow);
-                if (summarize && owner == _cloudAccount.User?.Id) await AskCopilotAsync("", summary: true);
+                if (summarize && owner == AccountId) await AskCopilotAsync("", summary: true);
             }
             catch (Exception ex)
             {
@@ -353,7 +374,7 @@ public sealed class ListenEngine : IDisposable
 
     public async Task AskCopilotAsync(string question, string instruction = "", bool summary = false)
     {
-        var owner = _cloudAccount.User?.Id;
+        var owner = AccountId;
         var card = new ListenCopilotCard { IsStreaming = true };
         string context;
         string sessionId;
@@ -435,7 +456,7 @@ public sealed class ListenEngine : IDisposable
 
     public async Task<string> RegenerateSessionSummaryAsync(string sessionId, string templateId)
     {
-        var owner = _cloudAccount.User?.Id;
+        var owner = AccountId;
         var session = _store.ListSessions(limit: 1, id: sessionId).FirstOrDefault()
             ?? throw new InvalidOperationException("未找到该历史会议。");
         var lines = _store.FetchTranscriptLines(sessionId, limit: 4000);
@@ -607,7 +628,7 @@ public sealed class ListenEngine : IDisposable
 
     private async Task TryAutoTitleAsync(string sessionId, string summary, string notepad, string transcript, string? owner)
     {
-        if (owner != _cloudAccount.User?.Id) return;
+        if (owner != AccountId) return;
         var session = _store.ListSessions(limit: 1, id: sessionId).FirstOrDefault();
         if (session is null) return;
         var generic = session.WindowTitle.Trim() is "" or "独立听会" or "Tally Meeting" or "未命名会议";
@@ -630,21 +651,50 @@ public sealed class ListenEngine : IDisposable
         catch { }
     }
 
-    internal string? ConsentScope
+    #if TALLY_OFFICIAL
+    private int _membershipGeneration;
+    private sealed record ScopedMembership(string Owner, MeetingMembership Plan);
+    private volatile ScopedMembership? _membership;
+    internal MeetingMembership? Membership => _membership is { } value && value.Owner == SessionScope ? value.Plan : null;
+
+    internal async Task RefreshMembershipAsync()
+    {
+        var generation = Interlocked.Increment(ref _membershipGeneration);
+        if (SessionScope is not { } owner) { _membership = null; return; }
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        MeetingMembership? next;
+        try
+        {
+            next = await MeetingMembership.LoadAsync(PinnedCaCloudTransport.Client,
+                _cloudAccount.Config.NormalizedCloudUrl, _cloudAccount.CurrentAccessToken, timeout.Token);
+        }
+        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or OperationCanceledException
+            or System.Text.Json.JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
+        {
+            next = null;
+        }
+        if (!_disposed && generation == _membershipGeneration && SessionScope == owner)
+            _membership = next == null ? null : new(owner, next);
+    }
+
+    private string? SessionScope
     {
         get
         {
             var url = _cloudAccount.Config.NormalizedCloudUrl;
             var id = _cloudAccount.User?.Id;
-            if (!_cloudAccount.IsAuthenticated || !_cloudAccount.IsPro || _cloudAccount.IsOfflineGrace || string.IsNullOrWhiteSpace(id) ||
+            if (!_cloudAccount.IsAuthenticated || _cloudAccount.IsOfflineGrace || string.IsNullOrWhiteSpace(id) ||
                 _cloudAccount.Entitlement.UserId != id ||
                 !MeetingCloudApi.ValidOrigin(url)) return null;
             return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(url + "|" + id)));
         }
     }
 
-    internal ManagedConsent Consent => ConsentScope is { } key
-        ? _settings.Current.ManagedByAccount.GetValueOrDefault(key) ?? new() : new();
+    internal string? ConsentScope => Membership?.Active == true ? SessionScope : null;
+
+    internal ManagedConsent Consent => ConsentScope is { } key && Membership is { } plan &&
+        _settings.Current.ManagedByAccount.TryGetValue(key, out var saved)
+        ? new(saved.Ai && plan.Ai, saved.Stt && plan.Stt) : new();
 
     internal MeetingCloudApi? CloudApi(Func<ManagedConsent, bool> enabled)
     {
@@ -655,12 +705,19 @@ public sealed class ListenEngine : IDisposable
             () => !_disposed && key == ConsentScope && token == _cloudAccount.CurrentAccessToken && enabled(Consent),
             (model, credits) => Charged?.Invoke(key, model, credits));
     }
+    #else
+    internal ManagedConsent Consent => new();
+    #endif
 
     private NativeLlmClient CreateLlmClient(bool fast = false)
     {
         var model = NativeLlmClient.ModelSpec.From(_settings.Current.Ai);
         var key = model.Provider == "ollama" ? string.Empty : _secrets.GetSecret("ai_api_key");
+        #if TALLY_OFFICIAL
         return new NativeLlmClient(model, key, CloudApi(c => c.Ai), fast ? "tally-fast" : "tally-pro");
+        #else
+        return new NativeLlmClient(model, key);
+        #endif
     }
 
     public void Dispose()

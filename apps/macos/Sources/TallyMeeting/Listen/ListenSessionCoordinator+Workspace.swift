@@ -16,6 +16,7 @@ extension ListenSessionCoordinator {
         var cfg = configProvider()
         let apiKey: String
         cfg.useTallyCloudManagedAI = false
+        #if TALLY_OFFICIAL
         if let token = managedTokenProvider?("tally-pro") ?? managedTokenProvider?("tally-fast") {
             cfg.preferredProvider = .openAICompatible
             cfg.openAIBaseURL = MeetingCloudTransport.cloud + "/v1/products/tally/ai/v1"
@@ -23,13 +24,13 @@ extension ListenSessionCoordinator {
             cfg.fastModelName = managedTokenProvider?("tally-fast") == nil ? cfg.openAIModel : "tally-fast"
             cfg.useTallyCloudManagedAI = true
             cfg.fallbackProviderEnabled = false
-            apiKey = token
-        } else {
-            let configuredKey = cfg.resolvedOpenAIAPIKey()
-            apiKey = configuredKey.isEmpty
-                ? keychainStore.readActiveOpenAISecret(presetID: cfg.aiProviderPresetID)
-                : configuredKey
+            return (cfg, token)
         }
+        #endif
+        let configuredKey = cfg.resolvedOpenAIAPIKey()
+        apiKey = configuredKey.isEmpty
+            ? keychainStore.readActiveOpenAISecret(presetID: cfg.aiProviderPresetID)
+            : configuredKey
         return (cfg, apiKey)
     }
 
@@ -925,6 +926,7 @@ extension ListenSessionCoordinator {
             errorBanner = "该场会议没有留存本地音频文件，无法重新转写。"
             return
         }
+        #if TALLY_OFFICIAL
         let managed = overrideONNXModelID == nil ? managedTokenProvider?("tally-stt-offline") : nil
         if managed != nil {
             let prompt = NSAlert()
@@ -935,6 +937,9 @@ extension ListenSessionCoordinator {
             guard prompt.runModal() == .alertFirstButtonReturn,
                   selectedRecord?.id == record.id, canModifyRecording(id: record.id) else { return }
         }
+        #else
+        let managed: String? = nil
+        #endif
         let sessionId = record.id
         let cfg = configProvider()
         let sttKey = cfg.sttEngine == .openAICompatibleSTT ? resolvedSTTAPIKey() : ""

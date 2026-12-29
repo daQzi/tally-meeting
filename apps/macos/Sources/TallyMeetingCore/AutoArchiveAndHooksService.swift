@@ -94,7 +94,7 @@ public enum AutoArchiveAndHooksService {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support", isDirectory: true)
         return base
-            .appendingPathComponent("TallyMeeting", isDirectory: true)
+            .appendingPathComponent(MeetingEdition.storage, isDirectory: true)
             .appendingPathComponent("hooks.json", isDirectory: false)
     }
 

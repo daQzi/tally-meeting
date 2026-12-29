@@ -35,7 +35,7 @@ public final class SessionAudioRecorder: @unchecked Sendable {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support", isDirectory: true)
         let dir = base
-            .appendingPathComponent("TallyMeeting", isDirectory: true)
+            .appendingPathComponent(MeetingEdition.storage, isDirectory: true)
             .appendingPathComponent("recordings", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir

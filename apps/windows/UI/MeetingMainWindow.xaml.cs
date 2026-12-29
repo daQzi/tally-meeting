@@ -20,7 +20,14 @@ public partial class MeetingMainWindow : Window
 {
     private readonly MeetingSettingsStore _settings;
     private readonly DpapiSecretStore _secrets;
+    #if TALLY_OFFICIAL
     private readonly CloudAccountService _cloudAccount;
+    private bool RequiresLogin => _cloudAccount.RequiresLoginGate;
+    private string? ActiveUser => _cloudAccount.User?.Id;
+    #else
+    private bool RequiresLogin => false;
+    private string? ActiveUser => null;
+    #endif
     private readonly ListenEngine _listenEngine;
 
     private static readonly SolidColorBrush CockpitReadyBrush = CreateFrozenBrush(0x22, 0xC5, 0x5E);
@@ -47,9 +54,11 @@ public partial class MeetingMainWindow : Window
     private string? _renderedAnswer;
     private bool _closePending;
     private static string RecordText(string key) => L10nService.Instance["record." + key];
+    #if TALLY_OFFICIAL
     private string? _renderedScope;
     private int _creditsRevision;
     private CancellationTokenSource? _transcribing;
+    #endif
     private static string T(string key) => L10nService.Instance["managed." + key];
 
     private sealed record HistorySessionRowItem(string Id, string Title, string MetaLine);
@@ -62,22 +71,27 @@ public partial class MeetingMainWindow : Window
     public MeetingMainWindow(
         MeetingSettingsStore settings,
         DpapiSecretStore secrets,
+        #if TALLY_OFFICIAL
         CloudAccountService cloudAccount,
+        #endif
         ListenEngine listenEngine)
     {
         InitializeComponent();
         _settings = settings;
         _secrets = secrets;
-        _cloudAccount = cloudAccount;
         _listenEngine = listenEngine;
+#if TALLY_OFFICIAL
+        _cloudAccount = cloudAccount;
         LoginPanel.Attach(_cloudAccount, () =>
         {
             RefreshAccountUi();
             OfferCloudOnce();
         });
+#endif
 
         _listenEngine.StateChanged += () => Dispatcher.BeginInvoke(RefreshListenUi);
         _listenEngine.HistoryChanged += () => Dispatcher.BeginInvoke(RefreshHistoryList);
+        #if TALLY_OFFICIAL
         _listenEngine.Charged += (scope, model, amount) => Dispatcher.BeginInvoke(() =>
         {
             if (scope != _listenEngine.ConsentScope) return;
@@ -87,8 +101,11 @@ public partial class MeetingMainWindow : Window
         {
             if (AiPanel.IsVisible && RefreshCreditsBtn.IsEnabled) _ = RefreshCreditsAsync();
         });
-        _cloudAccount.StateChanged += () => Dispatcher.BeginInvoke(RefreshAccountUi);
+        _cloudAccount.StateChanged += () => Dispatcher.BeginInvoke(() => _ = RefreshMembershipAsync());
         Closed += (_, _) => { CancelInsight(); _transcribing?.Cancel(); StopCallMonitoring(); };
+        #else
+        Closed += (_, _) => { CancelInsight(); StopCallMonitoring(); };
+        #endif
 
         SourceInitialized += (_, _) =>
         {
@@ -112,7 +129,9 @@ public partial class MeetingMainWindow : Window
             _listenEngine.Stop(summarize: false);
             RefreshListenUi();
         };
-        RefreshAccountUi();
+        #if TALLY_OFFICIAL
+        _ = RefreshMembershipAsync();
+        #endif
         RefreshListenUi();
     }
 
@@ -168,7 +187,9 @@ public partial class MeetingMainWindow : Window
         SpeechPanel.Visibility = section == "speech" ? Visibility.Visible : Visibility.Collapsed;
         AiPanel.Visibility = section == "ai" ? Visibility.Visible : Visibility.Collapsed;
         AccountPanel.Visibility = section == "account" ? Visibility.Visible : Visibility.Collapsed;
+        #if TALLY_OFFICIAL
         if (section == "ai") _ = RefreshCreditsAsync();
+        #endif
 
         TasksPanel.Visibility = section == "tasks" ? Visibility.Visible : Visibility.Collapsed;
         if (section == "tasks") OpenFollowUps();
@@ -236,6 +257,14 @@ public partial class MeetingMainWindow : Window
         ApplyStealthWindowAttribute();
     }
 
+    #if TALLY_OFFICIAL
+    private async Task RefreshMembershipAsync()
+    {
+        RefreshAccountUi();
+        await _listenEngine.RefreshMembershipAsync();
+        RefreshAccountUi();
+    }
+
     private void RefreshAccountUi()
     {
         var showGate = _cloudAccount.RequiresLoginGate;
@@ -255,11 +284,11 @@ public partial class MeetingMainWindow : Window
         LogoutAccountBtn.Visibility = _cloudAccount.IsAuthenticated ? Visibility.Visible : Visibility.Collapsed;
         RedeemProRow.Visibility = _cloudAccount.IsFeatureEnabled && _cloudAccount.IsAuthenticated ? Visibility.Visible : Visibility.Collapsed;
 
-        var isPro = _cloudAccount.IsFeatureEnabled && _cloudAccount.IsAuthenticated && _cloudAccount.IsPro;
+        var isPro = _listenEngine.Membership?.Active == true;
+        MeetingTrialBtn.Visibility = !isPro && _listenEngine.Membership?.Trial == true ? Visibility.Visible : Visibility.Collapsed;
         AccountPlanBadgeText.Text = isPro
-            ? (string.IsNullOrWhiteSpace(_cloudAccount.PlanExpiresAtText)
-                ? "TALLY PRO · 含云端 AI/STT"
-                : $"TALLY PRO · 至 {_cloudAccount.PlanExpiresAtText}")
+            ? (_listenEngine.Membership?.Expires is { } expires
+                ? $"Meeting Pro · 至 {expires.LocalDateTime:yyyy-MM-dd}" : "Meeting Pro · 含云服务")
             : "FREE · 本地/BYOK 永久免费";
         var scope = _listenEngine.ConsentScope;
         if (_renderedScope != scope)
@@ -275,13 +304,15 @@ public partial class MeetingMainWindow : Window
         UseCloudSttCheck.IsChecked = consent.Stt;
         if (!consent.Stt) _transcribing?.Cancel();
         RetranscribeBtn.Visibility = consent.Stt && PlayAudioBtn.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
-        UseCloudAiCheck.IsEnabled = UseCloudSttCheck.IsEnabled = scope != null;
+        UseCloudAiCheck.IsEnabled = scope != null && _listenEngine.Membership?.Ai == true;
+        UseCloudSttCheck.IsEnabled = scope != null && _listenEngine.Membership?.Stt == true;
         EnableCloudBtn.Visibility = scope != null && (!consent.Ai || !consent.Stt) ? Visibility.Visible : Visibility.Collapsed;
         CreditsRow.Visibility = scope == null ? Visibility.Collapsed : Visibility.Visible;
         RecentUsage.Visibility = ChargedText.Visibility = CreditsRow.Visibility;
-        CloudAiTierHintText.Text = isPro ? T("notice") : "本地离线模型与自带 API Key 永久免费；托管 AI 与转写需要 Tally Pro。";
+        CloudAiTierHintText.Text = isPro ? T("notice") : "本地和自带 API Key 永久免费；托管 AI 与转写需要 Meeting Pro 或 Tally Pro。";
         if (AiPanel.Visibility == Visibility.Visible) _ = RefreshCreditsAsync();
     }
+    #endif
 
     private void RefreshListenUi()
     {
@@ -369,7 +400,7 @@ public partial class MeetingMainWindow : Window
 
     private void StartListenMode(bool isLiveQa, string? resumeId = null)
     {
-        if (_listenEngine.Busy || _cloudAccount.RequiresLoginGate || _installing is not null) return;
+        if (_listenEngine.Busy || RequiresLogin || _installing is not null) return;
         if (resumeId is not null)
             isLiveQa = _listenEngine.Store.ListSessions(limit: 1, id: resumeId).FirstOrDefault()?.ModeId == "interview";
         _settings.Current.ListenMode = isLiveQa ? "interview" : "meeting";
@@ -459,6 +490,7 @@ public partial class MeetingMainWindow : Window
         RefreshListenUi();
     }
 
+    #if TALLY_OFFICIAL
     private void OnEnableCloudClicked(object sender, RoutedEventArgs e) => UpdateConsent(new(true, true));
 
     private void OnCloudToggleChanged(object sender, RoutedEventArgs e) =>
@@ -540,6 +572,7 @@ public partial class MeetingMainWindow : Window
             if (revision == _creditsRevision) RefreshCreditsBtn.IsEnabled = true;
         }
     }
+    #endif
 
     private void OnAiProviderChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -582,10 +615,13 @@ public partial class MeetingMainWindow : Window
         _settings.Current.LanguageCode = item.Tag?.ToString() ?? "system";
         L10nService.Instance.SetLanguageCode(_settings.Current.LanguageCode);
         RefreshRecent();
+        #if TALLY_OFFICIAL
         RefreshAccountUi();
+        #endif
         _settings.Save();
     }
 
+    #if TALLY_OFFICIAL
     private async void OnLogoutClicked(object sender, RoutedEventArgs e)
     {
         _listenEngine.Stop(summarize: false);
@@ -593,6 +629,7 @@ public partial class MeetingMainWindow : Window
         await _cloudAccount.LogoutAsync();
         RefreshAccountUi();
     }
+    #endif
 
     private void OnAudioRetentionChanged(object sender, RoutedEventArgs e)
     {
@@ -611,6 +648,28 @@ public partial class MeetingMainWindow : Window
         RefreshListenUi();
     }
 
+    #if TALLY_OFFICIAL
+    private async void OnMeetingTrialClicked(object sender, RoutedEventArgs e)
+    {
+        if (_listenEngine.Membership?.Trial != true || !_cloudAccount.IsAuthenticated) return;
+        var owner = _cloudAccount.User?.Id;
+        MeetingTrialBtn.IsEnabled = false;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        try
+        {
+            await MeetingMembership.ClaimTrialAsync(PinnedCaCloudTransport.Client,
+                _cloudAccount.Config.NormalizedCloudUrl, _cloudAccount.CurrentAccessToken, timeout.Token);
+            await RefreshMembershipAsync();
+            if (owner == _cloudAccount.User?.Id && _listenEngine.Membership?.Active == true)
+                RedeemStatusText.Text = "Meeting Pro 试用已激活";
+        }
+        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or OperationCanceledException or InvalidOperationException)
+        {
+            if (owner == _cloudAccount.User?.Id) RedeemStatusText.Text = "未能确认会议试用，请刷新后重试";
+        }
+        finally { MeetingTrialBtn.IsEnabled = true; }
+    }
+
     private async void OnRedeemProClicked(object sender, RoutedEventArgs e)
     {
         var code = RedeemCodeBox.Text.Trim();
@@ -626,7 +685,7 @@ public partial class MeetingMainWindow : Window
             var resp = await _cloudAccount.RedeemCodeAsync(code);
             RedeemCodeBox.Clear();
             RedeemStatusText.Text = resp.RewardLabel;
-            RefreshAccountUi();
+            await RefreshMembershipAsync();
             OfferCloudOnce();
         }
         catch (Exception ex)
@@ -638,6 +697,7 @@ public partial class MeetingMainWindow : Window
             RedeemProBtn.IsEnabled = true;
         }
     }
+    #endif
 
     private void OnCopyMcpConfigClicked(object sender, RoutedEventArgs e)
     {
@@ -700,7 +760,11 @@ public partial class MeetingMainWindow : Window
             TranscriptRows.ItemsSource = null;
             RelinkBtn.Visibility = Visibility.Collapsed;
             TranscriptMetaText.Text = "请选择或新建一场会议";
+            #if TALLY_OFFICIAL
             PlayAudioBtn.Visibility = DeleteAudioBtn.Visibility = RetranscribeBtn.Visibility = Visibility.Collapsed;
+            #else
+            PlayAudioBtn.Visibility = DeleteAudioBtn.Visibility = Visibility.Collapsed;
+            #endif
             return;
         }
 
@@ -718,7 +782,9 @@ public partial class MeetingMainWindow : Window
 
         var hasAudio = !string.IsNullOrWhiteSpace(session.AudioFilePath);
         PlayAudioBtn.Visibility = DeleteAudioBtn.Visibility = hasAudio ? Visibility.Visible : Visibility.Collapsed;
+        #if TALLY_OFFICIAL
         RetranscribeBtn.Visibility = hasAudio && _listenEngine.Consent.Stt ? Visibility.Visible : Visibility.Collapsed;
+        #endif
 
         _initializing = true;
         try { SelectComboTag(HistoryTemplateCombo, session.TemplateId); }
@@ -774,7 +840,11 @@ public partial class MeetingMainWindow : Window
         HistoryStatusText.Text = "已新建空白会议笔记。";
     }
 
+    #if TALLY_OFFICIAL
     private async void OnImportMediaOrSubtitleClicked(object sender, RoutedEventArgs e)
+    #else
+    private void OnImportMediaOrSubtitleClicked(object sender, RoutedEventArgs e)
+    #endif
     {
         var dialog = new OpenFileDialog
         {
@@ -812,10 +882,13 @@ public partial class MeetingMainWindow : Window
             LoadSelectedSession(id);
             HistoryStatusText.Text = $"已导入本地音频「{title}」，可在转写页播放回听。";
             SwitchHistorySubtab("transcript");
+            #if TALLY_OFFICIAL
             if (_listenEngine.Consent.Stt && _transcribing == null) await RetranscribeAsync(id);
+            #endif
         }
     }
 
+    #if TALLY_OFFICIAL
     private async void OnRetranscribeClicked(object sender, RoutedEventArgs e)
     {
         if (_transcribing != null) _transcribing.Cancel();
@@ -865,6 +938,7 @@ public partial class MeetingMainWindow : Window
             _transcribing = null;
         }
     }
+    #endif
 
     private void OnSelectedTitleLostFocus(object sender, RoutedEventArgs e)
     {

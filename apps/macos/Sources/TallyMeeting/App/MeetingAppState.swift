@@ -86,7 +86,11 @@ public enum MeetingSettingsSection: String, CaseIterable, Identifiable {
         switch self {
         case .aiModel: return "AI 模型"
         case .voiceAndMeeting: return "语音与会议"
+        #if TALLY_OFFICIAL
         case .generalAndAccount: return "通用与账号"
+        #else
+        case .generalAndAccount: return "通用设置"
+        #endif
         }
     }
 
@@ -106,7 +110,12 @@ public final class MeetingAppState {
     public static let standaloneListenID = UUID(uuidString: "00000000-0000-0000-0000-000000000051")!
 
     public var persisted: PersistedMeetingState
+    #if TALLY_OFFICIAL
     public let cloudAccount: CloudAccountManager
+    var requiresLogin: Bool { !cloudAccount.isFeatureEnabled || !cloudAccount.isAuthenticated }
+    #else
+    var requiresLogin: Bool { false }
+    #endif
     public let permissionManager = MeetingPermissionManager()
     public let localONNXManager = LocalONNXModelManager()
     public let calendarService = CalendarMeetingService()
@@ -151,12 +160,18 @@ public final class MeetingAppState {
         standaloneListenCoordinator?.isListening == true
     }
 
-    public var hasMeetingCloudProAccess: Bool {
-        cloudAccount.isFeatureEnabled && cloudAccount.isAuthenticated && cloudAccount.isPro
+    #if TALLY_OFFICIAL
+    private var membership: MeetingCloudTransport.Entitlement?
+    private var activeMembership: MeetingCloudTransport.Entitlement? {
+        guard let owner = managedAccountID, owner == catalogOwner else { return nil }
+        return membership
     }
+    var meetingTrialAvailable: Bool { activeMembership?.trial_available == true }
+    var meetingExpires: String { String(activeMembership?.expires_at?.prefix(10) ?? "") }
+    public var hasMeetingCloudProAccess: Bool { activeMembership?.ai == true || activeMembership?.stt == true }
 
     var managedAccountID: String? {
-        guard hasMeetingCloudProAccess, !cloudAccount.isOfflineGraceMode,
+        guard !requiresLogin, !cloudAccount.isOfflineGraceMode,
               let id = cloudAccount.user?.id, !id.isEmpty, cloudAccount.config.cloudURL == MeetingCloudTransport.cloud,
               MeetingCloudEndpoint.origin(cloudAccount.config.cloudURL) != nil else { return nil }
         return cloudAccount.config.cloudURL + "#" + id
@@ -170,8 +185,11 @@ public final class MeetingAppState {
         guard let id = managedAccountID else { return .init() }
         return persisted.managedConsent[id] ?? .init()
     }
-    var usesManagedSTT: Bool { managedConsent.stt && managedCatalog?.available("tally-stt-realtime") == true }
-    var canUseManagedAI: Bool { managedCatalog?.available("tally-fast") == true || managedCatalog?.available("tally-pro") == true }
+    var canUseManagedSTT: Bool { activeMembership?.stt == true && managedCatalog?.available("tally-stt-realtime") == true }
+    var usesManagedSTT: Bool { managedConsent.stt && canUseManagedSTT }
+    var canUseManagedAI: Bool {
+        activeMembership?.ai == true && (managedCatalog?.available("tally-fast") == true || managedCatalog?.available("tally-pro") == true)
+    }
     var usesManagedAI: Bool { managedConsent.ai && canUseManagedAI }
 
     func setManagedConsent(_ value: MeetingCloudConsent) {
@@ -183,7 +201,7 @@ public final class MeetingAppState {
         persistNow()
     }
 
-    func refreshManagedCatalog() async {
+    func refreshManagedCatalog(claimTrial: Bool = false) async {
         catalogGeneration &+= 1
         let generation = catalogGeneration
         if catalogOwner != managedAccountID {
@@ -193,11 +211,19 @@ public final class MeetingAppState {
             }
             standaloneListenCoordinator?.revokeManagedSpeech()
             catalogSnapshot = nil
+            membership = nil
             catalogOwner = managedAccountID
         }
         guard let owner = managedAccountID else { return }
         do {
-            let catalog = try await MeetingCloudTransport.fetchCatalog(token: cloudAccount.currentAccessTokenSnapshot())
+            let token = cloudAccount.currentAccessTokenSnapshot()
+            let plan = try await MeetingCloudTransport.membership(token: token, claimTrial: claimTrial)
+            guard generation == catalogGeneration, owner == managedAccountID else { return }
+            if membership?.ai == true && !plan.ai { standaloneListenCoordinator?.revokeManagedAI() }
+            if membership?.stt == true && !plan.stt { standaloneListenCoordinator?.revokeManagedSpeech() }
+            membership = plan
+            guard plan.ai || plan.stt else { catalogSnapshot = nil; return }
+            let catalog = try await MeetingCloudTransport.fetchCatalog(token: token)
             guard generation == catalogGeneration, owner == managedAccountID else { return }
             catalogSnapshot = catalog
         } catch {
@@ -207,11 +233,16 @@ public final class MeetingAppState {
     }
 
     private func managedToken(for model: String) -> String? {
-        let granted = model.hasPrefix("tally-stt-") ? managedConsent.stt : managedConsent.ai
+        let granted = model.hasPrefix("tally-stt-") ? (activeMembership?.stt == true && managedConsent.stt)
+                                                     : (activeMembership?.ai == true && managedConsent.ai)
         guard granted, managedCatalog?.available(model) == true else { return nil }
         let token = cloudAccount.currentAccessTokenSnapshot()
         return token.isEmpty ? nil : token
     }
+    #else
+    var usesManagedSTT: Bool { false }
+    var usesManagedAI: Bool { false }
+    #endif
 
     public var isMeetingSummaryActive: Bool {
         isListenActive && standaloneListenCoordinator?.activeMode.id != "interview"
@@ -232,22 +263,24 @@ public final class MeetingAppState {
     }
 
     public init() {
-        let appDir = LocalEncryptedSecretStore.defaultDirectoryURL(appFolderName: "TallyMeeting")
+        let appDir = LocalEncryptedSecretStore.defaultDirectoryURL(appFolderName: MeetingEdition.storage)
         try? FileManager.default.createDirectory(at: appDir, withIntermediateDirectories: true)
         self.storageURL = appDir.appendingPathComponent("meeting-state.json")
 
         let vault = LocalEncryptedSecretStore(
             directoryURL: appDir,
-            hkdfSalt: "app.tally.meeting.vault.v1"
+            hkdfSalt: MeetingEdition.bundleID + ".vault.v1"
         )
-        self.secretStore = KeychainSecretStore(service: "app.tally.meeting.secrets", localStore: vault)
+        self.secretStore = KeychainSecretStore(service: MeetingEdition.bundleID + ".secrets", localStore: vault)
 
+        #if TALLY_OFFICIAL
         // Shared Tally Cloud login only — strictly disables host registration & relay lease so Free remote slots are never consumed.
         self.cloudAccount = CloudAccountManager(
             secretStore: secretStore,
             enableHostSync: false,
             defaultsKeyPrefix: "tally.meeting.cloud."
         )
+        #endif
 
         let kbURL = appDir.appendingPathComponent("knowledge.sqlite")
         if let store = try? LocalKnowledgeFTSStore(databaseURL: kbURL) {
@@ -274,6 +307,7 @@ public final class MeetingAppState {
         L10n.setOverrideLanguage(loaded.appLanguage)
         self.loginItemStatus = loginItemManager.status
 
+        #if TALLY_OFFICIAL
         MeetingCloudTransport.onCharge = { [weak self] token, credits in
             guard let self, let owner = self.managedAccountID, owner == self.catalogOwner,
                   self.cloudAccount.currentAccessTokenSnapshot() == token else { return }
@@ -286,11 +320,13 @@ public final class MeetingAppState {
             }
             self.standaloneListenCoordinator?.revokeManagedSpeech()
             self.catalogOwner = nil
+            self.membership = nil
             self.lastManagedCharge = nil
             self.catalogSnapshot = nil
             self.catalogGeneration &+= 1
         }
         cloudAccount.startBackgroundLifecycle()
+        #endif
         refreshCalendarConfig()
     }
 
@@ -333,11 +369,11 @@ public final class MeetingAppState {
     }
 
     public func runStartupPermissionCheckIfNeeded() {
-        guard !cloudAccount.requiresLoginGate, !hasCheckedStartupPermissions else { return }
+        guard !requiresLogin, !hasCheckedStartupPermissions else { return }
         hasCheckedStartupPermissions = true
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(350))
-            guard let self, !self.cloudAccount.requiresLoginGate else { return }
+            guard let self, !self.requiresLogin else { return }
             if self.hasMissingCorePermissions {
                 self.isShowingPermissionGuide = true
             }
@@ -348,10 +384,10 @@ public final class MeetingAppState {
         isShowingPermissionGuide = true
     }
 
-    public func relaunchApplication() {
+    public func relaunchApplication() throws {
+        try permissionManager.relaunchApp()
         isShowingPermissionGuide = false
         shutdown()
-        permissionManager.relaunchApp()
     }
 
     public func resolveListenHubCoordinator() -> ListenSessionCoordinator? {
@@ -379,6 +415,7 @@ public final class MeetingAppState {
                 self.schedulePersist()
             }
         )
+        #if TALLY_OFFICIAL
         coord.managedTokenProvider = { [weak self] model in self?.managedToken(for: model) }
         coord.onManagedUsage = { [weak self] remaining, warning in
             guard let self, let owner = self.managedAccountID, self.catalogOwner == owner else { return }
@@ -389,6 +426,7 @@ public final class MeetingAppState {
             guard self?.managedConsent.ai == true || self?.managedConsent.stt == true else { return }
             Task { await self?.refreshManagedCatalog() }
         }
+        #endif
         coord.onResumeFromHistory = { [weak self] in self?.openActiveListenDrawer() }
         standaloneListenCoordinator = coord
         listenHubStore.upsert(
@@ -484,7 +522,7 @@ public final class MeetingAppState {
                 return self.standaloneListenCoordinator?.currentSessionID
             },
             canPresent: { [weak self] in
-                guard let self, !self.cloudAccount.requiresLoginGate else { return false }
+                guard let self, !self.requiresLogin else { return false }
                 guard let coord = self.standaloneListenCoordinator else { return true }
                 return coord.isListening || (coord.canStartRecording && !coord.isPaused)
             },
@@ -494,7 +532,7 @@ public final class MeetingAppState {
     }
 
     func startDetectedMeeting() {
-        guard !cloudAccount.requiresLoginGate else { onShowMainWindow?(.meetingAndQA, nil); return }
+        guard !requiresLogin else { onShowMainWindow?(.meetingAndQA, nil); return }
         guard let coord = resolveListenHubCoordinator() else { return }
         guard coord.canStartRecording, !coord.isPaused else {
             openActiveListenDrawer()
@@ -515,6 +553,7 @@ public final class MeetingAppState {
 
     public func testListenConnection() async -> (ok: Bool, message: String) {
         let cfg = persisted.listenConfig
+        #if TALLY_OFFICIAL
         let model = managedCatalog?.available("tally-fast") == true ? "tally-fast" : "tally-pro"
         if let token = managedToken(for: model) {
             var managed = cfg
@@ -525,6 +564,7 @@ public final class MeetingAppState {
             await refreshManagedCatalog()
             return result
         }
+        #endif
         let key = cfg.resolvedOpenAIAPIKey(for: cfg.aiProviderPresetID)
         return await reasoningRouter.testConnection(config: cfg, apiKey: key)
     }
@@ -541,7 +581,7 @@ public final class MeetingAppState {
            FileManager.default.isExecutableFile(atPath: sibling.path) {
             return sibling.path
         }
-        return "/Applications/Tally Meeting.app/Contents/MacOS/tally-meeting-cli"
+        return "/Applications/\(MeetingEdition.appName).app/Contents/MacOS/tally-meeting-cli"
     }
 
     @discardableResult
@@ -644,7 +684,9 @@ public final class MeetingAppState {
         persistNow()
         meetingDetector.stop()
         calendarService.stop()
+        #if TALLY_OFFICIAL
         cloudAccount.stopBackgroundLifecycle()
+        #endif
         standaloneListenCoordinator?.stopListening()
     }
 

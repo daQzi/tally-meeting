@@ -33,8 +33,13 @@ public sealed class NativeLlmClient
 
     private readonly ModelSpec _model;
     private readonly string _apiKey;
+    #if TALLY_OFFICIAL
     private readonly MeetingCloudApi? _managed;
     private readonly string _tier = "tally-pro";
+    #else
+    private static readonly HttpClient Providers = new(new HttpClientHandler { AllowAutoRedirect = false })
+    { Timeout = TimeSpan.FromSeconds(90) };
+    #endif
 
     public NativeLlmClient(ModelSpec model, string apiKey)
     {
@@ -42,15 +47,18 @@ public sealed class NativeLlmClient
         _apiKey = (apiKey ?? string.Empty).Trim();
     }
 
+    #if TALLY_OFFICIAL
     internal NativeLlmClient(ModelSpec fallback, string fallbackKey, MeetingCloudApi? managed, string tier) : this(fallback, fallbackKey)
     {
         _managed = managed;
         _tier = tier;
     }
+    #endif
 
     public async Task<string> ReplyAsync(string systemPrompt, string userPrompt, int maxTokens, CancellationToken ct,
         Action<string>? update = null, bool allowFallback = true)
     {
+        #if TALLY_OFFICIAL
         if (_managed != null)
         {
             var emitted = false;
@@ -71,12 +79,13 @@ public sealed class NativeLlmClient
                 // Only definitive rejections can go to the user's configured fallback provider.
             }
         }
+        #endif
         if (string.IsNullOrWhiteSpace(_model.Name) ||
             !Uri.TryCreate(_model.BaseUrl, UriKind.Absolute, out var baseUri) ||
             baseUri.Scheme is not ("http" or "https") ||
             (_model.Provider != "ollama" && string.IsNullOrWhiteSpace(_apiKey)))
         {
-            throw new InvalidOperationException("请先在「AI 模型」配置服务地址、模型与 API Key，或登录 Tally Cloud 账号启用托管 AI。");
+            throw new InvalidOperationException("请先在「AI 模型」配置服务地址、模型与 API Key。");
         }
 
         string url;
@@ -132,12 +141,23 @@ public sealed class NativeLlmClient
             });
         }
 
+        #if TALLY_OFFICIAL
         var (status, raw, netErr) = await PinnedCaCloudTransport
             .SendAsync("POST", url, headers, bodyJson, 90_000, ct)
             .ConfigureAwait(false);
 
         if (status == 0)
             throw new InvalidOperationException($"模型服务连接失败：{netErr}");
+        #else
+        using var req = new HttpRequestMessage(HttpMethod.Post, url)
+        {
+            Content = new StringContent(bodyJson, Encoding.UTF8, "application/json")
+        };
+        foreach (var (name, value) in headers) req.Headers.Add(name, value);
+        using var response = await Providers.SendAsync(req, ct).ConfigureAwait(false);
+        var status = (int)response.StatusCode;
+        var raw = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        #endif
         if (status is < 200 or >= 300)
             throw new InvalidOperationException($"模型接口返回错误 (HTTP {status})");
 

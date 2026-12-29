@@ -32,6 +32,8 @@ apps/ios/build/
 
 apps/*/bin/
 apps/*/obj/
+apps/windows/Community/bin/
+apps/windows/Community/obj/
 tests/WindowsBots/bin/
 tests/WindowsBots/obj/
 tests/WindowsListen/bin/

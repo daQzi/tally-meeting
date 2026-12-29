@@ -4,9 +4,9 @@ Free native meeting transcription, summaries and live Q&A for macOS and Windows.
 
 Tally Meeting 是独立的桌面会议助手。分别采集麦克风和系统声音，支持本机离线语音识别、单会议三视图（速记 / 模板增强纪要 / 音频回放与重转写）、隐身实时问答、跨会议声纹复用、防碰撞 Markdown 自动归档，以及面向外部 Coding Agent 的本地 CLI 与零端口 Stdio MCP（`docs/skills/tally-meeting/SKILL.md`）。
 
-**免费与 Tally Pro（一卡双享）**：全部本地能力（离线 ONNX / Apple 语音转写、本地双轨音频留存与重转写、纪要模板、AI 术语纠错、隐身实时问答、本地 CLI/MCP 与自带 API Key / Ollama）永久免费且不占用远程电脑名额。若账号已开通 Tally Pro（与 Tally Agent 共用会员），可额外可选启用免配 Key 的 Tally Cloud 托管 AI / 转写额度；Pro 到期后自动平滑回退到自有 Key 或本地模型，不锁定任何本机数据。
+**免费与会议会员**：全部本地能力（离线 ONNX / Apple 语音转写、本地双轨音频留存与重转写、纪要模板、AI 术语纠错、隐身实时问答、本地 CLI/MCP 与自带 API Key / Ollama）永久免费且不占用远程电脑名额。官方版的 Meeting Pro 或 Tally Pro 全家桶提供可选托管 AI / 转写额度；仅 Agent Pro 不包含会议云端额度。到期后本机数据和自有服务仍可用。
 
-官方安装包已配置云服务，首次使用请登录 Tally 账号。自行编译时，默认不连接官方云端。
+官网和 Releases 只发布官方版，首次使用请登录 Tally 账号。源码默认编译免登录开源版，直接进入工作台；自有模型、Ollama、语音服务可在设置中配置。以下有关账号、额度、托管服务的说明仅适用官方版。
 
 在设置中查看当前账号的托管额度和费率。开通 Pro 后仍需主动确认，可以分别启用托管 AI、托管语音，关闭后保留原有本地和自带密钥配置。启用后，对应请求的文本、主动附带的截图或音频会通过 Tally Cloud 发给所配置的服务商处理。语音转写按两轨实际上传的音频分别计算，静音门控不会消除所有背景声；重新转写文件会重新计费。预计可用分钟数按单轨、仅使用该功能估算。
 
@@ -65,7 +65,9 @@ iscc apps\windows\installer\TallyMeeting.iss
 
 ## Configuration and releases
 
-Public builds have empty Cloud defaults. Official builds supply TALLY_CLOUD_URL and, when required, TALLY_PINNED_CA_ORIGINS and TALLY_CUSTOM_CA_PEM at build time. Never commit local overrides or credentials.
+The default TALLY_BUILD_FLAVOR=opensource ignores local and injected official endpoints, omits sign-in, subscription controls and hosted clients at compile time, and has no official update feed. Tally Meeting Open Source uses app.tally.meeting.opensource, separate credentials and the TallyMeetingOpenSource data directory. Use its bundled CLI or its own Windows executable to query that library. On Windows, use the publish-meeting-opensource-win-x64 output directory. No existing recordings, settings or credentials are migrated automatically.
+
+Build maintainers select TALLY_BUILD_FLAVOR=official and supply a bare HTTPS TALLY_CLOUD_URL before compiling, testing and packaging. Supply TALLY_PINNED_CA_ORIGINS and TALLY_CUSTOM_CA_PEM together when required. Never commit local overrides or credentials. GitHub Releases reject opensource builds.
 
 Edit shared/i18n/meeting.json and run python3 scripts/sync_i18n.py --generate --check to regenerate both desktop catalogs. Use python3 scripts/sync_shared.py --update /path/to/tally-agent COMMIT only when upgrading the pinned desktop sources. Review the diff and run the checks before committing. Release from main via GitHub Actions with release_tag matching the app version and release notes.
 

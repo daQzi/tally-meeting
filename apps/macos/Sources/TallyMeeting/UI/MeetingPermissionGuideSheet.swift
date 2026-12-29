@@ -618,9 +618,13 @@ struct MeetingPermissionGuideSheet: View {
             return
         }
         isRelaunching = true
-        appState.isShowingPermissionGuide = false
-        dismiss()
-        appState.relaunchApplication()
+        do {
+            try appState.relaunchApplication()
+            dismiss()
+        } catch {
+            isRelaunching = false
+            promptableNotice = error.localizedDescription
+        }
     }
 
     private func refreshStatuses() {

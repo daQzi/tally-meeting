@@ -3,6 +3,19 @@ import TallyMeetingCore
 import Testing
 
 struct ManagedGatewayTests {
+    @Test("CLI and GUI share only their own edition's storage")
+    func editionIsolation() {
+        let directory = MeetingCLIAndMCPCore.defaultMeetingDatabaseURL().deletingLastPathComponent().lastPathComponent
+        #if TALLY_OFFICIAL
+        #expect(directory == "TallyMeeting")
+        #expect(MeetingEdition.bundleID == "app.tally.meeting")
+        #else
+        #expect(directory == "TallyMeetingOpenSource")
+        #expect(MeetingEdition.bundleID == "app.tally.meeting.opensource")
+        #endif
+    }
+
+    #if TALLY_OFFICIAL
     @Test("Managed endpoints require an exact TLS origin, path and protocol")
     func exactOrigin() throws {
         let cloud = "https://cloud.example.test"
@@ -17,6 +30,7 @@ struct ManagedGatewayTests {
         }
     }
 
+    #endif
     @Test("No implicit consent and no STT route when only AI is granted")
     func managedChoices() throws {
         let config = try JSONDecoder().decode(ListenSettingsConfig.self, from: Data("{}".utf8))

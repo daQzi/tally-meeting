@@ -61,7 +61,7 @@ class SyncEndpointsTests(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
-            cfg, ca_path = sync_endpoints.resolve_endpoints(repo, environ={})
+            cfg, ca_path = sync_endpoints.resolve_endpoints(repo, environ={"TALLY_BUILD_FLAVOR": "official"})
             self.assertEqual(cfg["cloud_url"], "https://203.0.113.10")
             self.assertEqual(cfg["pinned_ca_origins"], ["https://203.0.113.10"])
             self.assertEqual(ca_path, ca_file.resolve())
@@ -71,10 +71,23 @@ class SyncEndpointsTests(unittest.TestCase):
             )
             self.assertEqual(ignored_cfg["cloud_url"], "")
             self.assertIsNone(ignored_ca)
+            for env in ({}, {"TALLY_CLOUD_URL": "https://unexpected.example", "TALLY_CUSTOM_CA_PEM": "/absent"}):
+                community, ca = sync_endpoints.resolve_endpoints(repo, environ=env)
+                self.assertFalse(community["cloud_url"])
+                self.assertFalse(any(community["releases"].values()))
+                self.assertIsNone(ca)
+            for url in ("", "http://insecure.example"):
+                with self.assertRaises(ValueError):
+                    sync_endpoints.resolve_endpoints(repo, environ={
+                        "TALLY_BUILD_FLAVOR": "official", "TALLY_IGNORE_LOCAL_ENDPOINTS": "1", "TALLY_CLOUD_URL": url
+                    })
+            with self.assertRaises(ValueError):
+                sync_endpoints.resolve_endpoints(repo, environ={"TALLY_BUILD_FLAVOR": "offical"})
 
             env_cfg, env_ca = sync_endpoints.resolve_endpoints(
                 repo,
                 environ={
+                    "TALLY_BUILD_FLAVOR": "official",
                     "TALLY_CLOUD_URL": "https://cloud.example.org",
                     "TALLY_PINNED_CA_ORIGINS": "https://cloud.example.org:8443",
                     "TALLY_DIRECT_DOMAINS": "*.Example.org, example.org",
@@ -96,6 +109,7 @@ class SyncEndpointsTests(unittest.TestCase):
                 out,
                 repo,
                 environ={
+                    "TALLY_BUILD_FLAVOR": "official",
                     "TALLY_CLOUD_URL": "https://203.0.113.20",
                     "TALLY_COORD_URL": "https://coord.example.org",
                     "TALLY_RELAY_URL": "https://relay.example.org",
@@ -128,6 +142,7 @@ class SyncEndpointsTests(unittest.TestCase):
                 out,
                 repo,
                 environ={
+                    "TALLY_BUILD_FLAVOR": "official",
                     "TALLY_CLOUD_URL": "https://203.0.113.20:8443",
                     "TALLY_CUSTOM_CA_PEM": str(ca_file),
                 },
@@ -154,6 +169,7 @@ class SyncEndpointsTests(unittest.TestCase):
                 out,
                 repo,
                 environ={
+                    "TALLY_BUILD_FLAVOR": "official",
                     "TALLY_IGNORE_LOCAL_ENDPOINTS": "1",
                     "TALLY_CLOUD_URL": "https://cloud.example.org",
                 },

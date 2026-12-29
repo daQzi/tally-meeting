@@ -79,6 +79,10 @@ jobs:
             echo "Invalid build_flavor: $FLAVOR" >&2
             exit 1
           fi
+          if [[ -n "$RELEASE_TAG" && "$FLAVOR" != "official" ]]; then
+            echo "Releases require build_flavor=official" >&2
+            exit 1
+          fi
           if [[ "$FLAVOR" == "official" && -z "${TALLY_CLOUD_URL:-}" ]]; then
             echo "ERROR: Missing repository variable TALLY_CLOUD_URL for official commercial build." >&2
             exit 1
@@ -111,6 +115,7 @@ jobs:
             runner: macos-15-intel
     runs-on: ${{ matrix.runner }}
     env:
+      TALLY_BUILD_FLAVOR: ${{ needs.validate-shared.outputs.flavor }}
       TALLY_IGNORE_LOCAL_ENDPOINTS: "1"
     steps:
       - uses: actions/checkout@v4
@@ -179,17 +184,19 @@ jobs:
               ./Scripts/run_tests.sh
             fi
             ./Scripts/package_meeting_dmg.sh --arch "$TARGET_ARCH"
-            ARCHS="$(lipo -archs "build/Tally Meeting.app/Contents/MacOS/TallyMeeting")"
+            export BUNDLE="build/Tally Meeting.app"
+            if [[ "$TALLY_BUILD_FLAVOR" == "opensource" ]]; then BUNDLE="build/Tally Meeting Open Source.app"; fi
+            ARCHS="$(lipo -archs "$BUNDLE/Contents/MacOS/TallyMeeting")"
             if [[ "$ARCHS" != "$TARGET_ARCH" ]]; then
               echo "ERROR: Expected single-arch $TARGET_ARCH Meeting binary (got: $ARCHS)" >&2
               exit 1
             fi
-            codesign --verify --deep --strict "build/Tally Meeting.app"
-            if otool -arch "$TARGET_ARCH" -L "build/Tally Meeting.app/Contents/MacOS/TallyMeeting" | grep -qi openuu; then
+            codesign --verify --deep --strict "$BUNDLE"
+            if otool -arch "$TARGET_ARCH" -L "$BUNDLE/Contents/MacOS/TallyMeeting" | grep -qi openuu; then
               echo "ERROR: Tally Meeting must not link openuu" >&2
               exit 1
             fi
-            FLAVOR="${{ needs.validate-shared.outputs.flavor }}" python3 -c 'import json, os; f = os.environ["FLAVOR"]; cfg = json.load(open("build/Tally Meeting.app/Contents/Resources/cloud_endpoints.json")); u = cfg.get("cloud_url", "").strip(); assert bool(u) == (f == "official"), f"Meeting cloud_endpoints.json mismatch: flavor={f} cloud_url={u!r}"'
+            python3 -c 'import json, os; f = os.environ["TALLY_BUILD_FLAVOR"]; cfg = json.load(open(os.environ["BUNDLE"]+"/Contents/Resources/cloud_endpoints.json")); assert cfg["build_flavor"] == f and bool(cfg["cloud_url"]) == (f == "official")'
           )
 
       - name: Clean temporary custom CA file
@@ -219,6 +226,7 @@ jobs:
     needs: validate-shared
     runs-on: windows-latest
     env:
+      TALLY_BUILD_FLAVOR: ${{ needs.validate-shared.outputs.flavor }}
       TALLY_IGNORE_LOCAL_ENDPOINTS: "1"
     steps:
       - uses: actions/checkout@v4
@@ -259,7 +267,9 @@ jobs:
         shell: pwsh
         run: |
           & .\apps\windows\scripts\build_meeting.ps1 -Configuration Release -Runtime win-x64
-          $cfg = Get-Content -Raw "apps\windows\build\publish-meeting-win-x64\network\cloud_endpoints.json" | ConvertFrom-Json
+          $dir = if ($env:TALLY_BUILD_FLAVOR -eq 'official') { 'publish-meeting-win-x64' } else { 'publish-meeting-opensource-win-x64' }
+          $cfg = Get-Content -Raw "apps\windows\build\$dir\network\cloud_endpoints.json" | ConvertFrom-Json
+          if ($cfg.build_flavor -ne $env:TALLY_BUILD_FLAVOR) { throw 'Mismatched Meeting build' }
           $hasCloud = -not [string]::IsNullOrWhiteSpace($cfg.cloud_url)
           $expected = ("${{ needs.validate-shared.outputs.flavor }}" -eq "official")
           if ($hasCloud -ne $expected) { throw "Meeting cloud_endpoints.json mismatch for flavor=${{ needs.validate-shared.outputs.flavor }}" }
@@ -297,7 +307,7 @@ jobs:
   publish:
     name: Verify packages and publish GitHub Release
     needs: [validate-shared, build-macos, build-windows]
-    if: needs.validate-shared.outputs.tag != ''
+    if: needs.validate-shared.outputs.tag != '' && needs.validate-shared.outputs.flavor == 'official'
     runs-on: ubuntu-latest
     permissions:
       contents: write

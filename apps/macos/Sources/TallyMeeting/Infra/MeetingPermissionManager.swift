@@ -97,7 +97,7 @@ public final class MeetingPermissionManager {
         return "n=0; while kill -0 \(pid) 2>/dev/null && [ $n -lt 60 ]; do sleep 0.1; n=$((n+1)); done; sleep 0.25; open '\(quotedPath)'"
     }
 
-    public func relaunchApp() {
+    public func relaunchApp() throws {
         guard !isRelaunching else { return }
         isRelaunching = true
 
@@ -111,7 +111,12 @@ public final class MeetingPermissionManager {
         proc.standardInput = FileHandle.nullDevice
         proc.standardOutput = FileHandle.nullDevice
         proc.standardError = FileHandle.nullDevice
-        try? proc.run()
+        do {
+            try proc.run()
+        } catch {
+            isRelaunching = false
+            throw error
+        }
 
         // End any open modal sheets first — AppKit silently blocks NSApp.terminate(nil)
         // whenever an NSWindow still has an attachedSheet.

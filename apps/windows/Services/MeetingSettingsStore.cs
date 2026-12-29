@@ -24,7 +24,7 @@ public sealed class MeetingSettingsStore : IDisposable
     {
         var dir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "TallyMeeting");
+            DingPin.Windows.Services.MeetingEdition.Storage);
         Directory.CreateDirectory(dir);
         _settingsPath = Path.Combine(dir, "settings.json");
         Current = Load();

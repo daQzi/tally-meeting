@@ -167,10 +167,11 @@ struct MeetingSettingsView: View {
 
     // MARK: - 1. AI 模型
 
+    #if TALLY_OFFICIAL
     private var managedControls: some View {
         let catalog = appState.managedCatalog
         let ai = appState.canUseManagedAI
-        let stt = catalog?.available("tally-stt-realtime") == true || catalog?.available("tally-stt-offline") == true
+        let stt = appState.canUseManagedSTT || catalog?.available("tally-stt-offline") == true
         return VStack(alignment: .leading, spacing: 10) {
             Text(L10n.tr("managed.notice", default: "Cloud use sends meeting data to Tally and its providers and costs credits."))
                 .font(.system(size: 12)).foregroundStyle(paper.secondary)
@@ -231,12 +232,14 @@ struct MeetingSettingsView: View {
         .font(.system(size: 12, weight: .medium)).monospacedDigit().padding(14)
         .task { await appState.refreshManagedCatalog() }
     }
+    #endif
 
     private var aiModelSection: some View {
         VStack(alignment: .leading, spacing: 16) {
+            #if TALLY_OFFICIAL
             settingsGroup(
-                "Tally Cloud 托管 AI（可选 · Tally Pro 一卡双享）",
-                subtitle: "本地离线模型与自带 API Key 永久免费；开通 Tally Pro 后额外享免配 Key 的月度云端托管 AI 与转写额度。"
+                "Tally Cloud 托管 AI（可选 · Meeting Pro / Tally Pro）",
+                subtitle: "本地离线模型与自带 API Key 永久免费；开通 Meeting Pro 或 Tally Pro 后额外享免配 Key 的月度云端托管 AI 与转写额度。"
             ) {
                 if appState.hasMeetingCloudProAccess {
                     managedControls
@@ -248,9 +251,9 @@ struct MeetingSettingsView: View {
                         .fill(appState.hasMeetingCloudProAccess ? paper.stateOk : paper.meetingAccent)
                         .frame(width: 6.5, height: 6.5)
                     if appState.hasMeetingCloudProAccess {
-                        Text(appState.cloudAccount.planExpiresAtText.isEmpty
-                            ? "Tally Pro 已生效 · 共享 Agent 与 Meeting 云端额度"
-                            : "Tally Pro 已生效（有效期至 \(appState.cloudAccount.planExpiresAtText)）")
+                        Text(appState.meetingExpires.isEmpty
+                            ? "Meeting Pro 已生效"
+                            : "Meeting Pro 已生效（有效期至 \(appState.meetingExpires)）")
                             .font(.system(size: 11.5, weight: .medium))
                             .foregroundStyle(paper.stateOk)
                     } else if !appState.cloudAccount.isFeatureEnabled {
@@ -264,7 +267,7 @@ struct MeetingSettingsView: View {
                     }
                     Spacer()
                     if appState.cloudAccount.isFeatureEnabled && appState.cloudAccount.isAuthenticated && !appState.hasMeetingCloudProAccess {
-                        if appState.cloudAccount.trialAvailable {
+                        if appState.meetingTrialAvailable {
                             Button("领取 7 天 Pro 试用") {
                                 claimProTrial()
                             }
@@ -280,6 +283,7 @@ struct MeetingSettingsView: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
             }
+            #endif
 
             settingsGroup(
                 "自带 API Key 与本地模型（永久免费）",
@@ -566,9 +570,11 @@ struct MeetingSettingsView: View {
 
     private var voiceAndMeetingSection: some View {
         VStack(alignment: .leading, spacing: 16) {
+            #if TALLY_OFFICIAL
             if appState.hasMeetingCloudProAccess {
                 settingsGroup(L10n.tr("managed.title", default: "Managed AI and transcription")) { managedControls }
             }
+            #endif
             settingsGroup(
                 "语音转写与麦克风",
                 subtitle: "支持 Apple 原生、本机离线 ONNX（免费无限）与云端 Whisper。"
@@ -829,15 +835,18 @@ struct MeetingSettingsView: View {
     // MARK: - 3. 通用、权限与免费账号
 
     private var generalAndAccountSection: some View {
+        #if TALLY_OFFICIAL
         let userName = appState.cloudAccount.user?.displayName.isEmpty == false
             ? appState.cloudAccount.user!.displayName
             : (appState.cloudAccount.user?.identifier ?? "未登录")
         let initial = String(userName.prefix(1)).uppercased()
+        #endif
 
         return VStack(alignment: .leading, spacing: 16) {
+            #if TALLY_OFFICIAL
             settingsGroup(
-                "Tally 账号与 Pro 会员（一卡双享）",
-                subtitle: "本地录音、离线转写、纪要模板、CLI/MCP 与自带 Key 永久免费；Tally Pro 额外解锁官方托管云端 AI/STT 额度，不占用远程电脑名额。"
+                "Tally 账号与会议会员",
+                subtitle: "本地录音、离线转写、纪要模板、CLI/MCP 与自带 Key 永久免费；Meeting Pro 或 Tally Pro 额外解锁官方托管云端 AI/STT 额度，不占用远程电脑名额。"
             ) {
                 HStack(spacing: 12) {
                     Circle()
@@ -856,9 +865,9 @@ struct MeetingSettingsView: View {
                             if appState.hasMeetingCloudProAccess {
                                 HStack(spacing: 4) {
                                     Circle().fill(paper.meetingAccent).frame(width: 5.5, height: 5.5)
-                                    Text(appState.cloudAccount.planExpiresAtText.isEmpty
-                                         ? "TALLY PRO · 含云端 AI/STT"
-                                         : "TALLY PRO · 至 \(appState.cloudAccount.planExpiresAtText)")
+                                    Text(appState.meetingExpires.isEmpty
+                                         ? "Meeting Pro · 含云端 AI/STT"
+                                         : "Meeting Pro · 至 \(appState.meetingExpires)")
                                         .font(.system(size: 10, weight: .semibold))
                                         .foregroundStyle(paper.meetingAccent)
                                 }
@@ -903,7 +912,7 @@ struct MeetingSettingsView: View {
                             .buttonStyle(DingPinButtonStyle(.primary, size: .compact, palette: palette))
                             .disabled(isRedeemingCode || redeemCodeInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
-                            if appState.cloudAccount.trialAvailable && !appState.hasMeetingCloudProAccess {
+                            if appState.meetingTrialAvailable && !appState.hasMeetingCloudProAccess {
                                 Button("7 天试用") {
                                     claimProTrial()
                                 }
@@ -923,6 +932,7 @@ struct MeetingSettingsView: View {
                     .padding(14)
                 }
             }
+            #endif
 
             settingsGroup(
                 "开发者接入：本地 CLI、零端口 Stdio MCP 与 Hooks",
@@ -1137,6 +1147,7 @@ struct MeetingSettingsView: View {
         appState.schedulePersist()
     }
 
+    #if TALLY_OFFICIAL
     private func redeemProCode() {
         let code = redeemCodeInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !code.isEmpty, !isRedeemingCode else { return }
@@ -1146,6 +1157,7 @@ struct MeetingSettingsView: View {
             do {
                 let res = try await appState.cloudAccount.redeemCode(code)
                 redeemCodeInput = ""
+                await appState.refreshManagedCatalog()
                 redeemFeedback = (true, res.rewardLabel)
             } catch {
                 redeemFeedback = (false, error.localizedDescription)
@@ -1159,15 +1171,13 @@ struct MeetingSettingsView: View {
         isRedeemingCode = true
         redeemFeedback = nil
         Task { @MainActor in
-            do {
-                let ok = try await appState.cloudAccount.claimFreeTrial()
-                redeemFeedback = (ok, ok ? "7 天 Tally Pro 试用已激活" : "当前账号暂不支持领取试用")
-            } catch {
-                redeemFeedback = (false, error.localizedDescription)
-            }
+            await appState.refreshManagedCatalog(claimTrial: true)
+            let ok = appState.hasMeetingCloudProAccess
+            redeemFeedback = (ok, ok ? "Meeting Pro 试用已激活" : "未能确认会议试用，请刷新后重试")
             isRedeemingCode = false
         }
     }
+    #endif
 
     @ViewBuilder
     private var cloudSTTSection: some View {

@@ -1,6 +1,20 @@
 // swift-tools-version: 6.0
 
 import PackageDescription
+import Foundation
+
+let env = ProcessInfo.processInfo.environment
+let flavor = env["TALLY_BUILD_FLAVOR"] ?? "opensource"
+guard ["official", "opensource"].contains(flavor) else { fatalError("Invalid TALLY_BUILD_FLAVOR") }
+let official = flavor == "official"
+if official {
+    guard let url = URLComponents(string: env["TALLY_CLOUD_URL"] ?? ""), url.scheme == "https",
+          url.host?.isEmpty == false, url.user == nil, url.password == nil, url.port != 0,
+          url.query == nil, url.fragment == nil, url.path.isEmpty || url.path == "/" else {
+        fatalError("Official builds require an explicit TALLY_CLOUD_URL HTTPS origin")
+    }
+}
+let edition: SwiftSetting = .define(official ? "TALLY_OFFICIAL" : "TALLY_OPENSOURCE")
 
 let package = Package(
     name: "TallyMeeting",
@@ -23,7 +37,7 @@ let package = Package(
         )
     ],
     dependencies: [
-        .package(path: "../../packages/tally-shared-apple")
+        .package(name: "tally-shared-apple", path: official ? "../../packages/tally-shared-apple" : "../..")
     ],
     targets: [
         .target(
@@ -33,6 +47,7 @@ let package = Package(
             ],
             path: "Sources/TallyMeetingCore",
             swiftSettings: [
+                edition,
                 .swiftLanguageMode(.v6)
             ],
             linkerSettings: [
@@ -52,7 +67,9 @@ let package = Package(
                 "TallyMeetingCore"
             ],
             path: "Sources/TallyMeeting",
+            exclude: official ? [] : ["AI/MeetingCloudTransport.swift", "Listen/TallyRealtimeSTTClient.swift", "UI/CreditUsageList.swift"],
             swiftSettings: [
+                edition,
                 .swiftLanguageMode(.v6)
             ],
             linkerSettings: [
@@ -83,6 +100,7 @@ let package = Package(
             ],
             path: "Sources/TallyMeetingCLI",
             swiftSettings: [
+                edition,
                 .swiftLanguageMode(.v6)
             ],
             linkerSettings: [
@@ -98,6 +116,7 @@ let package = Package(
             ],
             path: "Tests/TallyMeetingCoreTests",
             swiftSettings: [
+                edition,
                 .swiftLanguageMode(.v6)
             ]
         )

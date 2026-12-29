@@ -81,7 +81,7 @@ struct CommandPaletteOverlay: View {
             QuickCommand(
                 id: "open-settings",
                 title: "打开语音、AI 与 CLI/MCP 设置",
-                subtitle: "配置本地 ONNX 模型、自带 Key、Tally Pro 托管模型与 MCP 接入",
+                subtitle: "配置本地 ONNX 模型、自带 API Key 与 MCP 接入",
                 symbol: "gearshape",
                 shortcut: "⌘,"
             ) {

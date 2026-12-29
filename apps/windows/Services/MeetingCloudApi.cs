@@ -33,6 +33,39 @@ internal sealed record MeetingCredits(long Remaining, long Limit, bool DailyWarn
 // Keep each request and all its retries tied to the account and feature that authorized it.
 internal sealed record RecentUsage(string Model, DateTimeOffset CreatedAt, int Credits, string Status);
 
+internal sealed record MeetingMembership(bool Ai, bool Stt, DateTimeOffset? Expires, bool Trial)
+{
+    public bool Active => (Ai || Stt) && (Expires == null || Expires > DateTimeOffset.UtcNow);
+
+    internal static async Task ClaimTrialAsync(HttpClient http, string cloud, string token, CancellationToken ct)
+    {
+        if (!MeetingCloudApi.ValidOrigin(cloud) || string.IsNullOrWhiteSpace(token)) throw new InvalidOperationException();
+        using var request = new HttpRequestMessage(HttpMethod.Post, cloud.TrimEnd('/') + "/v1/products/tally/trials");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        request.Content = new StringContent(JsonSerializer.Serialize(new { offer_id = "meeting_trial" }), Encoding.UTF8, "application/json");
+        using var response = await http.SendAsync(request, ct).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+    }
+
+    public static async Task<MeetingMembership> LoadAsync(HttpClient http, string cloud, string token, CancellationToken ct)
+    {
+        if (!MeetingCloudApi.ValidOrigin(cloud) || string.IsNullOrWhiteSpace(token)) throw new InvalidOperationException();
+        using var req = new HttpRequestMessage(HttpMethod.Get, cloud.TrimEnd('/') + "/v1/products/tally/entitlements?scope=meeting");
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        using var response = await http.SendAsync(req, ct).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false));
+        var root = doc.RootElement;
+        var active = root.GetProperty("status").GetString() is "active" or "trialing";
+        var caps = root.GetProperty("capabilities");
+        bool Has(string k) => active && caps.TryGetProperty(k, out var flag) && flag.ValueKind == JsonValueKind.True;
+        return new(Has("meeting_cloud_ai"), Has("meeting_cloud_stt"),
+            root.TryGetProperty("expires_at", out var exp) && exp.ValueKind != JsonValueKind.Null ? exp.GetDateTimeOffset() : null,
+            root.TryGetProperty("trial_available", out var trial) && trial.ValueKind == JsonValueKind.True);
+    }
+}
+
 internal sealed class MeetingCloudApi(HttpClient http, string cloudUrl, string token, Func<bool> isCurrent,
     Action<string, int>? charged = null)
 {

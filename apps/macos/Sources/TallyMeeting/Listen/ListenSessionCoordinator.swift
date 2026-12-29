@@ -61,6 +61,7 @@ public final class ListenSessionCoordinator {
     public var onAICallCompleted: (@MainActor () -> Void)?
     public var onListeningStateChanged: (@MainActor (Bool) -> Void)?
     var managedTokenProvider: (@MainActor @Sendable (String) -> String?)?
+    #if TALLY_OFFICIAL
     var onManagedUsage: TallyRealtimeSTTClient.Usage?
     var managedImport = false
 
@@ -75,7 +76,12 @@ public final class ListenSessionCoordinator {
         speculativePrefetchTask?.cancel()
         if !managedImport { sessionTransformTask?.cancel() }
     }
+    #else
+    var managedImport = false
+    #endif
+    #if TALLY_OFFICIAL
     public var onTeleprompterEvent: (@MainActor (LiveQATeleprompterEvent) -> Void)?
+    #endif
     var canBeginListening: (@MainActor () -> Bool)?
     var onFinalBotUtterance: (@MainActor (TranscriptEntry) -> Void)?
     var onBotAudioDrained: (@MainActor () -> Void)?
@@ -1543,7 +1549,9 @@ public final class ListenSessionCoordinator {
 
     private func wireSpeechCallbacks() {
         updateLocalPreview()
+        #if TALLY_OFFICIAL
         speechService.onManagedUsage = onManagedUsage
+        #endif
         speechService.onTranscriptCommitted = { [weak self] entry in
             guard let self else { return }
             let elapsedOffset = self.accumulatedElapsedBeforePause
@@ -2092,6 +2100,7 @@ public final class ListenSessionCoordinator {
                         self.cards[idx].markdownAnswer = parsed.cleanMarkdown
                         self.cards[idx].mermaidBlock = parsed.mermaidCode
                     }
+                    #if TALLY_OFFICIAL
                     if shouldEmitTeleprompter, Date().timeIntervalSince(lastTeleprompterEmitAt) >= 0.18 {
                         lastTeleprompterEmitAt = Date()
                         self.onTeleprompterEvent?(LiveQATeleprompterEvent(
@@ -2104,6 +2113,7 @@ public final class ListenSessionCoordinator {
                             elapsedSeconds: Int(self.accumulatedElapsedBeforePause)
                         ))
                     }
+                    #endif
                 }
                 try Task.checkCancellation()
                 if persistSummaryOnFinish && accumulated.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -2117,6 +2127,7 @@ public final class ListenSessionCoordinator {
                     self.cards[idx].mermaidBlock = parsed.mermaidCode
                     self.cards[idx].isStreaming = false
                     self.onAICallCompleted?()
+                    #if TALLY_OFFICIAL
                     if shouldEmitTeleprompter {
                         self.onTeleprompterEvent?(LiveQATeleprompterEvent(
                             mode: teleprompterMode,
@@ -2128,6 +2139,7 @@ public final class ListenSessionCoordinator {
                             elapsedSeconds: Int(self.accumulatedElapsedBeforePause)
                         ))
                     }
+                    #endif
 
                     if persistSummaryOnFinish {
                         self.savedSummary = parsed.cleanMarkdown

@@ -12,7 +12,9 @@ public partial class MeetingMainWindow
 {
     private readonly List<InsightHit> _checkedHits = new();
     private CancellationTokenSource? _pendingQuestion;
+    #if TALLY_OFFICIAL
     private string? _insightOwner;
+    #endif
     private bool _updatingInsights;
     private DateOnly _week;
     private string _reportPreview = "";
@@ -186,18 +188,18 @@ public partial class MeetingMainWindow
 
     private async void OnInsightSend(object sender, RoutedEventArgs e)
     {
-        if (_pendingQuestion != null || _checkedHits.Count is 0 or > InsightQuestion.Limit || _cloudAccount.RequiresLoginGate) return;
+        if (_pendingQuestion != null || _checkedHits.Count is 0 or > InsightQuestion.Limit || RequiresLogin) return;
         var hits = _checkedHits.ToArray();
         var question = InsightInput.Text.Trim();
-        var user = _cloudAccount.User?.Id;
+        var user = ActiveUser;
         var managed = _listenEngine.Consent.Ai;
-        var provider = managed ? "Tally Pro · tally-pro" : _settings.Current.Ai.ChannelName + " · " + _settings.Current.Ai.ModelName;
+        var provider = managed ? "Meeting Pro · tally-pro" : _settings.Current.Ai.ChannelName + " · " + _settings.Current.Ai.ModelName;
         using var pending = _pendingQuestion = new CancellationTokenSource();
         RefreshSend();
         InsightAnswer.Children.Clear();
         InsightStatus.Text = "";
-        bool Current() => pending == _pendingQuestion && !pending.IsCancellationRequested && user == _cloudAccount.User?.Id
-            && managed == _listenEngine.Consent.Ai && !_cloudAccount.RequiresLoginGate;
+        bool Current() => pending == _pendingQuestion && !pending.IsCancellationRequested && user == ActiveUser
+            && managed == _listenEngine.Consent.Ai && !RequiresLogin;
         try
         {
             if (!hits.All(Notebook.RevalidateInsight)) { ResetHits(); InsightStatus.Text = I("stale"); return; }

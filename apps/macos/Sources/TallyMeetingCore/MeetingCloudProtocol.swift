@@ -62,6 +62,7 @@ public struct MeetingCloudConsent: Codable, Sendable, Equatable {
     }
 }
 
+#if TALLY_OFFICIAL
 public enum MeetingCloudEndpoint {
     public static func origin(_ raw: String) -> String? {
         guard let url = URLComponents(string: raw), let scheme = url.scheme?.lowercased(),
@@ -78,3 +79,4 @@ public enum MeetingCloudEndpoint {
         return url.path == base.path + "/v1/products/tally/ai/v1/" + suffix
     }
 }
+#endif
