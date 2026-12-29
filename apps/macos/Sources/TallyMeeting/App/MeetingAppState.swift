@@ -262,7 +262,8 @@ public final class MeetingAppState {
     }
 
     public func relaunchApplication() {
-        persistNow()
+        isShowingPermissionGuide = false
+        shutdown()
         permissionManager.relaunchApp()
     }
 

@@ -1,6 +1,7 @@
 import AppKit
 import AVFoundation
 import CoreGraphics
+import Darwin
 @preconcurrency import EventKit
 import Foundation
 import os
@@ -15,6 +16,7 @@ public final class MeetingPermissionManager {
     private var pendingMicrophoneRequest: Task<Bool, Never>?
     private var pendingSpeechRequest: Task<Bool, Never>?
     private var pendingCalendarRequest: Task<Bool, Never>?
+    private var isRelaunching: Bool = false
     public private(set) var hasPromptedScreenRecording: Bool = false
 
     public init() {}
@@ -88,18 +90,48 @@ public final class MeetingPermissionManager {
         return "「\(deniedHints.joined(separator: "、"))」此前被拒绝，请点击对应胶囊前往系统设置开启。"
     }
 
+    public static func buildRelaunchShellCommand(appPath: String, pid: Int32) -> String {
+        let quotedPath = appPath.replacingOccurrences(of: "'", with: "'\\''")
+        // Wait for current PID to exit (max 6s), then launch via `open` WITHOUT `-n`
+        // so LaunchServices never spawns duplicate app instances in the Dock.
+        return "n=0; while kill -0 \(pid) 2>/dev/null && [ $n -lt 60 ]; do sleep 0.1; n=$((n+1)); done; sleep 0.25; open '\(quotedPath)'"
+    }
+
     public func relaunchApp() {
+        guard !isRelaunching else { return }
+        isRelaunching = true
+
         let appURL = Bundle.main.bundleURL
         let pid = ProcessInfo.processInfo.processIdentifier
-        let quotedPath = appURL.path.replacingOccurrences(of: "'", with: "'\\''")
-        let cmd = "sleep 0.45; while kill -0 \(pid) 2>/dev/null; do sleep 0.1; done; open -n '\(quotedPath)'"
+        let cmd = Self.buildRelaunchShellCommand(appPath: appURL.path, pid: pid)
+
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/bin/sh")
         proc.arguments = ["-c", cmd]
+        proc.standardInput = FileHandle.nullDevice
         proc.standardOutput = FileHandle.nullDevice
         proc.standardError = FileHandle.nullDevice
         try? proc.run()
-        NSApp?.terminate(nil)
+
+        // End any open modal sheets first — AppKit silently blocks NSApp.terminate(nil)
+        // whenever an NSWindow still has an attachedSheet.
+        if let app = NSApp {
+            for window in app.windows {
+                if let sheet = window.attachedSheet {
+                    window.endSheet(sheet)
+                    sheet.orderOut(nil)
+                }
+            }
+            DispatchQueue.main.async {
+                app.terminate(nil)
+            }
+        }
+
+        // Guaranteed exit fallback in case AppKit/SwiftUI MenuBarExtra still defers termination;
+        // caller (MeetingAppState.relaunchApplication) has already flushed persistence & shutdown.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+            Darwin.exit(0)
+        }
     }
 
     // MARK: - Microphone
