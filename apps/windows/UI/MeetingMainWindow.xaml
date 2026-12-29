@@ -34,6 +34,8 @@
                                 Style="{StaticResource FluidGhostButtonStyle}" Padding="12,4" Margin="0,0,2,0" />
                         <Button x:Name="NavHistoryBtn" Tag="history" Click="OnNavClicked" Content="会议与笔记"
                                 Style="{StaticResource FluidGhostButtonStyle}" Padding="12,4" Margin="0,0,2,0" />
+                        <Button x:Name="NavTasksBtn" Tag="tasks" Click="OnNavClicked" Content="{Binding [followup.title], Source={x:Static svc:L10nService.Instance}}"
+                                Style="{StaticResource FluidGhostButtonStyle}" Padding="9,4" Margin="0,0,2,0" />
                         <Button x:Name="NavSpeechBtn" Tag="speech" Click="OnNavClicked" Content="本地语音"
                                 Style="{StaticResource FluidGhostButtonStyle}" Padding="12,4" Margin="0,0,2,0" />
                         <Button x:Name="NavAiBtn" Tag="ai" Click="OnNavClicked" Content="AI 模型"
@@ -49,6 +51,21 @@
         <Rectangle Grid.Row="1" Fill="{DynamicResource DpSkyBrush}" IsHitTestVisible="False" />
 
         <Grid x:Name="MainContent" Grid.Row="1" Margin="20,18">
+            <Grid x:Name="TasksPanel" Visibility="Collapsed">
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                <WrapPanel Margin="0,0,0,10">
+                    <ComboBox x:Name="TaskFilter" MinWidth="138" Margin="0,0,8,4" SelectionChanged="OnTaskFilterChanged" />
+                    <ComboBox x:Name="TaskMeetingFilter" Width="228" Margin="0,0,8,4" SelectionChanged="OnTaskFilterChanged" />
+                    <ComboBox x:Name="TaskProjectFilter" Width="162" Margin="0,0,8,4" SelectionChanged="OnTaskFilterChanged" />
+                    <Button Click="OnTrash" Style="{StaticResource FluidGhostButtonStyle}" Content="{Binding [followup.trash], Source={x:Static svc:L10nService.Instance}}" />
+                </WrapPanel>
+                <Grid Grid.Row="1">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="14"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
+                    <ListBox x:Name="TaskRows" BorderThickness="0" Background="{DynamicResource DpSurfaceBrush}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             HorizontalContentAlignment="Stretch" SelectionChanged="OnTaskSelected" />
+                    <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto"><StackPanel x:Name="TaskDetails" Margin="6,0,12,0" /></ScrollViewer>
+                </Grid>
+            </Grid>
             <!-- 1. Flight Deck Meeting Summary & Live Q&A Workbench -->
             <ScrollViewer x:Name="ListenPanel" VerticalScrollBarVisibility="Auto">
                 <StackPanel MaxWidth="920">
@@ -156,11 +173,13 @@
 
                 <!-- Search + New + Import Toolbar -->
                 <DockPanel Grid.Row="0" Margin="0,0,0,12">
-                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <WrapPanel DockPanel.Dock="Bottom" Margin="0,5,0,0">
+                        <Button Content="{Binding [followup.candidates], Source={x:Static svc:L10nService.Instance}}" Click="OnReviewMeeting" Style="{StaticResource FluidGhostButtonStyle}" Padding="9,6" />
+                        <Button Content="{Binding [followup.brief], Source={x:Static svc:L10nService.Instance}}" Click="OnBrief" Style="{StaticResource FluidGhostButtonStyle}" Padding="9,6" />
                         <Button Content="新建空白笔记" Click="OnNewBlankNoteClicked" Style="{StaticResource FluidPrimaryButtonStyle}" Margin="8,0,0,0" Padding="11,6" />
                         <Button Content="导入字幕/音频" Click="OnImportMediaOrSubtitleClicked" Style="{StaticResource FluidGhostButtonStyle}" Margin="6,0,0,0" Padding="11,6" />
                         <Button Content="刷新" Click="OnRefreshHistoryClicked" Style="{StaticResource FluidGhostButtonStyle}" Margin="6,0,0,0" Padding="10,6" />
-                    </StackPanel>
+                    </WrapPanel>
                     <TextBox x:Name="HistorySearchBox" Padding="10,7" TextChanged="OnHistorySearchChanged"
                              ToolTip="搜索所有历史会议标题、纪要或原话" />
                 </DockPanel>
@@ -215,7 +234,7 @@
 
                             <!-- Subtab Switcher + Template Picker + Actions -->
                             <DockPanel Grid.Row="1" Margin="0,0,0,10">
-                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <WrapPanel DockPanel.Dock="Bottom" Margin="0,4,0,0" VerticalAlignment="Center">
                                     <ComboBox x:Name="HistoryTemplateCombo" Width="168" SelectionChanged="OnHistoryTemplateChanged" Margin="0,0,6,0">
                                         <ComboBoxItem Tag="auto" Content="模板：自动（智能排版）" />
                                         <ComboBoxItem Tag="general-meeting" Content="模板：标准会议纪要" />
@@ -227,7 +246,7 @@
                                     <Button x:Name="RegenSummaryBtn" Content="重新生成" Click="OnRegenerateSummaryClicked" Style="{StaticResource FluidPrimaryButtonStyle}" Padding="10,5" Margin="0,0,4,0" />
                                     <Button x:Name="ShorterSummaryBtn" Content="更精简" Click="OnShorterSummaryClicked" Style="{StaticResource FluidGhostButtonStyle}" Padding="8,5" Margin="0,0,4,0" />
                                     <Button x:Name="LongerSummaryBtn" Content="更详细" Click="OnLongerSummaryClicked" Style="{StaticResource FluidGhostButtonStyle}" Padding="8,5" />
-                                </StackPanel>
+                                </WrapPanel>
 
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <Button x:Name="SubtabMemoBtn" Tag="memo" Content="速记 Memo" Click="OnSubtabClicked" Style="{StaticResource FluidGhostButtonStyle}" Padding="10,5" Margin="0,0,4,0" />
@@ -271,6 +290,9 @@
 
                                 <!-- Transcript + RFC 6902 Term Correction + Audio Playback -->
                                 <DockPanel x:Name="TranscriptSubtabPanel" Visibility="Collapsed">
+                                    <Button DockPanel.Dock="Top" HorizontalAlignment="Left" x:Name="RetranscribeBtn" Visibility="Collapsed"
+                                            Style="{StaticResource FluidGhostButtonStyle}" Margin="0,0,0,6" Padding="10,4"
+                                            Content="{Binding [managed.retranscribe], Source={x:Static svc:L10nService.Instance}}" Click="OnRetranscribeClicked" />
                                     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
                                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                                             <Button x:Name="TermCorrectBtn" Content="AI 术语纠错" Click="OnTermCorrectClicked" Style="{StaticResource FluidGhostButtonStyle}" Padding="10,4" Margin="0,0,6,0" />
@@ -279,8 +301,22 @@
                                         </StackPanel>
                                         <TextBlock x:Name="TranscriptMetaText" VerticalAlignment="Center" FontSize="11.5" Foreground="{DynamicResource DpMutedBrush}" />
                                     </DockPanel>
-                                    <TextBox x:Name="SelectedTranscriptBox" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
-                                             VerticalScrollBarVisibility="Auto" Padding="10" FontFamily="Consolas" FontSize="12" />
+                                    <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                                        <Button Content="{Binding [followup.add], Source={x:Static svc:L10nService.Instance}}" Click="OnAddTask" Style="{StaticResource FluidGhostButtonStyle}" Padding="8,4" />
+                                        <Button Content="{Binding [followup.decision], Source={x:Static svc:L10nService.Instance}}" Click="OnAddDecision" Style="{StaticResource FluidGhostButtonStyle}" Padding="8,4" />
+                                        <Button x:Name="RelinkBtn" Visibility="Collapsed" Content="{Binding [followup.relink], Source={x:Static svc:L10nService.Instance}}" Click="OnRelink" Style="{StaticResource FluidPrimaryButtonStyle}" Padding="8,4" />
+                                    </WrapPanel>
+                                    <ListBox x:Name="TranscriptRows" SelectionMode="Extended" HorizontalContentAlignment="Stretch"
+                                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" BorderThickness="0" Background="Transparent" FontSize="12">
+                                        <ListBox.ContextMenu>
+                                            <ContextMenu>
+                                                <MenuItem Header="{Binding [followup.add], Source={x:Static svc:L10nService.Instance}}" Click="OnAddTask" />
+                                                <MenuItem Header="{Binding [followup.decision], Source={x:Static svc:L10nService.Instance}}" Click="OnAddDecision" />
+                                                <MenuItem Header="{Binding [common.copy], Source={x:Static svc:L10nService.Instance}}" Click="OnCopyLines" />
+                                            </ContextMenu>
+                                        </ListBox.ContextMenu>
+                                        <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Caption}" TextWrapping="Wrap" Padding="4,5" /></DataTemplate></ListBox.ItemTemplate>
+                                    </ListBox>
                                 </DockPanel>
                             </Grid>
 
@@ -318,7 +354,7 @@
                     <Border Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
                             BorderThickness="1" CornerRadius="14" Padding="18">
                         <StackPanel>
-                            <TextBlock Text="音频全程在本机 Sherpa-ONNX 引擎离线转写，无需上传录音文件。" Foreground="{DynamicResource DpMutedBrush}" Margin="0,0,0,12" />
+                            <TextBlock Text="未启用托管转写时，音频由本机 Sherpa-ONNX 引擎离线转写。" Foreground="{DynamicResource DpMutedBrush}" Margin="0,0,0,12" />
                             <WrapPanel Margin="0,0,0,12">
                                 <ComboBox x:Name="ListenModelCombo" Width="260" SelectionChanged="OnListenModelChanged" Margin="0,0,10,4">
                                     <ComboBoxItem Content="Qwen3 0.6B · 支持热词 · 838 MB" />
@@ -363,9 +399,28 @@
                     <Border Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
                             BorderThickness="1" CornerRadius="14" Padding="18">
                         <StackPanel>
-                            <CheckBox x:Name="UseCloudAiCheck" Content="优先使用 Tally Cloud 托管 AI（Tally Pro 一卡双享 · 免配 Key）"
-                                      Style="{StaticResource FluidToggleSwitchStyle}" Margin="0,0,0,6"
-                                      Checked="OnAiCloudToggleChanged" Unchecked="OnAiCloudToggleChanged" />
+                            <DockPanel Margin="0,0,0,8">
+                                <Button x:Name="EnableCloudBtn" DockPanel.Dock="Right" Style="{StaticResource FluidPrimaryButtonStyle}" Padding="12,5"
+                                        Content="{Binding [managed.enable], Source={x:Static svc:L10nService.Instance}}" Click="OnEnableCloudClicked" />
+                                <TextBlock Text="{Binding [managed.title], Source={x:Static svc:L10nService.Instance}}" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <WrapPanel>
+                                <CheckBox x:Name="UseCloudAiCheck" Content="{Binding [managed.ai], Source={x:Static svc:L10nService.Instance}}"
+                                          Style="{StaticResource FluidToggleSwitchStyle}" Margin="0,0,22,6" Click="OnCloudToggleChanged" />
+                                <CheckBox x:Name="UseCloudSttCheck" Content="{Binding [managed.stt], Source={x:Static svc:L10nService.Instance}}"
+                                          Style="{StaticResource FluidToggleSwitchStyle}" Margin="0,0,0,6" Click="OnCloudToggleChanged" />
+                            </WrapPanel>
+                            <DockPanel x:Name="CreditsRow" Margin="0,0,0,6">
+                                <Button x:Name="RefreshCreditsBtn" DockPanel.Dock="Right" Style="{StaticResource FluidGhostButtonStyle}" Padding="8,4"
+                                        Content="{Binding [managed.refresh], Source={x:Static svc:L10nService.Instance}}" Click="OnRefreshCreditsClicked" />
+                                <TextBlock x:Name="CreditsText" VerticalAlignment="Center" TextWrapping="Wrap" TextOptions.TextFormattingMode="Display" Typography.NumeralAlignment="Tabular" />
+                            </DockPanel>
+                            <TextBlock x:Name="ChargedText" TextWrapping="Wrap" Margin="0,0,0,6" Typography.NumeralAlignment="Tabular" />
+                            <Expander x:Name="RecentUsage" Margin="0,0,0,10" Header="{Binding [managed.usage], Source={x:Static svc:L10nService.Instance}}" Expanded="OnUsageExpanded">
+                                <ScrollViewer MaxHeight="155" VerticalScrollBarVisibility="Auto">
+                                    <TextBlock x:Name="RecentUsageText" TextWrapping="Wrap" Margin="0,6" Typography.NumeralAlignment="Tabular" />
+                                </ScrollViewer>
+                            </Expander>
                             <TextBlock x:Name="CloudAiTierHintText" Text="本地离线模型与自带 API Key 永久免费；未开通 Tally Pro 时会自动回退到下方自有模型配置。"
                                        FontSize="11.5" Foreground="{DynamicResource DpMutedBrush}" TextWrapping="Wrap" Margin="0,0,0,14" />
                             <ComboBox x:Name="AiProviderCombo" Width="240" HorizontalAlignment="Left" SelectionChanged="OnAiProviderChanged" Margin="0,0,0,12">
@@ -501,7 +556,7 @@
                         <StackPanel DockPanel.Dock="Bottom" Margin="0,18,0,0">
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                                 <Ellipse Width="5" Height="5" Fill="#2DD4A8" VerticalAlignment="Top" Margin="0,6,8,0" />
-                                <TextBlock Text="系统声音与麦克风双轨端侧离线转写，录音不离开本机" FontSize="12" Foreground="#A3A8B8" TextWrapping="Wrap" Width="280" />
+                                <TextBlock Text="系统声音与麦克风双轨转写，默认在本机处理" FontSize="12" Foreground="#A3A8B8" TextWrapping="Wrap" Width="280" />
                             </StackPanel>
                             <StackPanel Orientation="Horizontal">
                                 <Ellipse Width="5" Height="5" Fill="#2DD4A8" VerticalAlignment="Top" Margin="0,6,8,0" />

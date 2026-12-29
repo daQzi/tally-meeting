@@ -39,6 +39,11 @@ public final class SpeechTranscriptionService: @unchecked Sendable {
     private let commitTracker: UtteranceCommitTracker
     private let cloudWhisper = CloudWhisperSTTService()
     private let localONNX = LocalONNXSTTService()
+    private var managedClient: TallyRealtimeSTTClient?
+    private var managedID: UUID?
+    private var managedFallback: (@MainActor @Sendable () -> Void)?
+    private var requireLocalApple = false
+    private var fallbackTask: Task<Void, Never>?
 
     private var sessionStartedAt: Date = Date()
     private var locale: Locale = Locale(identifier: "zh-CN")
@@ -66,6 +71,7 @@ public final class SpeechTranscriptionService: @unchecked Sendable {
     public var onAudioLevel: (@Sendable (TranscriptSpeaker, Float) -> Void)?
     public var onEngineStatusChanged: (@Sendable (String) -> Void)?
     public var onErrorMessage: (@Sendable (String) -> Void)?
+    var onManagedUsage: TallyRealtimeSTTClient.Usage?
 
     public struct ModernSTTAssetStatus: Sendable, Equatable {
         public let code: String
@@ -198,6 +204,7 @@ public final class SpeechTranscriptionService: @unchecked Sendable {
     public func start(
         config: ListenSettingsConfig,
         apiKey: String,
+        managedToken: String? = nil,
         enableMicrophone: Bool,
         contextualStrings: [String]
     ) async throws {
@@ -213,6 +220,7 @@ public final class SpeechTranscriptionService: @unchecked Sendable {
             locale = targetLocale
             self.contextualStrings = Array(cleanedTerms.prefix(80))
             micEnabled = enableMicrophone
+            requireLocalApple = false
             isActive = true
             isUsingModernAnalyzer = false
             lastWindowLevelEmitAt = 0
@@ -221,6 +229,40 @@ public final class SpeechTranscriptionService: @unchecked Sendable {
             pendingMicPeakRMS = 0
             echoGuard.reset()
             commitTracker.reset()
+        }
+
+        if let token = managedToken {
+            let id = UUID()
+            let client = TallyRealtimeSTTClient(token: token, language: config.speechLocaleIdentifier, terms: cleanedTerms, usage: { [weak self] remaining, warning in
+                guard let self, self.lock.withLock({ self.managedID == id }) else { return }
+                self.onManagedUsage?(remaining, warning)
+            }) {
+                [weak self] speaker, text, elapsed, final in
+                guard let self, self.lock.withLock({ self.managedID == id }) else { return }
+                if final {
+                    if let entry = self.ingestSegment(speaker: speaker, text: text, elapsedSeconds: elapsed, allowShortReply: true) {
+                        self.onTranscriptCommitted?(entry)
+                    }
+                    self.onPartialChanged?(speaker, nil)
+                } else {
+                    self.onPartialChanged?(speaker, TranscriptEntry(elapsedSeconds: elapsed, speaker: speaker, text: text, isFinal: false))
+                }
+            } failure: { [weak self] message in
+                guard let self, self.lock.withLock({ self.managedID == id }) else { return }
+                self.emitError(message)
+                self.revokeManagedSpeech()
+            }
+            lock.withLock {
+                managedID = id
+                managedClient = client
+                activeEngineKind = .openAICompatibleSTT
+                managedFallback = { [weak self] in
+                    guard let self else { return }
+                    self.fallbackTask = Task { await self.switchToLocal(config: config) }
+                }
+            }
+            emitStatus("Tally Cloud")
+            return
         }
 
         // 1. 本地 ONNX 语音大模型（按需下载的 sherpa-onnx 离线热进程，永久免 Key）
@@ -301,6 +343,56 @@ public final class SpeechTranscriptionService: @unchecked Sendable {
         }
         startMaintenanceTimer()
         emitStatus("Apple 连续语音识别（自动断句落盘）")
+    }
+
+    @MainActor
+    func revokeManagedSpeech() {
+        let fallback = lock.withLock { () -> (@MainActor @Sendable () -> Void)? in
+            managedClient?.cancel()
+            managedClient = nil
+            managedID = nil
+            defer { managedFallback = nil }
+            return managedFallback
+        }
+        fallback?()
+    }
+
+    @MainActor
+    private func switchToLocal(config: ListenSettingsConfig) async {
+        let (mic, terms, start) = lock.withLock { (micEnabled, contextualStrings, sessionStartedAt) }
+        onPartialChanged?(.window, nil)
+        onPartialChanged?(.mic, nil)
+        if let bundle = LocalONNXModelManager.resolveLaunchBundle(modelID: config.localONNXModelId) {
+            let offset = Date().timeIntervalSince(start)
+            localONNX.onFinalSegment = { [weak self] speaker, text, elapsed in
+                guard let self, let entry = self.ingestSegment(speaker: speaker, text: text,
+                                                              elapsedSeconds: offset + elapsed, allowShortReply: true) else { return }
+                self.onTranscriptCommitted?(entry)
+            }
+            localONNX.onErrorMessage = { [weak self] in self?.emitError($0) }
+            do {
+                try await localONNX.start(bundle: bundle, localeIdentifier: config.speechLocaleIdentifier, dictionaryTerms: terms)
+                guard !Task.isCancelled else { localONNX.stop(); return }
+                lock.withLock { activeEngineKind = .localONNX }
+                emitStatus(L10n.tr("managed.local", default: "Local transcription"))
+                return
+            } catch { localONNX.stop() }
+        }
+        guard !Task.isCancelled else { return }
+        if SFSpeechRecognizer.authorizationStatus() == .authorized {
+            lock.withLock { requireLocalApple = true }
+            do {
+                try startLegacyChannel(.window)
+                if mic { try startLegacyChannel(.mic) }
+                lock.withLock { activeEngineKind = .appleNative }
+                startMaintenanceTimer()
+                emitStatus(L10n.tr("managed.local", default: "Local transcription"))
+                return
+            } catch { stopLegacyChannel(.window); stopLegacyChannel(.mic) }
+        }
+        let message = L10n.tr("managed.paused", default: "Transcription paused")
+        emitError(message)
+        emitStatus(message)
     }
 
     public func setLocalPreviewHandler(_ handler: LocalONNXSTTService.PreviewHandler?) {
@@ -385,8 +477,14 @@ public final class SpeechTranscriptionService: @unchecked Sendable {
             }
         }
 
-        let mode = lock.withLock { (active: isActive, kind: activeEngineKind, modern: isUsingModernAnalyzer) }
+        let mode = lock.withLock { (active: isActive, kind: activeEngineKind, modern: isUsingModernAnalyzer,
+                                    client: managedClient, start: sessionStartedAt) }
         guard mode.active else { return }
+
+        if let client = mode.client {
+            client.append(chunk.monoSamples, speaker: speaker, elapsedMS: Int(Date().timeIntervalSince(mode.start) * 1000))
+            return
+        }
 
         if mode.kind == .localONNX {
             localONNX.appendSamples(chunk, speaker: speaker)
@@ -413,6 +511,12 @@ public final class SpeechTranscriptionService: @unchecked Sendable {
     }
 
     public func stop() async {
+        let client = lock.withLock { managedFallback = nil; return managedClient }
+        await client?.finish()
+        lock.withLock { managedID = nil; managedClient = nil }
+        fallbackTask?.cancel()
+        await fallbackTask?.value
+        fallbackTask = nil
         await localONNX.finishPendingAudio()
         let timer = lock.withLock { () -> DispatchSourceTimer? in
             isActive = false
@@ -638,7 +742,10 @@ public final class SpeechTranscriptionService: @unchecked Sendable {
         if #available(macOS 13.0, *) {
             request.addsPunctuation = true
         }
-        // 注：不强行锁定 requiresOnDeviceRecognition，让系统在在线时使用全量高精度识别并自动离线降级
+        if lock.withLock({ requireLocalApple }) {
+            guard recognizer.supportsOnDeviceRecognition else { throw URLError(.resourceUnavailable) }
+            request.requiresOnDeviceRecognition = true
+        }
 
         lock.withLock {
             let pipe = (speaker == .window) ? legacyWindow : legacyMic

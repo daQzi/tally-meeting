@@ -1,0 +1,27 @@
+{
+  "meetings": [
+    {
+      "id": "A", "title": "项目周会", "series": "refund", "day": "2027-01-04",
+      "lines": [
+        {"text": "我周五前补齐退款接口测试", "track": "mic", "ms": 1200},
+        {"text": "决定采用分批上线", "track": "window", "ms": 3000},
+        {"text": "补充回归用例", "track": "window", "ms": 5100},
+        {"text": "我明天整理清单", "track": "mic", "ms": 9600}
+      ]
+    },
+    {
+      "id": "B", "title": "项目周会", "series": "refund", "day": "2027-01-11",
+      "lines": [
+        {"text": "清单已经整理好", "track": "mic", "ms": 1400},
+        {"text": "取消分批上线，决定统一发布", "track": "window", "ms": 4000}
+      ]
+    },
+    {
+      "id": "C", "title": "项目周会", "series": "billing", "day": "2027-01-12",
+      "lines": [
+        {"text": "我明天核对账单", "track": "mic", "ms": 1300},
+        {"text": "建议下周开始试运行", "track": "window", "ms": 5000}
+      ]
+    }
+  ]
+}

@@ -59,7 +59,21 @@ public final class ListenSessionCoordinator {
     public var exportFeedback: String?
     public var onAICallCompleted: (@MainActor () -> Void)?
     public var onListeningStateChanged: (@MainActor (Bool) -> Void)?
-    public var cloudManagedAIConfigProvider: (@MainActor () -> (baseURL: String, apiKey: String)?)?
+    var managedTokenProvider: (@MainActor @Sendable (String) -> String?)?
+    var onManagedUsage: TallyRealtimeSTTClient.Usage?
+    var managedImport = false
+
+    func revokeManagedSpeech() {
+        speechService.revokeManagedSpeech()
+        if managedImport { sessionTransformTask?.cancel() }
+    }
+
+    func revokeManagedAI() {
+        answerTask?.cancel()
+        historyChatTask?.cancel()
+        speculativePrefetchTask?.cancel()
+        if !managedImport { sessionTransformTask?.cancel() }
+    }
     public var onTeleprompterEvent: (@MainActor (LiveQATeleprompterEvent) -> Void)?
     var canBeginListening: (@MainActor () -> Bool)?
     var onFinalBotUtterance: (@MainActor (TranscriptEntry) -> Void)?
@@ -102,6 +116,7 @@ public final class ListenSessionCoordinator {
     public var activeTemplateID: String = "auto"
     public var activeFolderPath: String = ""
     public var activeCalendarSeriesID: String = ""
+    private var pendingCalendarSeriesID: String?
     public var preMeetingMemoSnapshot: String = ""
     public var activeAudioFilePath: String = ""
     public var availableFolders: [String] = []
@@ -228,6 +243,7 @@ public final class ListenSessionCoordinator {
     }
 
     public func applyCalendarMeetingContext(_ meeting: CalendarMeetingItem, preBrief: String) {
+        pendingCalendarSeriesID = meeting.seriesID
         if !meeting.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             windowTitle = meeting.title
         }
@@ -270,6 +286,10 @@ public final class ListenSessionCoordinator {
             clearCurrentSession()
             userNotepadText = ""
             nextSessionIsNew = false
+        }
+        if let pendingCalendarSeriesID {
+            activeCalendarSeriesID = pendingCalendarSeriesID
+            self.pendingCalendarSeriesID = nil
         }
         if accumulatedElapsedBeforePause == 0 && entries.isEmpty && earlierEntries.isEmpty {
             preMeetingMemoSnapshot = userNotepadText
@@ -314,20 +334,14 @@ public final class ListenSessionCoordinator {
         }
 
         statusBanner = "正在初始化音轨与语音引擎..."
-        var effectiveSTTConfig = config
-        var sttKey = resolvedSTTAPIKey()
-        if config.sttEngine == .openAICompatibleSTT,
-           config.useTallyCloudManagedSTT,
-           let managed = cloudManagedAIConfigProvider?(),
-           !managed.apiKey.isEmpty {
-            effectiveSTTConfig.sttBaseURL = managed.baseURL
-            sttKey = managed.apiKey
-        }
+        let effectiveSTTConfig = config
+        let sttKey = resolvedSTTAPIKey()
+        let managed = managedTokenProvider?("tally-stt-realtime")
         let localONNXReady = effectiveSTTConfig.sttEngine == .localONNX && LocalONNXModelManager.isModelReady(modelID: effectiveSTTConfig.localONNXModelId)
         let needsAppleSpeech = effectiveSTTConfig.sttEngine == .appleNative
             || (effectiveSTTConfig.sttEngine == .openAICompatibleSTT && sttKey.isEmpty)
             || (effectiveSTTConfig.sttEngine == .localONNX && !localONNXReady)
-        if needsAppleSpeech {
+        if needsAppleSpeech && managed == nil {
             let speechGranted = await permissionManager.requestSpeechRecognitionAccess()
             guard !isClosed, !cancelledStart else { isStarting = false; return }
             guard speechGranted else {
@@ -405,6 +419,7 @@ public final class ListenSessionCoordinator {
             try await speechService.start(
                 config: effectiveSTTConfig,
                 apiKey: sttKey,
+                managedToken: managedTokenProvider?("tally-stt-realtime"),
                 enableMicrophone: effectiveMic,
                 contextualStrings: customDictionaryTerms
             )
@@ -531,6 +546,7 @@ public final class ListenSessionCoordinator {
                 activeAudioFilePath = recordedURL.path
             }
             await speechService.stop()
+            if managedTokenProvider?("tally-stt-realtime") != nil { onAICallCompleted?() }
             await pendingCommitTask?.value
             pendingCommitTask = nil
             // 尾句回调沿用本轮开始前的时间偏移与声纹；不把等待推理的时间算进录音。
@@ -627,6 +643,8 @@ public final class ListenSessionCoordinator {
         sessionStartDate = isListening ? Date() : nil
         elapsedClockText = "00:00"
         currentSessionID = UUID().uuidString
+        activeCalendarSeriesID = ""
+        activeFolderPath = ""
         preMeetingMemoSnapshot = ""
         activeAudioFilePath = ""
         knowledgeStore.clearTrackedTranscriptRowIDs()
@@ -736,7 +754,7 @@ public final class ListenSessionCoordinator {
         summarizeMeeting()
     }
 
-    private func resolvedSTTAPIKey() -> String {
+    func resolvedSTTAPIKey() -> String {
         let cfg = configProvider()
         let configured = cfg.resolvedSTTAPIKey()
         if !configured.isEmpty {
@@ -1293,6 +1311,9 @@ public final class ListenSessionCoordinator {
     public func toggleTodo(for entryID: UUID) {
         guard let idx = entries.firstIndex(where: { $0.id == entryID }) else { return }
         entries[idx].isTodo.toggle()
+        let marked = entries[idx]
+        let session = currentSessionID
+        saveHistory { try $0.markTranscriptTodo(sessionID: session, entry: marked) }
         exportFeedback = entries[idx].isTodo ? "已将该句标为待办（导出笔记时自动列入任务清单）" : "已取消待办标记"
     }
 
@@ -1498,6 +1519,7 @@ public final class ListenSessionCoordinator {
 
     private func wireSpeechCallbacks() {
         updateLocalPreview()
+        speechService.onManagedUsage = onManagedUsage
         speechService.onTranscriptCommitted = { [weak self] entry in
             guard let self else { return }
             let elapsedOffset = self.accumulatedElapsedBeforePause
@@ -1801,20 +1823,7 @@ public final class ListenSessionCoordinator {
         )
         let recent = Array(merged.suffix(30))
         let ocrCaptureBuffer = persistSummaryOnFinish || !screenEnabled ? nil : frameSnapshotProvider?()?.frame
-        var effectiveCfg = cfg
-        var apiKey: String
-        if cfg.preferredProvider == .openAICompatible,
-           cfg.useTallyCloudManagedAI,
-           let managed = cloudManagedAIConfigProvider?(),
-           !managed.apiKey.isEmpty {
-            effectiveCfg.openAIBaseURL = managed.baseURL
-            apiKey = managed.apiKey
-        } else {
-            let configuredKey = cfg.resolvedOpenAIAPIKey()
-            apiKey = configuredKey.isEmpty
-                ? keychainStore.readActiveOpenAISecret(presetID: cfg.aiProviderPresetID)
-                : configuredKey
-        }
+        let (effectiveCfg, apiKey) = resolvedLLMConfigAndKey()
         let length = answerLength
         let strictMode = seminarStrictMode
         let brief = preBriefNotes
@@ -1836,7 +1845,7 @@ public final class ListenSessionCoordinator {
         let cardID = UUID()
         let providerDisplay = useDeepBrainCLI
             ? "深脑代码库 (\(cfg.deepBrainCLICommand))"
-            : cfg.preferredProvider.displayName
+            : (effectiveCfg.useTallyCloudManagedAI ? "Tally Cloud" : cfg.preferredProvider.displayName)
         let placeholder = CopilotAnswerCard(
             id: cardID,
             triggerReason: triggerReason,
@@ -1917,7 +1926,7 @@ public final class ListenSessionCoordinator {
                 if persistSummaryOnFinish {
                     // 听课时用户可能在另一窗口工作，整场总结只用本场声音、手记和术语。
                     let budget: Int
-                    switch cfg.preferredProvider {
+                    switch effectiveCfg.preferredProvider {
                     case .appleIntelligence: budget = 1_600
                     case .ollama: budget = 2_400
                     case .openAICompatible, .localCLIAgent: budget = 6_000

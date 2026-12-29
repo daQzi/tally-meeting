@@ -8,6 +8,7 @@ struct MeetingMainRootView: View {
     @Bindable var appState: MeetingAppState
     @Environment(\.colorScheme) private var colorScheme
     @State private var showCommandPalette: Bool = false
+    @State private var managedPromptOwner: String?
 
     private var effectiveIsDark: Bool {
         ThemeManager.shared.effectiveIsDark(systemScheme: colorScheme)
@@ -55,6 +56,28 @@ struct MeetingMainRootView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
             appState.runStartupPermissionCheckIfNeeded()
+        }
+        .task(id: appState.managedAccountID) {
+            managedPromptOwner = nil
+            await appState.refreshManagedCatalog()
+            guard !Task.isCancelled, let id = appState.managedAccountID,
+                  appState.persisted.managedConsent[id] == nil,
+                  appState.canUseManagedAI,
+                  appState.managedCatalog?.available("tally-stt-realtime") == true else { return }
+            managedPromptOwner = id
+        }
+        .alert(L10n.tr("managed.title", default: "Managed AI and transcription"), isPresented: Binding(
+            get: { managedPromptOwner != nil && !appState.isShowingPermissionGuide },
+            set: { if !$0 { managedPromptOwner = nil } }
+        ), presenting: managedPromptOwner) { owner in
+            Button(L10n.tr("managed.enable", default: "Enable both")) {
+                if owner == appState.managedAccountID { appState.setManagedConsent(.init(ai: true, stt: true)) }
+            }
+            Button(L10n.tr("managed.later", default: "Not now"), role: .cancel) {
+                if owner == appState.managedAccountID { appState.setManagedConsent(.init()) }
+            }
+        } message: { _ in
+            Text(L10n.tr("managed.notice", default: "Text, screenshots and audio go to Tally Cloud and providers and consume credits."))
         }
         .onChange(of: appState.cloudAccount.requiresLoginGate) { _, requiresLogin in
             if !requiresLogin {
@@ -224,6 +247,17 @@ struct MeetingMainRootView: View {
             MeetingAndQAHomeView(appState: appState, palette: palette)
         case .knowledgeAndHistory:
             MeetingKnowledgeHubView(appState: appState, palette: palette)
+        case .followUps:
+            if let coordinator = appState.resolveListenHubCoordinator() {
+                ScrollView {
+                    FollowUpBoard(coordinator: coordinator, session: nil, paper: paper) {
+                        appState.requestedHubSection = .pastMeetings
+                        appState.selectedMainSection = .knowledgeAndHistory
+                    }
+                    .padding(22)
+                }
+                .background(paper.plateTop)
+            }
         case .settings:
             MeetingSettingsView(appState: appState, palette: palette)
         }

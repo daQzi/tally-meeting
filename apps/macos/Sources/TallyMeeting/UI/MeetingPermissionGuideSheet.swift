@@ -30,7 +30,7 @@ struct MeetingPermissionGuideSheet: View {
     }
 
     private var needsAppleSpeech: Bool {
-        appState.persisted.listenConfig.sttEngine == .appleNative
+        !appState.usesManagedSTT && appState.persisted.listenConfig.sttEngine == .appleNative
     }
 
     private var allPromptablesReady: Bool {

@@ -13,12 +13,15 @@ extension ListenSessionCoordinator {
     internal func resolvedLLMConfigAndKey() -> (config: ListenSettingsConfig, apiKey: String) {
         var cfg = configProvider()
         let apiKey: String
-        if cfg.preferredProvider == .openAICompatible,
-           cfg.useTallyCloudManagedAI,
-           let managed = cloudManagedAIConfigProvider?(),
-           !managed.apiKey.isEmpty {
-            cfg.openAIBaseURL = managed.baseURL
-            apiKey = managed.apiKey
+        cfg.useTallyCloudManagedAI = false
+        if let token = managedTokenProvider?("tally-pro") ?? managedTokenProvider?("tally-fast") {
+            cfg.preferredProvider = .openAICompatible
+            cfg.openAIBaseURL = MeetingCloudTransport.cloud + "/v1/products/tally/ai/v1"
+            cfg.openAIModel = managedTokenProvider?("tally-pro") == nil ? "tally-fast" : "tally-pro"
+            cfg.fastModelName = managedTokenProvider?("tally-fast") == nil ? cfg.openAIModel : "tally-fast"
+            cfg.useTallyCloudManagedAI = true
+            cfg.fallbackProviderEnabled = false
+            apiKey = token
         } else {
             let configuredKey = cfg.resolvedOpenAIAPIKey()
             apiKey = configuredKey.isEmpty
@@ -35,7 +38,8 @@ extension ListenSessionCoordinator {
     public func createBlankMeetingSession(
         title: String = "未命名会议",
         folderPath: String? = nil,
-        templateId: String? = nil
+        templateId: String? = nil,
+        seriesID: String = ""
     ) -> MeetingSessionRecord {
         let now = Date()
         let resolvedFolder = (folderPath ?? selectedFolderFilter ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -51,6 +55,7 @@ extension ListenSessionCoordinator {
             notepadText: "",
             folderPath: resolvedFolder,
             templateId: resolvedTemplate,
+            calendarSeriesId: seriesID,
             updatedAt: now
         )
         saveHistory { try $0.saveMeetingSession(record) }
@@ -58,6 +63,7 @@ extension ListenSessionCoordinator {
         selectedPastSessionID = record.id
         selectedRecord = record
         selectedPastSessionTranscripts = []
+        highlightedLine = nil
         pendingProposals = []
         historyChatMessages = []
         requestedNoteSubtab = "memo"
@@ -820,11 +826,7 @@ extension ListenSessionCoordinator {
         }
 
         // 音视频导入：先复制到本地 recordings/ 并异步离线转写
-        let sttKey = {
-            let dedicated = cfg.resolvedSTTAPIKey()
-            if !dedicated.isEmpty { return dedicated }
-            return resolvedLLMConfigAndKey().apiKey
-        }()
+        let sttKey = cfg.sttEngine == .openAICompatibleSTT ? resolvedSTTAPIKey() : ""
         sessionTransformTask?.cancel()
         isTransformingSession = true
         errorBanner = nil
@@ -864,9 +866,13 @@ extension ListenSessionCoordinator {
                 self.reloadPastSessions()
                 self.loadLines(id: newSessionID)
 
+                let managed = self.managedTokenProvider?("tally-stt-offline")
+                self.managedImport = managed != nil
+                defer { if managed != nil { self.managedImport = false; self.onAICallCompleted?() } }
                 let entries = try await RecordingImportService.transcribeAudioFile(
                     url: localCopyURL,
                     config: cfg,
+                    managedToken: managed,
                     sttAPIKey: sttKey
                 ) { [weak self] progressText in
                     Task { @MainActor in
@@ -892,6 +898,15 @@ extension ListenSessionCoordinator {
     /// 对当前历史会话留存的本地音频重新高精度转写（先自动保留撤销快照）
     public func retranscribeSelectedSessionAudio(overrideONNXModelID: String? = nil) {
         guard let record = selectedRecord else { return }
+        let managed = overrideONNXModelID == nil ? managedTokenProvider?("tally-stt-offline") : nil
+        if managed != nil {
+            let prompt = NSAlert()
+            prompt.messageText = L10n.tr("managed.retranscribe", default: "Transcribe again in the cloud")
+            prompt.informativeText = L10n.tr("managed.retranscribeConfirm", default: "Send audio to the cloud and replace this transcript?")
+            prompt.addButton(withTitle: prompt.messageText)
+            prompt.addButton(withTitle: L10n.tr("managed.later", default: "Not now"))
+            guard prompt.runModal() == .alertFirstButtonReturn else { return }
+        }
         let path = record.audioFilePath.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !path.isEmpty, FileManager.default.fileExists(atPath: path) else {
             errorBanner = "该场会议没有留存本地音频文件，无法重新转写。"
@@ -900,11 +915,7 @@ extension ListenSessionCoordinator {
         let sessionId = record.id
         let previousEntries = selectedPastSessionTranscripts
         let cfg = configProvider()
-        let sttKey = {
-            let dedicated = cfg.resolvedSTTAPIKey()
-            if !dedicated.isEmpty { return dedicated }
-            return resolvedLLMConfigAndKey().apiKey
-        }()
+        let sttKey = cfg.sttEngine == .openAICompatibleSTT ? resolvedSTTAPIKey() : ""
 
         sessionTransformTask?.cancel()
         isTransformingSession = true
@@ -915,9 +926,13 @@ extension ListenSessionCoordinator {
             guard let self else { return }
             defer { self.isTransformingSession = false }
             do {
+                if let managed, self.managedTokenProvider?("tally-stt-offline") != managed { throw CancellationError() }
+                self.managedImport = managed != nil
+                defer { if managed != nil { self.managedImport = false; self.onAICallCompleted?() } }
                 let fresh = try await RecordingImportService.transcribeAudioFile(
                     url: URL(fileURLWithPath: path),
                     config: cfg,
+                    managedToken: managed,
                     sttAPIKey: sttKey,
                     overrideONNXModelID: overrideONNXModelID
                 ) { [weak self] progressText in
@@ -926,6 +941,7 @@ extension ListenSessionCoordinator {
                     }
                 }
                 try Task.checkCancellation()
+                guard !fresh.isEmpty else { throw ReasoningRouterError.emptyResponse }
                 self.lastTranscriptPatchBackup = (sessionId: sessionId, entries: previousEntries, count: fresh.count)
                 self.historyOperation({ store in
                     try store.replaceSessionTranscripts(sessionId: sessionId, entries: fresh)

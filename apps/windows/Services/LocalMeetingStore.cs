@@ -85,7 +85,7 @@ public sealed record StoredSpeakerProfile(
 /// Local SQLite + FTS5 meeting storage on Windows sharing the exact same schema contract as macOS
 /// <c>LocalKnowledgeFTSStore.swift</c> (<c>%LocalAppData%\TallyMeeting\knowledge.sqlite</c>).
 /// </summary>
-public sealed class LocalMeetingStore : IDisposable
+public sealed partial class LocalMeetingStore : IDisposable
 {
     private readonly object _lock = new();
     private readonly SqliteConnection _connection;
@@ -108,7 +108,16 @@ public sealed class LocalMeetingStore : IDisposable
         };
         _connection = new SqliteConnection(csb.ToString());
         _connection.Open();
-        MigrateSchema();
+        try
+        {
+            BackupBeforeFollowUpMigration();
+            MigrateSchema();
+        }
+        catch
+        {
+            _connection.Dispose();
+            throw;
+        }
     }
 
     public static string DefaultDatabasePath()
@@ -220,8 +229,10 @@ public sealed class LocalMeetingStore : IDisposable
             };
             foreach (var alter in compatAlters)
             {
-                try { ExecuteNonQuery(alter); } catch { }
+                try { ExecuteNonQuery(alter); }
+                catch (SqliteException ex) when (ex.SqliteErrorCode == 1 && ex.Message.Contains("duplicate column name")) { }
             }
+            MigrateFollowUps();
         }
     }
 
@@ -229,7 +240,9 @@ public sealed class LocalMeetingStore : IDisposable
     {
         lock (_lock)
         {
+            using var tx = _connection.BeginTransaction();
             using var cmd = _connection.CreateCommand();
+            cmd.Transaction = tx;
             cmd.CommandText = """
                 INSERT OR REPLACE INTO meeting_sessions (
                     id, started_at, ended_at, window_title, app_bundle_id, mode_id, summary_md, notepad_text,
@@ -252,6 +265,8 @@ public sealed class LocalMeetingStore : IDisposable
             cmd.Parameters.AddWithValue("$deleted", session.DeletedAtUtc.HasValue ? session.DeletedAtUtc.Value.ToUnixTimeMilliseconds() / 1000.0 : DBNull.Value);
             cmd.Parameters.AddWithValue("$updated", (session.UpdatedAtUtc ?? DateTimeOffset.UtcNow).ToUnixTimeMilliseconds() / 1000.0);
             cmd.ExecuteNonQuery();
+            Run(tx, "INSERT OR IGNORE INTO meeting_followup_sessions(session_id,zone) VALUES($p0,$p1)", session.Id, TimeZoneInfo.Local.Id);
+            tx.Commit();
         }
     }
 
@@ -410,7 +425,7 @@ public sealed class LocalMeetingStore : IDisposable
         {
             var rows = new List<StoredTranscriptLine>();
             using var cmd = _connection.CreateCommand();
-            cmd.CommandText = "SELECT id, speaker, timestamp_sec, content FROM meeting_transcripts WHERE session_id = $sid ORDER BY timestamp_sec, id LIMIT $limit OFFSET $offset;";
+            cmd.CommandText = "SELECT id, speaker, timestamp_sec, content FROM meeting_transcripts WHERE session_id = $sid AND EXISTS(SELECT 1 FROM meeting_sessions WHERE id=$sid AND deleted_at IS NULL) ORDER BY timestamp_sec, id LIMIT $limit OFFSET $offset;";
             cmd.Parameters.AddWithValue("$sid", sessionId);
             cmd.Parameters.AddWithValue("$limit", Math.Max(1, limit));
             cmd.Parameters.AddWithValue("$offset", Math.Max(0, offset));
@@ -478,6 +493,7 @@ public sealed class LocalMeetingStore : IDisposable
                 ins.Parameters.AddWithValue("$txt", finalTxt);
                 ins.ExecuteNonQuery();
             }
+            RefreshSources(tx, sessionId, false);
             tx.Commit();
         }
     }
@@ -502,6 +518,7 @@ public sealed class LocalMeetingStore : IDisposable
                 del.Parameters.AddWithValue("$sid", sessionId);
                 del.ExecuteNonQuery();
             }
+            RefreshSources(tx, sessionId, false);
             tx.Commit();
         }
     }
@@ -548,6 +565,7 @@ public sealed class LocalMeetingStore : IDisposable
                 fts.Parameters.AddWithValue("$txt", clean);
                 fts.ExecuteNonQuery();
             }
+            RefreshSources(tx, sessionId, true);
             tx.Commit();
         }
     }
@@ -563,7 +581,7 @@ public sealed class LocalMeetingStore : IDisposable
             cmd.CommandText = """
                 SELECT t.id, t.session_id, COALESCE(s.window_title, '历史会议'), COALESCE(s.started_at, 0), t.speaker, t.timestamp_sec, t.content
                 FROM meeting_transcripts t
-                LEFT JOIN meeting_sessions s ON s.id = t.session_id
+                JOIN meeting_sessions s ON s.id = t.session_id
                 WHERE t.content LIKE $pattern AND s.deleted_at IS NULL AND ($exc IS NULL OR t.session_id != $exc)
                 ORDER BY s.started_at DESC, t.timestamp_sec ASC
                 LIMIT $limit;
@@ -634,6 +652,7 @@ public sealed class LocalMeetingStore : IDisposable
                 SELECT id, meeting_id, kind, proposed_content, diff_text, source, status, created_at
                 FROM meeting_proposals
                 WHERE ($mid IS NULL OR meeting_id = $mid) AND ($st IS NULL OR status = $st)
+                  AND EXISTS(SELECT 1 FROM meeting_sessions s WHERE s.id=meeting_id AND s.deleted_at IS NULL)
                 ORDER BY created_at DESC LIMIT $limit;
                 """;
             cmd.Parameters.AddWithValue("$mid", (object?)meetingId ?? DBNull.Value);

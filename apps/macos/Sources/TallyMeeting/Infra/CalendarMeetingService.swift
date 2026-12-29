@@ -17,6 +17,7 @@ public struct CalendarSourceSummary: Identifiable, Sendable, Equatable {
 
 public struct CalendarMeetingItem: Identifiable, Sendable, Equatable {
     public let id: String
+    public let seriesID: String
     public let title: String
     public let startDate: Date
     public let endDate: Date
@@ -29,6 +30,7 @@ public struct CalendarMeetingItem: Identifiable, Sendable, Equatable {
 
     public init(
         id: String,
+        seriesID: String = "",
         title: String,
         startDate: Date,
         endDate: Date,
@@ -40,6 +42,7 @@ public struct CalendarMeetingItem: Identifiable, Sendable, Equatable {
         minutesUntilStart: Int
     ) {
         self.id = id
+        self.seriesID = seriesID
         self.title = title
         self.startDate = startDate
         self.endDate = endDate
@@ -176,6 +179,8 @@ public final class CalendarMeetingService {
             }
             return CalendarMeetingItem(
                 id: ev.eventIdentifier ?? "\(ev.title ?? "meeting")-\(ev.startDate.timeIntervalSince1970)",
+                seriesID: ev.hasRecurrenceRules && !ev.calendarItemIdentifier.isEmpty
+                    ? "eventkit:\(ev.calendar?.calendarIdentifier ?? ""):\(ev.calendarItemIdentifier)" : "",
                 title: (ev.title?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
                     ? ev.title! : "未命名日程",
                 startDate: ev.startDate,

@@ -121,6 +121,7 @@ public enum RecordingImportService {
     public static func transcribeAudioFile(
         url: URL,
         config: ListenSettingsConfig,
+        managedToken: String? = nil,
         sttAPIKey: String,
         overrideONNXModelID: String? = nil,
         onProgress: @escaping @Sendable (String) -> Void
@@ -133,6 +134,10 @@ public enum RecordingImportService {
                 code: -5,
                 userInfo: [NSLocalizedDescriptionKey: "未在文件中读取到有效声音内容。"]
             )
+        }
+
+        if let token = managedToken, overrideONNXModelID == nil {
+            return try await transcribeManaged(decoded, token: token, locale: config.speechLocaleIdentifier, onProgress: onProgress)
         }
 
         let leftSegments = segmentTrack(decoded.leftSystemSamples)
@@ -224,6 +229,63 @@ public enum RecordingImportService {
             ))
         }
         return results.sorted { $0.elapsedSeconds < $1.elapsedSeconds }
+    }
+
+    private struct ManagedResult: Decodable {
+        struct Segment: Decodable {
+            let start_ms: Int
+            let text: String
+        }
+        let text: String
+        let segments: [Segment]?
+    }
+
+    private static func transcribeManaged(
+        _ decoded: DecodedTracks,
+        token: String,
+        locale: String,
+        onProgress: @escaping @Sendable (String) -> Void
+    ) async throws -> [TranscriptEntry] {
+        let tracks: [(TranscriptSpeaker, [Float])] = [(.window, decoded.leftSystemSamples), (.mic, decoded.rightMicSamples)]
+        let size = 16_000 * 60
+        let total = tracks.reduce(0) { $0 + ($1.1.count + size - 1) / size }
+        var completed = 0
+        var result: [TranscriptEntry] = []
+        for (speaker, samples) in tracks {
+            for offset in stride(from: 0, to: samples.count, by: size) {
+                try Task.checkCancellation()
+                completed += 1
+                onProgress("\(L10n.tr("managed.processing", default: "Transcribing")) \(completed)/\(total)")
+                let slice = samples[offset..<min(samples.count, offset + size)]
+                guard slice.contains(where: { abs($0) >= 0.008 }) else { continue }
+                var req = try MeetingCloudTransport.request("audio/transcriptions", token: token)
+                let boundary = "Tally-\(UUID().uuidString)"
+                let lang = LocalONNXModelCatalog.normalizedShortLanguageCode(forLocale: locale) ?? ""
+                var body = Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\ntally-stt-offline\r\n".utf8)
+                if !lang.isEmpty { body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"language\"\r\n\r\n\(lang)\r\n".utf8)) }
+                body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"clip.wav\"\r\nContent-Type: audio/wav\r\n\r\n".utf8))
+                body.append(PCM16WAVEncoder.encodeMono16BitWAV(samples: Array(slice)))
+                body.append(Data("\r\n--\(boundary)--\r\n".utf8))
+                req.httpMethod = "POST"
+                req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+                req.httpBody = body
+                let (data, response) = try await MeetingCloudTransport.session.data(for: req)
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                guard (200..<300).contains(status) else {
+                    throw ReasoningRouterError.httpError(status, L10n.tr("managed.unavailable", default: "Cloud service unavailable"))
+                }
+                let page = try JSONDecoder().decode(ManagedResult.self, from: data)
+                let segments = page.segments?.isEmpty == false ? page.segments ?? [] : [.init(start_ms: 0, text: page.text)]
+                for segment in segments {
+                    let text = segment.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !text.isEmpty, segment.start_ms >= 0, segment.start_ms <= slice.count / 16 else { continue }
+                    result.append(TranscriptEntry(elapsedSeconds: Double(offset) / 16_000 + Double(segment.start_ms) / 1000,
+                                                  speaker: speaker, text: text, isFinal: true))
+                }
+            }
+        }
+        guard !result.isEmpty else { throw ReasoningRouterError.providerUnavailable(L10n.tr("managed.empty", default: "No speech detected")) }
+        return result.sorted { $0.elapsedSeconds < $1.elapsedSeconds }
     }
 
     private static func segmentTrack(_ samples: [Float]) -> [AdaptiveSpeechSegmenter.SegmentOutput] {
