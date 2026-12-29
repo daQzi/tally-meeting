@@ -1,4 +1,6 @@
 import AppKit
+import AVFoundation
+import TallySharedCore
 import Foundation
 import TallyMeetingCore
 import TallySharedUI
@@ -891,14 +893,13 @@ extension ListenSessionCoordinator {
 
     /// 对当前历史会话留存的本地音频重新高精度转写（先自动保留撤销快照）
     public func retranscribeSelectedSessionAudio(overrideONNXModelID: String? = nil) {
-        guard let record = selectedRecord else { return }
+        guard let record = selectedRecord, canModifyRecording(id: record.id) else { return }
         let path = record.audioFilePath.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !path.isEmpty, FileManager.default.fileExists(atPath: path) else {
+        guard !path.isEmpty else {
             errorBanner = "该场会议没有留存本地音频文件，无法重新转写。"
             return
         }
         let sessionId = record.id
-        let previousEntries = selectedPastSessionTranscripts
         let cfg = configProvider()
         let sttKey = {
             let dedicated = cfg.resolvedSTTAPIKey()
@@ -915,22 +916,35 @@ extension ListenSessionCoordinator {
             guard let self else { return }
             defer { self.isTransformingSession = false }
             do {
-                let fresh = try await RecordingImportService.transcribeAudioFile(
-                    url: URL(fileURLWithPath: path),
-                    config: cfg,
-                    sttAPIKey: sttKey,
-                    overrideONNXModelID: overrideONNXModelID
-                ) { [weak self] progressText in
-                    Task { @MainActor in
-                        self?.exportFeedback = progressText
+                let files = try RecordingSegments.files(path: path, directory: SessionAudioRecorder.recordingsDirectoryURL())
+                var combined: [TranscriptEntry] = []
+                var offset: TimeInterval = 0
+                for file in files {
+                    try Task.checkCancellation()
+                    let lines = try await RecordingImportService.transcribeAudioFile(
+                        url: file, config: cfg, sttAPIKey: sttKey, overrideONNXModelID: overrideONNXModelID
+                    ) { [weak self] progressText in
+                        Task { @MainActor in self?.exportFeedback = progressText }
                     }
+                    combined += lines.map {
+                        TranscriptEntry(timestamp: $0.timestamp, elapsedSeconds: offset + $0.elapsedSeconds,
+                                        speaker: $0.speaker, text: $0.text, isFinal: $0.isFinal, isTodo: $0.isTodo,
+                                        speakerClusterID: $0.speakerClusterID, speakerName: $0.speakerName)
+                    }
+                    if file != files.last { offset += try AVAudioPlayer(contentsOf: file).duration }
                 }
                 try Task.checkCancellation()
-                self.lastTranscriptPatchBackup = (sessionId: sessionId, entries: previousEntries, count: fresh.count)
-                self.historyOperation({ store in
-                    try store.replaceSessionTranscripts(sessionId: sessionId, entries: fresh)
-                }) { [weak self] _ in
-                    guard let self else { return }
+                guard !combined.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+                let fresh = combined
+                let previous = try await withCheckedThrowingContinuation { continuation in
+                    self.historyOperation({ store in
+                        let before = try store.fetchTranscriptLines(sessionId: sessionId, limit: .max)
+                        try store.replaceSessionTranscripts(sessionId: sessionId, entries: fresh)
+                        return before
+                    }) { continuation.resume(with: $0) }
+                }
+                self.lastTranscriptPatchBackup = (sessionId: sessionId, entries: previous, count: fresh.count)
+                if self.selectedPastSessionID == sessionId {
                     self.requestedNoteSubtab = "transcript"
                     self.loadLines(id: sessionId)
                     self.exportFeedback = "已重新转写完成（共 \(fresh.count) 条），可点击「按模板重新生成」刷新纪要"
@@ -942,38 +956,76 @@ extension ListenSessionCoordinator {
         }
     }
 
-    /// 仅删除本场会议的本地录音文件，完整保留速记、纪要与转写
-    public func deleteSelectedSessionAudioOnly() {
-        guard var record = selectedRecord else { return }
-        let path = record.audioFilePath.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !path.isEmpty, FileManager.default.fileExists(atPath: path) {
-            try? FileManager.default.removeItem(atPath: path)
-        }
-        record.audioFilePath = ""
-        record.updatedAt = Date()
-        selectedRecord = record
-        syncPastSessionsCache(record)
-        let sid = record.id
-        saveHistory { try $0.updateSessionFields(id: sid, audioFilePath: "") }
-        exportFeedback = "已仅删除本地录音文件，速记、纪要与完整转写均已保留"
+    public func canModifyRecording(id: String) -> Bool {
+        !isTransformingSession && (id != currentSessionID || (canStartRecording && !isPaused))
     }
 
-    /// 在选定的历史会议上断点续录（沿用原会话 ID 与时间轴偏移继续追加）
-    public func resumeListeningInSelectedSession() {
-        guard !isListening, !isStarting, !isFinishing, let record = selectedRecord else { return }
+    public func deleteSelectedSessionAudioOnly() {
+        guard let record = selectedRecord, canModifyRecording(id: record.id), !record.audioFilePath.isEmpty else { return }
         let sid = record.id
-        let lastElapsed = selectedPastSessionTranscripts.last?.elapsedSeconds ?? 0
-        currentSessionID = sid
-        windowTitle = record.windowTitle
-        userNotepadText = record.notepadText
-        preMeetingMemoSnapshot = record.preMeetingMemo.isEmpty ? record.notepadText : record.preMeetingMemo
-        activeFolderPath = record.folderPath
-        activeTemplateID = record.templateId
-        activeCalendarSeriesID = record.calendarSeriesId
-        activeAudioFilePath = record.audioFilePath
-        accumulatedElapsedBeforePause = lastElapsed > 0 ? (lastElapsed + 2.0) : 0
-        entries = selectedPastSessionTranscripts
-        earlierEntries = []
-        Task { await startListening() }
+        isTransformingSession = true
+        historyError = nil
+        exportFeedback = L10n.tr("record.working", default: "正在处理…")
+        historyOperation({ store in
+            try RecordingSegments.remove(path: record.audioFilePath, sessionID: sid, directory: SessionAudioRecorder.recordingsDirectoryURL())
+            try store.updateSessionFields(id: sid, audioFilePath: "")
+        }) { [weak self] result in
+            guard let self else { return }
+            self.isTransformingSession = false
+            if case let .failure(error) = result {
+                self.exportFeedback = nil
+                self.historyError = L10n.tr("record.deleteFailed", default: "删除失败，请重试") + " " + error.localizedDescription
+                return
+            }
+            if self.currentSessionID == sid { self.activeAudioFilePath = "" }
+            if self.selectedRecord?.id == sid { self.selectedRecord?.audioFilePath = "" }
+            self.reloadPastSessions()
+            self.exportFeedback = L10n.tr("record.deleted", default: "录音已删除，文字记录已保留")
+        }
+    }
+
+    public func resumeListeningInSelectedSession(id: String? = nil) {
+        guard canStartRecording, !isPaused, let sid = id ?? selectedRecord?.id else { return }
+        isTransformingSession = true
+        historyError = nil
+        statusBanner = L10n.tr("record.starting", default: "正在准备录音…")
+        historyOperation({ store in
+            guard let record = try store.listMeetingSessions(limit: 1, id: sid).first else {
+                throw CocoaError(.fileReadNoSuchFile)
+            }
+            let lines = try store.fetchTranscriptLines(sessionId: sid, limit: .max)
+            let files = try RecordingSegments.files(path: record.audioFilePath, directory: SessionAudioRecorder.recordingsDirectoryURL())
+            let duration = files.reduce(0.0) { $0 + ((try? AVAudioPlayer(contentsOf: $1).duration) ?? 0) }
+            return (record, lines, duration)
+        }) { [weak self] result in
+            guard let self else { return }
+            self.isTransformingSession = false
+            guard self.canStartRecording else { return }
+            do {
+                let (record, lines, duration) = try result.get()
+                self.clearCurrentSession()
+                self.currentSessionID = sid
+                self.originalStartDate = record.startedAt
+                self.savedSummary = record.summaryMarkdown
+                self.windowTitle = record.windowTitle
+                self.userNotepadText = record.notepadText
+                self.preMeetingMemoSnapshot = record.preMeetingMemo
+                self.activeFolderPath = record.folderPath
+                self.activeTemplateID = record.templateId
+                self.activeMode = self.configProvider().resolvedMode(id: record.modeId)
+                self.activeCalendarSeriesID = record.calendarSeriesId
+                self.activeAudioFilePath = record.audioFilePath
+                self.accumulatedElapsedBeforePause = max(duration, lines.last?.elapsedSeconds ?? 0)
+                self.entries = Array(lines.suffix(400))
+                self.earlierEntries = Array(lines.dropLast(400))
+                self.pausedAt = record.endedAt ?? Date()
+                self.onResumeFromHistory?()
+                Task { await self.startListening() }
+            } catch {
+                self.errorBanner = error.localizedDescription
+                self.historyError = error.localizedDescription
+                self.statusBanner = L10n.tr("record.failed", default: "录音失败，请重试")
+            }
+        }
     }
 }

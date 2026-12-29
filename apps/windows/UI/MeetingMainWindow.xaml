@@ -111,10 +111,17 @@
                                     <TextBlock Text="边听边出答案，关键提问不卡壳；支持开启防共享隐身避免出现在屏幕录制中。"
                                                Foreground="{DynamicResource DpMutedBrush}" FontSize="12.5" TextWrapping="Wrap" Margin="0,6,0,0" />
                                 </StackPanel>
-                                <Button x:Name="StartLiveQaBtn" Grid.Row="1" Content="开启实时解答（边听边答）" Click="OnStartLiveQaClicked" Style="{StaticResource FluidPrimaryButtonStyle}" />
+                                <Button x:Name="StartLiveQaBtn" Grid.Row="1" Content="开启实时解答（边听边答）" Click="OnStartLiveQaClicked" Style="{StaticResource FluidGhostButtonStyle}" />
                             </Grid>
                         </Border>
                     </UniformGrid>
+
+                    <DockPanel Margin="0,0,0,14">
+                        <CheckBox x:Name="IncludeMicCheck" DockPanel.Dock="Left" VerticalAlignment="Center" Margin="0,0,12,0"
+                                  Style="{StaticResource FluidToggleSwitchStyle}" Checked="OnAudioRetentionChanged" Unchecked="OnAudioRetentionChanged" />
+                        <Button x:Name="ResumeRecentBtn" DockPanel.Dock="Right" Visibility="Collapsed" Click="OnResumeClicked" Style="{StaticResource FluidGhostButtonStyle}" />
+                        <TextBlock x:Name="RecentTitleText" Margin="12,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
 
                     <!-- Live Transcript & Answer Surface -->
                     <Border Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
@@ -124,23 +131,29 @@
                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                                     <Button x:Name="AskNowBtn" Content="帮我接话" Click="OnAskNowClicked"
                                             Style="{StaticResource FluidGhostButtonStyle}" Visibility="Collapsed" Margin="0,0,8,0" Padding="12,5" />
+                                    <Button x:Name="PauseListenBtn" Click="OnPauseClicked" Style="{StaticResource FluidGhostButtonStyle}"
+                                            Visibility="Collapsed" Margin="0,0,8,0" Padding="12,5" />
                                     <Button x:Name="StopListenBtn" Content="结束并总结" Click="OnStopListenClicked"
                                             Style="{StaticResource FluidPrimaryButtonStyle}" Visibility="Collapsed" Padding="12,5" />
                                 </StackPanel>
                                 <StackPanel>
                                     <TextBlock Text="LIVE FEED" FontSize="10" FontWeight="Medium" Foreground="{DynamicResource DpMutedBrush}" />
-                                    <TextBlock x:Name="ListenStatusText" Text="尚未开启实时听会，点击上方卡片即可直接开始。"
+                                    <TextBlock x:Name="ListenStatusText" AutomationProperties.LiveSetting="Polite"
                                                FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,2,0,0" />
                                 </StackPanel>
                             </DockPanel>
                             <Border Background="{DynamicResource DpElevatedBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
                                     BorderThickness="1" CornerRadius="10" Padding="14" MinHeight="200">
-                                <StackPanel x:Name="ListenPreviewHost">
-                                    <TextBlock x:Name="ListenPreviewText"
-                                               Text="开始「会议总结」或「实时解答」后，实时转写与 AI 解答要点将自动显示在这里。"
+                                <ScrollViewer x:Name="TranscriptPreviewScroll" MaxHeight="220" VerticalScrollBarVisibility="Auto">
+                                    <TextBlock x:Name="ListenPreviewText" AutomationProperties.LiveSetting="Polite"
                                                Foreground="{DynamicResource DpMutedBrush}" FontSize="12.5" LineHeight="20" TextWrapping="Wrap" />
-                                </StackPanel>
+                                </ScrollViewer>
                             </Border>
+                            <Expander x:Name="AnswerExpander" IsExpanded="True" Visibility="Collapsed" Margin="0,12,0,0">
+                                <ScrollViewer MaxHeight="240" VerticalScrollBarVisibility="Auto">
+                                    <StackPanel x:Name="AnswerHost" Margin="0,8,0,0" />
+                                </ScrollViewer>
+                            </Expander>
                         </StackPanel>
                     </Border>
                 </StackPanel>
@@ -274,6 +287,7 @@
                                     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
                                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                                             <Button x:Name="TermCorrectBtn" Content="AI 术语纠错" Click="OnTermCorrectClicked" Style="{StaticResource FluidGhostButtonStyle}" Padding="10,4" Margin="0,0,6,0" />
+                                            <Button x:Name="ResumeSelectedBtn" Click="OnResumeClicked" Style="{StaticResource FluidGhostButtonStyle}" Padding="10,4" Margin="0,0,6,0" Visibility="Collapsed" />
                                             <Button x:Name="PlayAudioBtn" Content="播放录音" Click="OnToggleAudioPlaybackClicked" Style="{StaticResource FluidGhostButtonStyle}" Padding="10,4" Margin="0,0,6,0" Visibility="Collapsed" />
                                             <Button x:Name="DeleteAudioBtn" Content="仅删音频" Click="OnDeleteAudioOnlyClicked" Style="{StaticResource FluidGhostButtonStyle}" Padding="10,4" Visibility="Collapsed" />
                                         </StackPanel>
@@ -337,12 +351,6 @@
                                       Checked="OnAudioRetentionChanged" Unchecked="OnAudioRetentionChanged" />
                             <CheckBox x:Name="AutoExportMdCheck" Content="每次生成纪要后自动归档为 Markdown（带 session_id 防同名覆盖保护）"
                                       Style="{StaticResource FluidToggleSwitchStyle}" Margin="0,0,0,10"
-                                      Checked="OnAudioRetentionChanged" Unchecked="OnAudioRetentionChanged" />
-                            <CheckBox x:Name="CallAutoCountdownCheck" Content="检测到通话麦克风激活后 5 秒自动开录倒计时"
-                                      Style="{StaticResource FluidToggleSwitchStyle}" Margin="0,0,0,10"
-                                      Checked="OnAudioRetentionChanged" Unchecked="OnAudioRetentionChanged" />
-                            <CheckBox x:Name="CallAutoStopCheck" Content="通话结束释放麦克风后自动停录并总结"
-                                      Style="{StaticResource FluidToggleSwitchStyle}" Margin="0,0,0,12"
                                       Checked="OnAudioRetentionChanged" Unchecked="OnAudioRetentionChanged" />
                             <DockPanel Margin="0,0,0,10">
                                 <Button DockPanel.Dock="Right" Content="保存" Click="OnSaveSelfSpeakerClicked" Style="{StaticResource FluidGhostButtonStyle}" Margin="8,0,0,0" />

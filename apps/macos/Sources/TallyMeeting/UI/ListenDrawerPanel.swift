@@ -1,5 +1,6 @@
 import AppKit
 import TallyMeetingCore
+import TallySharedCore
 import TallySharedUI
 import SwiftUI
 
@@ -515,7 +516,7 @@ private struct ListenDrawerActiveView: View {
                     coordinator.toggleListening()
                 } label: {
                     if coordinator.isListening {
-                        Image(systemName: "stop.fill")
+                        Image(systemName: "pause.fill")
                             .font(.system(size: 9, weight: .bold))
                             .foregroundStyle(.white)
                             .frame(width: 24, height: 24)
@@ -524,7 +525,7 @@ private struct ListenDrawerActiveView: View {
                         HStack(spacing: 3) {
                             Image(systemName: "waveform")
                                 .font(.system(size: 9.5, weight: .bold))
-                            Text("开始")
+                            Text(coordinator.recordingActionTitle)
                                 .font(.system(size: 11, weight: .semibold))
                         }
                         .foregroundStyle(.white)
@@ -534,10 +535,11 @@ private struct ListenDrawerActiveView: View {
                     }
                 }
                 .buttonStyle(TactilePressButtonStyle())
-                .disabled(coordinator.isStarting || coordinator.isFinishing)
-                .help(coordinator.isListening ? "停止监听并保存本场对话历史" : "开始无打扰监听声音与说话人识别")
+                .disabled(!coordinator.isListening && !coordinator.canStartRecording)
+                .accessibilityLabel(coordinator.recordingActionTitle)
+                .help(coordinator.recordingActionTitle)
 
-                if coordinator.isListening {
+                if coordinator.isListening || coordinator.isPaused {
                     Button(action: onStopAndSummarize) {
                         Image(systemName: "doc.text.magnifyingglass")
                             .font(.system(size: 10.5, weight: .semibold))
@@ -546,7 +548,8 @@ private struct ListenDrawerActiveView: View {
                             .background(darkPaper.meetingAccent, in: Circle())
                     }
                     .buttonStyle(TactilePressButtonStyle())
-                    .help(coordinator.activeMode.id == "study" ? "结束监听并整理整节课程笔记" : "结束监听并整理整场会议纪要")
+                    .accessibilityLabel(L10n.tr("record.end", default: "结束会议"))
+                    .help(L10n.tr("record.end", default: "结束会议"))
                 }
 
                 if !coordinator.isStandalone {
@@ -874,7 +877,7 @@ private struct ListenDrawerActiveView: View {
                     Circle()
                         .fill(drawerInk.opacity(0.35))
                         .frame(width: 6.5, height: 6.5)
-                    Text("听会未开启")
+                    Text(coordinator.isPaused ? L10n.tr("record.paused", default: "已暂停") : L10n.tr("record.ready", default: "可以开始录音"))
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(drawerInk.opacity(0.68))
                 }
@@ -882,12 +885,12 @@ private struct ListenDrawerActiveView: View {
 
             Spacer(minLength: 6)
 
-            if coordinator.isListening {
+            if coordinator.isListening || coordinator.isPaused {
                 Button(action: onStopAndSummarize) {
                     HStack(spacing: 4) {
                         Image(systemName: "doc.text.magnifyingglass")
                             .font(.system(size: 9.5, weight: .semibold))
-                        Text("总结")
+                        Text(L10n.tr("record.end", default: "结束会议"))
                             .font(.system(size: 11, weight: .semibold))
                     }
                     .fixedSize(horizontal: true, vertical: false)
@@ -898,14 +901,16 @@ private struct ListenDrawerActiveView: View {
                 }
                 .buttonStyle(TactilePressButtonStyle())
                 .help("结束监听并立即生成本场总结")
+            }
 
+            if coordinator.isListening {
                 Button {
                     coordinator.toggleListening()
                 } label: {
                     HStack(spacing: 4) {
-                        Image(systemName: "stop.fill")
+                        Image(systemName: "pause.fill")
                             .font(.system(size: 8.5, weight: .bold))
-                        Text("结束")
+                        Text(coordinator.recordingActionTitle)
                             .font(.system(size: 11, weight: .semibold))
                     }
                     .fixedSize(horizontal: true, vertical: false)
@@ -915,7 +920,7 @@ private struct ListenDrawerActiveView: View {
                     .background(palette.alertVermilion.opacity(0.92), in: Capsule())
                 }
                 .buttonStyle(TactilePressButtonStyle())
-                .help("停止监听并保存对话记录")
+                .help(coordinator.recordingActionTitle)
             } else {
                 Button {
                     coordinator.toggleListening()
@@ -923,7 +928,7 @@ private struct ListenDrawerActiveView: View {
                     HStack(spacing: 4) {
                         Image(systemName: "play.fill")
                             .font(.system(size: 9, weight: .bold))
-                        Text("开始听会")
+                        Text(coordinator.recordingActionTitle)
                             .font(.system(size: 11, weight: .semibold))
                     }
                     .fixedSize(horizontal: true, vertical: false)
@@ -933,7 +938,7 @@ private struct ListenDrawerActiveView: View {
                     .background(palette.accentGradient, in: Capsule())
                 }
                 .buttonStyle(TactilePressButtonStyle())
-                .disabled(coordinator.isStarting || coordinator.isFinishing)
+                .disabled(!coordinator.canStartRecording)
                 .help("开始监听系统会议音频与说话人识别")
             }
         }
@@ -1015,14 +1020,14 @@ private struct ListenDrawerActiveView: View {
                                     .font(.system(size: 12.5, weight: .medium))
                                     .foregroundStyle(drawerInk.opacity(0.92))
 
-                                if embeddedInStudio && !coordinator.isListening && !coordinator.isStarting && !coordinator.isFinishing {
+                                if embeddedInStudio && coordinator.canStartRecording {
                                     Button {
                                         coordinator.toggleListening()
                                     } label: {
                                         HStack(spacing: 5) {
                                             Image(systemName: "play.fill")
                                                 .font(.system(size: 9.5, weight: .bold))
-                                            Text("开始听会")
+                                            Text(coordinator.recordingActionTitle)
                                                 .font(.system(size: 11.5, weight: .semibold))
                                         }
                                         .foregroundStyle(drawerButtonInk)
@@ -1596,8 +1601,9 @@ private struct ListenDrawerActiveView: View {
 
                 Menu {
                     Button { coordinator.stopAndSummarize() } label: {
-                        Label("停止监听并生成本场总结", systemImage: "doc.text.magnifyingglass")
+                        Label(L10n.tr("record.end", default: "结束会议"), systemImage: "doc.text.magnifyingglass")
                     }
+                    .disabled(!coordinator.isListening && !coordinator.isPaused)
                     Divider()
                     Button { coordinator.triggerQuickAction(.drawArchitecture) } label: {
                         Label("画架构 / 时序图", systemImage: "flowchart")
@@ -1626,9 +1632,10 @@ private struct ListenDrawerActiveView: View {
                         Label("推送摘要到 Webhook", systemImage: "paperplane")
                     }
                     Divider()
-                    Button(role: .destructive) { coordinator.clearCurrentSession() } label: {
-                        Label("清空当前对话重开", systemImage: "trash")
+                    Button { coordinator.clearCurrentSession(); coordinator.toggleListening() } label: {
+                        Label(L10n.tr("record.new", default: "开始新会议"), systemImage: "plus.circle")
                     }
+                    .disabled(!coordinator.canStartRecording || coordinator.isPaused)
                 } label: {
                     Image(systemName: "ellipsis")
                         .font(.system(size: 10.5, weight: .bold))

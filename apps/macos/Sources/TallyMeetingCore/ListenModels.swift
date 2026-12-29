@@ -1100,6 +1100,12 @@ public enum TranscriptSpeaker: String, Codable, Sendable {
 }
 
 /// 单条实时转写记录
+public extension ListenSettingsConfig {
+    var requiresSystemAudio: Bool { !ambientNoAudioMode }
+    var requiresMicrophone: Bool { requiresSystemAudio && micDualTrackEnabled }
+    var requiresAppleSpeech: Bool { requiresSystemAudio && sttEngine == .appleNative }
+}
+
 public struct TranscriptEntry: Codable, Sendable, Equatable, Identifiable {
     public let id: UUID
     public let timestamp: Date

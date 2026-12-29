@@ -330,6 +330,19 @@ public sealed class LocalMeetingStore : IDisposable
         }
     }
 
+    public void SetRecordingEnd(string id, DateTimeOffset? end)
+    {
+        lock (_lock)
+        {
+            using var cmd = _connection.CreateCommand();
+            cmd.CommandText = "UPDATE meeting_sessions SET ended_at = $end, updated_at = $updated WHERE id = $id;";
+            cmd.Parameters.AddWithValue("$end", end.HasValue ? end.Value.ToUnixTimeMilliseconds() / 1000.0 : DBNull.Value);
+            cmd.Parameters.AddWithValue("$updated", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0);
+            cmd.Parameters.AddWithValue("$id", id);
+            if (cmd.ExecuteNonQuery() == 0) throw new InvalidOperationException("Meeting not found.");
+        }
+    }
+
     public void SoftDeleteSession(string id)
     {
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;

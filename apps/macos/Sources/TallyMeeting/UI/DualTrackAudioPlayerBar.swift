@@ -1,6 +1,7 @@
 @preconcurrency import AVFoundation
 import SwiftUI
 import TallyMeetingCore
+import TallySharedCore
 import TallySharedUI
 
 /// 本地双声道音频播放控制器（支持转写行点击跳转 Seek、倍速 `1x/1.25x/1.5x/2x` 与精确时间回读）。
@@ -14,52 +15,60 @@ public final class SessionAudioPlaybackController {
     public private(set) var playbackRate: Float = 1.0
     public private(set) var waveform: SessionAudioRecorder.DualTrackWaveform?
 
-    private var player: AVAudioPlayer?
+    private var players: [AVAudioPlayer] = []
+    private var index = 0
+    private var player: AVAudioPlayer? { players.indices.contains(index) ? players[index] : nil }
     private var pollTask: Task<Void, Never>?
-
+    private var waveformTask: Task<Void, Never>?
+    public private(set) var failed = false
     public static let supportedRates: [Float] = [1.0, 1.25, 1.5, 2.0]
 
     public init() {}
 
     public func load(filePath: String) {
-        let trimmed = filePath.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, FileManager.default.fileExists(atPath: trimmed) else {
-            unload()
-            return
-        }
-        let url = URL(fileURLWithPath: trimmed)
-        if loadedURL == url { return }
+        guard !filePath.isEmpty else { unload(); return }
+        let anchor = URL(fileURLWithPath: filePath)
+        guard loadedURL != anchor || failed else { return }
         unload()
-        loadedURL = url
         do {
-            let p = try AVAudioPlayer(contentsOf: url)
-            p.enableRate = true
-            p.rate = playbackRate
-            p.prepareToPlay()
-            player = p
-            duration = p.duration
-            currentTime = 0
-        } catch {
-            loadedURL = nil
-            return
-        }
-
-        Task { @MainActor [weak self] in
-            let wf = await SessionAudioRecorder.extractDualTrackWaveform(from: url, barCount: 84)
-            guard let self, self.loadedURL == url else { return }
-            self.waveform = wf
-            if let wf, wf.durationSeconds > 0, self.duration <= 0 {
-                self.duration = wf.durationSeconds
+            let urls = try RecordingSegments.files(path: filePath, directory: SessionAudioRecorder.recordingsDirectoryURL())
+            players = try urls.map { url in
+                let p = try AVAudioPlayer(contentsOf: url)
+                p.enableRate = true
+                return p
             }
-        }
+            let durations = players.map(\.duration)
+            let total = durations.reduce(0, +)
+            guard total.isFinite, total > 0 else { throw CocoaError(.fileReadCorruptFile) }
+            duration = total
+            loadedURL = anchor
+            waveformTask = Task { @MainActor [weak self] in
+                var left: [Float] = [], right: [Float] = []
+                for (url, length) in zip(urls, durations) {
+                    let count = max(1, Int((84 * length / total).rounded()))
+                    let wf = await SessionAudioRecorder.extractDualTrackWaveform(from: url, barCount: count)
+                    guard !Task.isCancelled else { return }
+                    if let wf, wf.leftPeaks.count == count, wf.rightPeaks.count == count {
+                        left += wf.leftPeaks
+                        right += wf.rightPeaks
+                    } else {
+                        left += Array(repeating: 0, count: count)
+                        right += Array(repeating: 0, count: count)
+                    }
+                }
+                self?.waveform = .init(durationSeconds: total, leftPeaks: left, rightPeaks: right)
+            }
+        } catch { failed = true }
     }
 
     public func unload() {
         pollTask?.cancel()
-        pollTask = nil
+        waveformTask?.cancel()
         player?.stop()
-        player = nil
+        players = []
+        index = 0
         loadedURL = nil
+        failed = false
         isPlaying = false
         currentTime = 0
         duration = 0
@@ -67,52 +76,52 @@ public final class SessionAudioPlaybackController {
     }
 
     public func togglePlayPause() {
-        guard let player else { return }
-        if player.isPlaying {
-            player.pause()
-            isPlaying = false
+        if isPlaying {
+            player?.pause()
             pollTask?.cancel()
-            pollTask = nil
+            isPlaying = false
         } else {
-            player.rate = playbackRate
-            if player.currentTime >= max(0, player.duration - 0.15) {
-                player.currentTime = 0
-                currentTime = 0
-            }
-            player.play()
-            isPlaying = true
-            startPolling()
+            seek(to: currentTime >= duration ? 0 : currentTime)
         }
     }
 
     public func seek(to seconds: TimeInterval, autoPlay: Bool = true) {
-        guard let player else { return }
-        let clamped = max(0, min(player.duration, seconds))
-        player.currentTime = clamped
-        currentTime = clamped
-        if autoPlay && !player.isPlaying {
-            player.rate = playbackRate
-            player.play()
-            isPlaying = true
-            startPolling()
-        }
+        let target = max(0, min(duration, seconds))
+        guard let position = RecordingSegments.position(seconds: target, durations: players.map(\.duration)) else { return }
+        pollTask?.cancel()
+        player?.pause()
+        index = position.index
+        currentTime = target
+        player?.currentTime = position.time
+        player?.rate = playbackRate
+        isPlaying = autoPlay && target < duration && player?.play() == true
+        failed = autoPlay && target < duration && !isPlaying
+        if isPlaying { startPolling() }
     }
 
     public func cyclePlaybackRate() {
         let idx = Self.supportedRates.firstIndex(of: playbackRate) ?? 0
-        let next = Self.supportedRates[(idx + 1) % Self.supportedRates.count]
-        playbackRate = next
-        player?.rate = next
+        playbackRate = Self.supportedRates[(idx + 1) % Self.supportedRates.count]
+        player?.rate = playbackRate
     }
 
     private func startPolling() {
-        pollTask?.cancel()
         pollTask = Task { @MainActor [weak self] in
-            while let self, !Task.isCancelled {
+            while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(90))
-                guard let player = self.player else { break }
-                self.currentTime = player.currentTime
-                if !player.isPlaying {
+                guard !Task.isCancelled, let self, let player = self.player else { break }
+                let offset = self.players.prefix(self.index).reduce(0) { $0 + $1.duration }
+                if player.isPlaying {
+                    self.currentTime = offset + player.currentTime
+                } else if self.index + 1 < self.players.count {
+                    self.index += 1
+                    self.currentTime = offset + player.duration
+                    self.player?.currentTime = 0
+                    self.player?.rate = self.playbackRate
+                    self.isPlaying = self.player?.play() == true
+                    if !self.isPlaying { self.failed = true; break }
+                } else {
+                    self.currentTime = self.duration
                     self.isPlaying = false
                     break
                 }
@@ -127,7 +136,6 @@ struct DualTrackAudioPlayerBar: View {
     let palette: PrismPalette
     let paper: BrushedReelTokens.Palette
     var onRetranscribe: () -> Void
-    var onDeleteAudioOnly: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
@@ -141,7 +149,8 @@ struct DualTrackAudioPlayerBar: View {
                     .background(paper.meetingAccent, in: Circle())
             }
             .buttonStyle(.plain)
-            .help(playback.isPlaying ? "暂停播放" : "播放本场双轨录音")
+            .accessibilityLabel(playback.isPlaying ? L10n.tr("record.pausePlay", default: "暂停播放") : L10n.tr("record.play", default: "播放录音"))
+            .help(playback.isPlaying ? L10n.tr("record.pausePlay", default: "暂停播放") : L10n.tr("record.play", default: "播放录音"))
 
             Text(formatClock(playback.currentTime))
                 .font(.system(size: 11, weight: .semibold).monospacedDigit())
@@ -192,6 +201,12 @@ struct DualTrackAudioPlayerBar: View {
                 )
             }
             .frame(height: 24)
+            .accessibilityElement()
+            .accessibilityLabel(L10n.tr("record.play", default: "播放录音"))
+            .accessibilityValue(formatClock(playback.currentTime) + " / " + formatClock(playback.duration))
+            .accessibilityAdjustableAction { direction in
+                playback.seek(to: playback.currentTime + (direction == .increment ? 5 : -5), autoPlay: playback.isPlaying)
+            }
             .help("拖拽双轨波形定位（上轨：系统音 · 下轨：麦克风），也可点击任意转写行直接跳转")
 
             Text(formatClock(playback.duration))
@@ -212,24 +227,14 @@ struct DualTrackAudioPlayerBar: View {
             .buttonStyle(.plain)
             .help("切换播放倍速（1x / 1.25x / 1.5x / 2x）")
 
-            Menu {
-                Button {
-                    onRetranscribe()
-                } label: {
-                    Label("使用当前语音模型重新转写…", systemImage: "waveform.badge.magnifyingglass")
-                }
-                Divider()
-                Button(role: .destructive) {
-                    onDeleteAudioOnly()
-                } label: {
-                    Label("仅删除本地录音（保留转写与纪要）", systemImage: "trash")
-                }
-            } label: {
-                Image(systemName: "ellipsis.circle")
+            Button(action: onRetranscribe) {
+                Image(systemName: "waveform.badge.magnifyingglass")
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(paper.secondary)
             }
-            .menuStyle(.borderlessButton)
+            .buttonStyle(.plain)
+            .accessibilityLabel(L10n.tr("record.retranscribe", default: "重新转写"))
+            .help(L10n.tr("record.retranscribe", default: "重新转写"))
             .fixedSize()
         }
         .padding(.horizontal, 12)

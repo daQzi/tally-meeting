@@ -82,7 +82,7 @@ struct TallyMeetingApp: App {
                     delegate.showMainWindow(section: .meetingAndQA, settingsSection: nil)
                 }
                 Divider()
-                Button(delegate.appState.isMeetingSummaryActive ? "展开会议总结" : "开始会议总结") {
+                Button(delegate.appState.meetingActionTitle) {
                     delegate.appState.toggleDualLineListen(modeID: "meeting")
                 }
                 Button(delegate.appState.isLiveQAActive ? "展开实时解答" : "开始实时解答") {

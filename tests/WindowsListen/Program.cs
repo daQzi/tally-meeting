@@ -1,3 +1,4 @@
+using DingPin.Windows.Meeting.Services;
 using DingPin.Windows.Services;
 
 // dotnet run --project tests/WindowsListen — no audio device, models or AI account required.
@@ -20,6 +21,28 @@ static List<SpeechSegment> Record(short[] samples, bool preview)
     track.Flush();
     return jobs;
 }
+
+var recordings = Directory.CreateTempSubdirectory("meeting-segments-");
+try
+{
+    var id = Guid.NewGuid().ToString();
+    var first = Path.Combine(recordings.FullName, id + ".wav");
+    var second = Path.Combine(recordings.FullName, $"{id}-{Guid.NewGuid():N}.wav");
+    var playlist = RecordingSegments.Append(first, second);
+    Check(RecordingSegments.Read(first).SequenceEqual(new[] { first }), "Legacy WAV should remain playable");
+    Check(RecordingSegments.Read(RecordingSegments.Append(playlist, "")).SequenceEqual(new[] { first, second }), "Resume with audio disabled dropped segments");
+    File.WriteAllText(first, "sample");
+    Directory.CreateDirectory(second);
+    var cleared = false;
+    try { RecordingSegments.Delete(recordings.FullName, id, playlist, () => cleared = true); }
+    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    Check(!cleared && Directory.Exists(second), "Delete failure lost retry metadata");
+    Directory.Delete(second);
+    File.WriteAllText(second, "sample");
+    RecordingSegments.Delete(recordings.FullName, id, playlist, () => cleared = true);
+    Check(cleared && !File.Exists(first) && !File.Exists(second), "Retry did not remove all audio");
+}
+finally { recordings.Delete(recursive: true); }
 
 var audio = Speech(16000 * 23 + 73);
 var meeting = Record(audio, true);
@@ -96,4 +119,28 @@ var cues = SubtitleParser.Parse("WEBVTT\n\n00:00:01.500 --> 00:00:04.000\n<v Ali
 Check(cues.Count == 2 && Math.Abs(cues[0].ElapsedSeconds - 1.5) < 1e-6 && cues[0].Text == "Hello Tally" && cues[1].SpeakerToken == "mic",
     "SubtitleParser failed");
 
-Console.WriteLine("Windows Listen: speech, previews, templates, diff, RFC 6902 patch, subtitles and long summaries passed.");
+using (var store = new LocalMeetingStore(":memory:"))
+{
+    var id = Guid.NewGuid().ToString();
+    var start = DateTimeOffset.UtcNow;
+    store.SaveSession(new StoredMeetingSession(id, start, null, "Test", "Test", "meeting", "", ""));
+    store.UpdateSessionFields(id, notepadText: "First draft");
+    store.SetRecordingEnd(id, start.AddSeconds(30));
+    var snapshot = store.ListSessions(id: id).Single();
+    Check(snapshot.NotepadText == "First draft" && snapshot.EndedAtUtc.HasValue, "Stopping lost the saved notes");
+    store.SetRecordingEnd(id, null);
+    store.UpdateSessionFields(id, audioFilePath: "resumed.wav");
+    store.SetRecordingEnd(id, start.AddSeconds(90));
+    var text = await ListenSessionSummary.CreateAsync("[00:05] Test", false, (_, message) =>
+    {
+        Check(message.Contains("First draft"), "Summary did not use saved notes");
+        store.UpdateSessionFields(id, notepadText: "Updated while generating");
+        return Task.FromResult("Final");
+    }, meetingMemo: snapshot.NotepadText);
+    store.UpdateSessionFields(id, summaryMarkdown: text);
+    var saved = store.ListSessions(id: id).Single();
+    Check(saved.NotepadText == "Updated while generating" && saved.SummaryMarkdown == text && saved.AudioFilePath == "resumed.wav",
+        "Summary or resume overwrote a newer saved note");
+}
+
+Console.WriteLine("Windows Listen: speech, previews, templates, diff, RFC 6902 patch, subtitles, long summaries, recordings and saved notes passed.");

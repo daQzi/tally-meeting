@@ -1,6 +1,7 @@
 import AppKit
 import ImageIO
 import TallyMeetingCore
+import TallySharedCore
 import TallySharedUI
 import UniformTypeIdentifiers
 import Foundation
@@ -67,7 +68,19 @@ public final class ListenSessionCoordinator {
     var onUtterance: (@MainActor (TranscriptEntry) -> Void)?
     var onSummary: (@MainActor (String) -> Void)?
     var summarizeWorkspace = false
-    private var nextSessionIsNew = false
+    internal var nextSessionIsNew = false
+    internal var originalStartDate: Date?
+    internal var savedSummary = ""
+    public var isPaused: Bool { pausedAt != nil && !nextSessionIsNew && !isFinishing && !isListening && !isStarting }
+    public var canStartRecording: Bool { !isClosed && !isStarting && !isListening && !isFinishing && !isStreamingAnswer && !isTransformingSession }
+    public var recordingActionTitle: String {
+        if isListening { return L10n.tr("record.pause", default: "暂停录音") }
+        if isStarting { return L10n.tr("record.starting", default: "正在准备录音…") }
+        if isFinishing { return L10n.tr("record.finishing", default: "正在保存…") }
+        if isTransformingSession || isStreamingAnswer { return L10n.tr("record.working", default: "正在处理…") }
+        return isPaused ? L10n.tr("record.resume", default: "继续录音") : L10n.tr("record.new", default: "开始新会议")
+    }
+    var onResumeFromHistory: (() -> Void)?
     private var cancelledStart = false
     private var liveStart = Date.distantFuture
     var liveEntries: [TranscriptEntry] { isListening ? entries.filter { $0.timestamp >= liveStart } : [] }
@@ -228,6 +241,7 @@ public final class ListenSessionCoordinator {
     }
 
     public func applyCalendarMeetingContext(_ meeting: CalendarMeetingItem, preBrief: String) {
+        if nextSessionIsNew { clearCurrentSession() }
         if !meeting.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             windowTitle = meeting.title
         }
@@ -264,7 +278,7 @@ public final class ListenSessionCoordinator {
     }
 
     public func startListening() async {
-        guard !isClosed, !isListening, !isStarting, !isFinishing else { return }
+        guard canStartRecording else { return }
         guard canBeginListening?() != false else { errorBanner = "助手正在使用这个窗口或应用声音"; return }
         if nextSessionIsNew {
             clearCurrentSession()
@@ -279,7 +293,6 @@ public final class ListenSessionCoordinator {
         liveStart = Date()
         lastCommittedBubbleUpdatedAt = .distantPast
         isStarting = true
-        pausedAt = nil
         errorBanner = nil
         exportFeedback = nil
 
@@ -294,14 +307,17 @@ public final class ListenSessionCoordinator {
             autoGate.reset()
             let sessionRecord = MeetingSessionRecord(
                 id: currentSessionID,
-                startedAt: sessionStartDate ?? Date(),
+                startedAt: originalStartDate ?? sessionStartDate ?? Date(),
                 endedAt: nil,
                 windowTitle: windowTitle,
                 appBundleId: bundleID,
                 modeId: activeMode.id,
-                summaryMarkdown: cards.last?.markdownAnswer ?? "",
-                notepadText: userNotepadText
+                summaryMarkdown: savedSummary,
+                notepadText: userNotepadText, folderPath: activeFolderPath, templateId: activeTemplateID,
+                calendarSeriesId: activeCalendarSeriesID, preMeetingMemo: preMeetingMemoSnapshot, audioFilePath: activeAudioFilePath
             )
+            originalStartDate = sessionRecord.startedAt
+            pausedAt = nil
             if onFinalBotUtterance == nil { saveHistory { try $0.saveMeetingSession(sessionRecord) } }
             micEnabled = false
             activeEngineBadge = "无声副驾"
@@ -338,6 +354,7 @@ public final class ListenSessionCoordinator {
             }
         }
 
+        if isStandalone { micEnabled = config.micDualTrackEnabled }
         var effectiveMic = micEnabled
         if effectiveMic {
             let micGranted = await permissionManager.requestMicrophoneAccess()
@@ -358,14 +375,16 @@ public final class ListenSessionCoordinator {
 
             let sessionRecord = MeetingSessionRecord(
                 id: currentSessionID,
-                startedAt: sessionStartDate ?? Date(),
+                startedAt: originalStartDate ?? sessionStartDate ?? Date(),
                 endedAt: nil,
                 windowTitle: windowTitle,
                 appBundleId: bundleID,
                 modeId: activeMode.id,
-                summaryMarkdown: cards.last?.markdownAnswer ?? "",
-                notepadText: userNotepadText
+                summaryMarkdown: savedSummary,
+                notepadText: userNotepadText, folderPath: activeFolderPath, templateId: activeTemplateID,
+                calendarSeriesId: activeCalendarSeriesID, preMeetingMemo: preMeetingMemoSnapshot, audioFilePath: activeAudioFilePath
             )
+            originalStartDate = sessionRecord.startedAt
             if onFinalBotUtterance == nil { saveHistory { try $0.saveMeetingSession(sessionRecord) } }
 
             wireSpeechCallbacks()
@@ -378,19 +397,20 @@ public final class ListenSessionCoordinator {
             )
             if config.retainLocalAudioRecording {
                 SessionAudioRecorder.pruneExpiredRecordings(retentionDays: config.localAudioRetentionDays)
-                let isResuming = accumulatedElapsedBeforePause > 0 && !activeAudioFilePath.isEmpty
-                if let url = try? sessionRecorder.start(
+                let isResuming = !activeAudioFilePath.isEmpty
+                do {
+                    let url = try sessionRecorder.start(
                     sessionID: currentSessionID,
                     micEnabled: effectiveMic,
                     appendSuffixIfExists: isResuming
-                ) {
+                    )
                     activeAudioFilePath = url.path
                     let sid = currentSessionID
                     let path = url.path
                     saveHistory { try $0.updateSessionFields(id: sid, audioFilePath: path) }
+                } catch {
+                    errorBanner = L10n.tr("record.failed", default: "无法保存录音，请重试。") + " " + error.localizedDescription
                 }
-            } else {
-                activeAudioFilePath = ""
             }
             if LocalONNXModelManager.isSpeakerModelInstalled() {
                 if let embedder = await LocalONNXModelManager.loadSpeakerEmbedder() {
@@ -446,6 +466,7 @@ public final class ListenSessionCoordinator {
             }
 
             lastSpeechActivityAt = Date()
+            pausedAt = nil
             isListening = true
             isStarting = false
             onListeningStateChanged?(true)
@@ -464,6 +485,8 @@ public final class ListenSessionCoordinator {
         } catch {
             speakerTracker.setCustomEmbeddingExtractor(nil)
             await audioCapture.stopAll()
+            sessionRecorder.stop()
+            sessionStartDate = nil
             await speechService.stop()
             isStarting = false
             if cancelledStart { statusBanner = "已取消启动"; return }
@@ -542,7 +565,7 @@ public final class ListenSessionCoordinator {
             activeWindowPartial = nil
             activeMicPartial = nil
             isFinishing = false
-            statusBanner = "已暂停监听 · 保留对话历史供随时追问"
+            statusBanner = nextSessionIsNew ? L10n.tr("record.ended", default: "会议已结束") : L10n.tr("record.paused", default: "已暂停")
             if onFinalBotUtterance != nil {
                 onBotAudioDrained?()
                 onBotAudioDrained = nil
@@ -557,10 +580,10 @@ public final class ListenSessionCoordinator {
     }
 
     private func saveEndedSession(at stoppedAt: Date) {
-        let summary = cards.last?.markdownAnswer ?? ""
+        let summary = savedSummary
         let endedRecord = MeetingSessionRecord(
             id: currentSessionID,
-            startedAt: stoppedAt.addingTimeInterval(-accumulatedElapsedBeforePause),
+            startedAt: originalStartDate ?? stoppedAt.addingTimeInterval(-accumulatedElapsedBeforePause),
             endedAt: stoppedAt,
             windowTitle: windowTitle,
             appBundleId: bundleID,
@@ -607,7 +630,15 @@ public final class ListenSessionCoordinator {
     }
 
     public func clearCurrentSession() {
-        guard !isFinishing else { return }
+        guard canStartRecording else { return }
+        nextSessionIsNew = false
+        savedSummary = ""
+        originalStartDate = nil
+        activeFolderPath = ""
+        activeTemplateID = configProvider().defaultSummaryTemplateId
+        activeCalendarSeriesID = ""
+        if isStandalone { windowTitle = appName }
+        userNotepadText = ""
         answerTask?.cancel()
         pendingCommitTask?.cancel()
         pendingCommitTask = nil
@@ -730,9 +761,9 @@ public final class ListenSessionCoordinator {
 
     /// 停止录音，等最后一段转写提交后再生成总结。
     public func stopAndSummarize() {
-        if isListening {
-            stopListening()
-        }
+        guard isListening || isPaused else { return }
+        endWorkspaceSession()
+        statusBanner = L10n.tr("record.ended", default: "会议已结束")
         summarizeMeeting()
     }
 
@@ -813,6 +844,7 @@ public final class ListenSessionCoordinator {
 
     public func disableMicrophoneImmediately() {
         micEnabled = false
+        if isStandalone { updateListenConfig { $0.micDualTrackEnabled = false } }
         sessionRecorder.setMicEnabled(false)
         audioCapture.stopMicrophoneCapture()
         Task { @MainActor in
@@ -825,6 +857,7 @@ public final class ListenSessionCoordinator {
 
     @discardableResult
     public func setMicrophoneEnabled(_ enabled: Bool) async -> Bool {
+        guard !configProvider().ambientNoAudioMode else { return false }
         if !enabled {
             disableMicrophoneImmediately()
             return false
@@ -837,6 +870,7 @@ public final class ListenSessionCoordinator {
             return false
         }
         micEnabled = true
+        if isStandalone { updateListenConfig { $0.micDualTrackEnabled = true } }
         sessionRecorder.setMicEnabled(true)
         await speechService.setMicrophoneEnabled(true)
         if isListening {
@@ -1130,6 +1164,10 @@ public final class ListenSessionCoordinator {
 
     /// 软删除历史会议并展示 6 秒底部撤销 Toast（防止误删不可恢复）
     public func deletePastSession(id: String) {
+        guard !isTransformingSession, id != currentSessionID || (canStartRecording && !isPaused) else {
+            historyError = L10n.tr("record.endFirst", default: "请先结束当前会议")
+            return
+        }
         let deletedTitle = pastSessions.first(where: { $0.id == id })?.windowTitle
             ?? (selectedRecord?.id == id ? selectedRecord?.windowTitle : nil)
             ?? "未命名会议"
@@ -2108,10 +2146,11 @@ public final class ListenSessionCoordinator {
                         ))
                     }
 
-                    if persistSummaryOnFinish || self.cards.last?.id == cardID {
+                    if persistSummaryOnFinish {
+                        self.savedSummary = parsed.cleanMarkdown
                         let summaryRecord = MeetingSessionRecord(
                             id: self.currentSessionID,
-                            startedAt: (self.sessionStartDate ?? self.pausedAt ?? Date()).addingTimeInterval(-self.accumulatedElapsedBeforePause),
+                            startedAt: self.originalStartDate ?? (self.sessionStartDate ?? self.pausedAt ?? Date()).addingTimeInterval(-self.accumulatedElapsedBeforePause),
                             endedAt: self.isListening ? nil : (self.pausedAt ?? Date()),
                             windowTitle: self.windowTitle,
                             appBundleId: self.bundleID,
@@ -2126,44 +2165,42 @@ public final class ListenSessionCoordinator {
                             updatedAt: Date()
                         )
                         self.saveHistory { try $0.saveMeetingSession(summaryRecord) }
-                        if persistSummaryOnFinish {
-                            self.onSummary?(parsed.cleanMarkdown)
-                            var exportedPath: String?
-                            if effectiveCfg.autoExportMarkdownOnSummary {
-                                let dirURL: URL = {
-                                    let custom = effectiveCfg.obsidianExportDirectory.trimmingCharacters(in: .whitespacesAndNewlines)
-                                    if !custom.isEmpty {
-                                        return URL(fileURLWithPath: (custom as NSString).expandingTildeInPath, isDirectory: true)
-                                    }
-                                    let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-                                        ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Documents", isDirectory: true)
-                                    return docs.appendingPathComponent("Tally Notes", isDirectory: true)
-                                }()
-                                if let saved = try? AutoArchiveAndHooksService.exportCollisionSafeMarkdown(
-                                    session: summaryRecord,
-                                    modeName: self.activeMode.name,
-                                    transcripts: merged,
-                                    directory: dirURL,
-                                    pattern: effectiveCfg.autoExportFilenamePattern
-                                ) {
-                                    exportedPath = saved.path
-                                    self.exportFeedback = "纪要已自动归档至 \(saved.lastPathComponent)"
+                        self.onSummary?(parsed.cleanMarkdown)
+                        var exportedPath: String?
+                        if effectiveCfg.autoExportMarkdownOnSummary {
+                            let dirURL: URL = {
+                                let custom = effectiveCfg.obsidianExportDirectory.trimmingCharacters(in: .whitespacesAndNewlines)
+                                if !custom.isEmpty {
+                                    return URL(fileURLWithPath: (custom as NSString).expandingTildeInPath, isDirectory: true)
                                 }
+                                let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+                                    ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Documents", isDirectory: true)
+                                return docs.appendingPathComponent("Tally Notes", isDirectory: true)
+                            }()
+                            if let saved = try? AutoArchiveAndHooksService.exportCollisionSafeMarkdown(
+                                session: summaryRecord,
+                                modeName: self.activeMode.name,
+                                transcripts: merged,
+                                directory: dirURL,
+                                pattern: effectiveCfg.autoExportFilenamePattern
+                            ) {
+                                exportedPath = saved.path
+                                self.exportFeedback = "纪要已自动归档至 \(saved.lastPathComponent)"
                             }
-                            AutoArchiveAndHooksService.dispatchHook(
-                                event: .afterSummaryReady,
-                                sessionID: self.currentSessionID,
-                                title: self.windowTitle,
-                                exportPath: exportedPath
-                            )
-                            self.autoGenerateTitleIfGeneric(
-                                sessionId: self.currentSessionID,
-                                currentTitle: self.windowTitle,
-                                summaryMarkdown: parsed.cleanMarkdown,
-                                notepad: self.userNotepadText,
-                                entries: merged
-                            )
                         }
+                        AutoArchiveAndHooksService.dispatchHook(
+                            event: .afterSummaryReady,
+                            sessionID: self.currentSessionID,
+                            title: self.windowTitle,
+                            exportPath: exportedPath
+                        )
+                        self.autoGenerateTitleIfGeneric(
+                            sessionId: self.currentSessionID,
+                            currentTitle: self.windowTitle,
+                            summaryMarkdown: parsed.cleanMarkdown,
+                            notepad: self.userNotepadText,
+                            entries: merged
+                        )
                         self.reloadPastSessions()
                     }
                 }

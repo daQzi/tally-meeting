@@ -37,24 +37,18 @@ public sealed class ListenEngine : IDisposable
     private readonly ListenSessionModel _session = new() { PinId = Desktop, IsStandalone = true, Title = "独立听会" };
     private LocalSpeechCapture? _capture;
     private string _currentSessionId = Guid.NewGuid().ToString();
-    private string _currentNotepadText = string.Empty;
-    private string _preMeetingMemoSnapshot = string.Empty;
+    private string? _pausedSessionId;
     private string _currentAudioFilePath = string.Empty;
-    private bool _stopping, _summarizeOnStop, _disposed;
+    private bool _stopping, _summarizeOnStop, _pauseOnStop, _finishing, _disposed;
     private string _status = "";
 
     public LocalMeetingStore Store => _store;
-    public bool Busy { get { lock (_lock) return _capture != null; } }
+    public bool Busy { get { lock (_lock) return _capture != null || _finishing || _session.Cards.Any(c => c.IsStreaming); } }
+    public string? PausedSessionId { get { lock (_lock) return _pausedSessionId; } }
     public bool IsListening { get { lock (_lock) return _session.IsListening; } }
     public bool Stopping { get { lock (_lock) return _stopping; } }
     public string Status { get { lock (_lock) return _status; } }
     public string CurrentSessionId { get { lock (_lock) return _currentSessionId; } }
-
-    public string CurrentNotepadText
-    {
-        get { lock (_lock) return _currentNotepadText; }
-        set { lock (_lock) _currentNotepadText = value ?? string.Empty; }
-    }
 
     public event Action? StateChanged;
     public event Action? HistoryChanged;
@@ -99,7 +93,7 @@ public sealed class ListenEngine : IDisposable
                 recent[i] = entries[start + i] with { };
             }
             return new ListenPreviewSnapshot(
-                _capture != null,
+                Busy,
                 _session.IsListening,
                 _status,
                 latestCard,
@@ -128,90 +122,85 @@ public sealed class ListenEngine : IDisposable
         string? resumeSessionId = null)
     {
         var capture = new LocalSpeechCapture();
-        string sessionId;
-        string audioPath = string.Empty;
-        double timeOffset = 0;
+        var sessionId = resumeSessionId ?? Guid.NewGuid().ToString();
         lock (_lock)
         {
-            if (_disposed || Busy) return;
-            if (_session.Cards.Any(c => c.IsStreaming)) return;
+            if (_disposed || Busy || (_pausedSessionId is not null && resumeSessionId != _pausedSessionId)) return;
             _capture = capture;
-            _summarizeOnStop = false;
-            sessionId = string.IsNullOrWhiteSpace(resumeSessionId) ? Guid.NewGuid().ToString() : resumeSessionId;
-            _currentSessionId = sessionId;
-            _preMeetingMemoSnapshot = _currentNotepadText;
-            if (_settings.Current.RetainLocalAudioRecording)
-            {
-                audioPath = Path.Combine(RecordingsDirectory(), $"{sessionId}.wav");
-            }
-            _currentAudioFilePath = audioPath;
-            _status = "正在加载本地模型，请等待开始提示…";
-        }
-        if (!string.IsNullOrWhiteSpace(resumeSessionId))
-        {
-            var existingLines = _store.FetchTranscriptLines(resumeSessionId, limit: 2000);
-            if (existingLines.Count > 0) timeOffset = existingLines[^1].ElapsedSeconds + 2.0;
+            _summarizeOnStop = _pauseOnStop = false;
+            _status = L10nService.Instance["record.starting"];
         }
         StateChanged?.Invoke();
 
         var summarize = false;
-        var startedUtc = DateTimeOffset.UtcNow;
+        var started = false;
+        var audioPath = "";
         try
         {
+            var prior = resumeSessionId is null ? null : _store.ListSessions(limit: 1, id: sessionId).SingleOrDefault()
+                ?? throw new InvalidOperationException(L10nService.Instance["record.missing"]);
+            var lines = prior is null ? Array.Empty<StoredTranscriptLine>() : _store.FetchTranscriptLines(sessionId, limit: int.MaxValue);
+            var offset = lines.Count == 0 ? 0 : lines[^1].ElapsedSeconds + 2;
+            if (_settings.Current.RetainLocalAudioRecording)
+            {
+                if (!Guid.TryParse(sessionId, out _)) throw new InvalidDataException();
+                var name = prior is null ? sessionId : $"{sessionId}-{Guid.NewGuid():N}";
+                audioPath = Path.Combine(RecordingsDirectory(), name + ".wav");
+            }
+            var playlist = RecordingSegments.Append(prior?.AudioFilePath ?? "", audioPath);
             var idle = await Task.Run(() => capture.RunAsync(model, terms, microphone, !isLiveQa, autoFinish, () =>
             {
-                startedUtc = DateTimeOffset.UtcNow;
-                var title = string.IsNullOrWhiteSpace(resumeSessionId)
-                    ? "独立听会"
-                    : (_store.ListSessions(limit: 1, id: sessionId).FirstOrDefault()?.WindowTitle ?? "独立听会");
+                var now = DateTimeOffset.UtcNow;
+                var mode = prior?.ModeId ?? (isLiveQa ? "interview" : "meeting");
+                var title = prior?.WindowTitle ?? "独立听会";
                 lock (_lock)
                 {
                     if (_stopping) return;
-                    if (string.IsNullOrWhiteSpace(resumeSessionId))
+                    if (prior is null)
+                        _store.SaveSession(new StoredMeetingSession(sessionId, now, null, title, "TallyMeeting.Windows", mode, "", "",
+                            TemplateId: _settings.Current.DefaultSummaryTemplateId, AudioFilePath: playlist, UpdatedAtUtc: now));
+                    else
                     {
-                        _session.Entries.Clear();
-                        _session.Cards.Clear();
+                        _store.SetRecordingEnd(sessionId, null);
+                        if (audioPath.Length != 0) _store.UpdateSessionFields(sessionId, audioFilePath: playlist);
                     }
+                    started = true;
+                    _pausedSessionId = null;
+                    _currentSessionId = sessionId;
+                    _currentAudioFilePath = playlist;
+                    _session.Entries.Clear();
+                    _session.Cards.Clear();
+                    _session.Entries.AddRange(lines.Select(line => new ListenTranscriptEntry
+                    {
+                        Speaker = line.DisplaySpeaker, Text = line.Content, ElapsedSeconds = line.ElapsedSeconds
+                    }));
                     _session.Title = title;
-                    _session.ActiveModeId = isLiveQa ? "interview" : "meeting";
-                    _session.ActiveModeName = isLiveQa ? "实时解答" : "会议总结";
+                    _session.ActiveModeId = mode;
+                    _session.ActiveModeName = mode == "interview" ? "实时解答" : "会议总结";
                     _session.MicEnabled = microphone;
                     _session.IsListening = true;
-                    _session.StartedAtUtc = startedUtc.UtcDateTime;
-                    _status = "正在本地识别（支持音频设备热切换恢复），最小化后仍会继续。";
+                    _session.StartedAtUtc = now.UtcDateTime;
+                    _status = L10nService.Instance["record.listening"];
                 }
-                _store.SaveSession(new StoredMeetingSession(
-                    sessionId,
-                    startedUtc,
-                    null,
-                    title,
-                    "TallyMeeting.Windows",
-                    isLiveQa ? "interview" : "meeting",
-                    "",
-                    CurrentNotepadText,
-                    TemplateId: _settings.Current.DefaultSummaryTemplateId,
-                    PreMeetingMemo: _preMeetingMemoSnapshot,
-                    AudioFilePath: audioPath,
-                    UpdatedAtUtc: startedUtc));
                 HistoryChanged?.Invoke();
                 StateChanged?.Invoke();
-            }, MarkStopping, (job, text) => Publish(job, text, sessionId, timeOffset), window: null, recordingOutputPath: audioPath));
+            }, MarkStopping, (job, text) => { if (started) Publish(job, text, sessionId, offset); }, window: null, recordingOutputPath: audioPath));
 
             lock (_lock)
             {
-                summarize = _session.IsListening && (idle || _summarizeOnStop) && _session.Entries.Any(e => e.IsFinal);
-                _status = !_session.IsListening
-                    ? "已取消启动。"
-                    : _session.Entries.Count == 0
-                        ? "没有识别到语音，请检查默认音频设备。"
-                        : idle
-                            ? "静音已满 15 分钟，已自动停止。"
-                            : "已停止，字幕已定稿并落盘。";
+                summarize = started && !_pauseOnStop && (idle || _summarizeOnStop) && _session.Entries.Any(e => e.IsFinal);
+                if (started && _pauseOnStop) _pausedSessionId = sessionId;
+                _status = L10nService.Instance[!started ? "record.cancelled" : _pauseOnStop ? "record.paused" :
+                    _session.Entries.Count == 0 ? "record.silent" : idle ? "record.idle" : "record.ended"];
             }
         }
         catch (Exception ex)
         {
-            lock (_lock) _status = $"听会中断：{ex.Message}";
+            lock (_lock)
+            {
+                if (started) _pausedSessionId = sessionId;
+                _status = L10nService.Instance["record.failed"] + " " + ex.Message;
+            }
         }
         finally
         {
@@ -219,33 +208,56 @@ public sealed class ListenEngine : IDisposable
             {
                 _session.Entries.RemoveAll(e => !e.IsFinal);
                 _session.IsListening = false;
-                _stopping = true;
                 _capture = null;
                 _stopping = false;
+                _finishing = true;
             }
-            var existingAudio = !string.IsNullOrWhiteSpace(audioPath) && File.Exists(audioPath) ? audioPath : string.Empty;
-            _store.UpdateSessionFields(
-                sessionId,
-                notepadText: CurrentNotepadText,
-                audioFilePath: existingAudio);
-            if (summarize)
+            try
             {
-                await AskCopilotAsync("", summary: true);
+                if (!started && audioPath.Length > 0) File.Delete(audioPath);
+                if (started) _store.SetRecordingEnd(sessionId, DateTimeOffset.UtcNow);
+                if (summarize) await AskCopilotAsync("", summary: true);
             }
-            HistoryChanged?.Invoke();
-            StateChanged?.Invoke();
+            catch (Exception ex)
+            {
+                lock (_lock) _status = L10nService.Instance["record.failed"] + " " + ex.Message;
+            }
+            finally
+            {
+                lock (_lock) _finishing = false;
+                HistoryChanged?.Invoke();
+                StateChanged?.Invoke();
+            }
         }
     }
 
-    public void Stop(bool summarize)
+    public void Stop(bool summarize, bool pause = false)
     {
         lock (_lock)
         {
             if (_capture == null || _stopping) return;
             _summarizeOnStop = summarize;
+            _pauseOnStop = pause;
             _capture.Stop();
         }
         MarkStopping();
+    }
+
+    public async Task EndPausedAsync()
+    {
+        lock (_lock)
+        {
+            if (Busy || _pausedSessionId is null) return;
+            _pausedSessionId = null;
+            _finishing = true;
+            _status = L10nService.Instance["record.ended"];
+        }
+        try { await SummarizeAsync(); }
+        finally
+        {
+            lock (_lock) _finishing = false;
+            StateChanged?.Invoke();
+        }
     }
 
     private void MarkStopping()
@@ -254,7 +266,7 @@ public sealed class ListenEngine : IDisposable
         {
             if (_capture == null || _stopping) return;
             _stopping = true;
-            _status = "正在完成最后的转写…";
+            _status = L10nService.Instance["record.finishing"];
         }
         StateChanged?.Invoke();
     }
@@ -322,12 +334,13 @@ public sealed class ListenEngine : IDisposable
         string preMemo;
         lock (_lock)
         {
-            if (_disposed || _stopping || (Busy && !_session.IsListening)) return;
+            if (_disposed || _stopping || (!summary && Busy && !_session.IsListening)) return;
             var entries = _session.Entries.Where(e => e.IsFinal);
             context = string.Join("\n", (summary ? entries : entries.TakeLast(12)).Select(FormatEntry));
             sessionId = _currentSessionId;
-            notepad = _currentNotepadText;
-            preMemo = _preMeetingMemoSnapshot;
+            var saved = _store.ListSessions(limit: 1, id: sessionId).FirstOrDefault();
+            notepad = saved?.NotepadText ?? "";
+            preMemo = saved?.PreMeetingMemo ?? "";
             card.QuestionSummary = summary ? _session.ActiveModeName : question;
             while (_session.Cards.Count >= 30)
             {
@@ -377,7 +390,8 @@ public sealed class ListenEngine : IDisposable
         }
         if (summary && succeeded)
         {
-            _store.UpdateSessionFields(sessionId, summaryMarkdown: answer, notepadText: notepad);
+            // A user can save newer notes while the model is running.
+            _store.UpdateSessionFields(sessionId, summaryMarkdown: answer);
             await TryAutoTitleAsync(sessionId, answer, notepad, context);
             if (_settings.Current.AutoExportMarkdownOnSummary)
             {

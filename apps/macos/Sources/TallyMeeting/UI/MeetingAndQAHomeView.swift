@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import TallyMeetingCore
+import TallySharedCore
 import TallySharedUI
 
 /// Flight Deck Workbench Home for Tally Meeting:
@@ -153,6 +154,7 @@ struct MeetingAndQAHomeView: View {
             .buttonStyle(DingPinButtonStyle(.subtle, size: .compact, palette: palette))
             Button("立即开始") {
                 appState.meetingDetector.cancelAutoCountdown()
+                guard activeCoordinator?.isPaused != true, activeCoordinator?.canStartRecording != false else { return }
                 if let item = banner.meetingItem, let coord = activeCoordinator {
                     coord.applyCalendarMeetingContext(item, preBrief: appState.calendarService.buildPreBriefMarkdown(for: item))
                 }
@@ -160,6 +162,7 @@ struct MeetingAndQAHomeView: View {
                 appState.toggleDualLineListen(modeID: "meeting")
             }
             .buttonStyle(DingPinButtonStyle(.primary, size: .compact, palette: palette))
+            .disabled(activeCoordinator?.isPaused == true || activeCoordinator?.canStartRecording == false)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
@@ -318,16 +321,18 @@ struct MeetingAndQAHomeView: View {
 
             HStack {
                 Toggle(
-                    "同时采集麦克风（双轨分人）",
+                    L10n.tr("record.mic", default: "同时采集麦克风"),
                     isOn: Binding(
                         get: { appState.persisted.listenConfig.micDualTrackEnabled },
                         set: {
                             appState.persisted.listenConfig.micDualTrackEnabled = $0
+                            activeCoordinator?.micEnabled = $0
                             appState.schedulePersist()
                         }
                     )
                 )
                 .toggleStyle(.switch)
+                .disabled(activeCoordinator?.canStartRecording == false || appState.persisted.listenConfig.ambientNoAudioMode)
                 .controlSize(.small)
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(paper.ink)
@@ -343,10 +348,14 @@ struct MeetingAndQAHomeView: View {
                 HStack(spacing: 6) {
                     Image(systemName: isRunning ? "rectangle.expand.vertical" : "waveform")
                         .font(.system(size: 12, weight: .semibold))
-                    Text(isRunning ? "展开实时字幕与笔记" : "开始会议总结")
+                    Text(appState.meetingActionTitle)
                 }
             }
             .buttonStyle(DingPinButtonStyle(.primary, size: .regular, fullWidth: true, palette: palette))
+            .disabled(!appState.isListenActive && activeCoordinator?.canStartRecording != true)
+            if let coord = activeCoordinator, coord.isPaused {
+                Button(L10n.tr("record.end", default: "结束会议")) { coord.stopAndSummarize() }
+            }
         }
         .padding(18)
         .frame(maxWidth: .infinity, minHeight: 214, alignment: .topLeading)
@@ -495,39 +504,49 @@ struct MeetingAndQAHomeView: View {
                         if idx > 0 {
                             Rectangle().fill(paper.engraveDark).frame(height: 0.5).padding(.horizontal, 16)
                         }
-                        Button {
-                            coordinator.selectPastSession(session)
-                            appState.openKnowledgeHub(section: .pastMeetings)
-                        } label: {
-                            HStack(spacing: 10) {
-                                Circle()
-                                    .fill(paper.meetingAccent.opacity(0.85))
-                                    .frame(width: 6, height: 6)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(session.windowTitle)
-                                        .font(.system(size: 13.5, weight: .semibold))
-                                        .foregroundStyle(paper.ink)
-                                        .lineLimit(1)
-                                    if !session.summaryMarkdown.isEmpty {
-                                        Text(session.summaryMarkdown.replacingOccurrences(of: "\n", with: " "))
-                                            .font(.system(size: 11.5))
-                                            .foregroundStyle(paper.secondary)
+                        HStack(spacing: 8) {
+                            Button {
+                                coordinator.selectPastSession(session)
+                                appState.openKnowledgeHub(section: .pastMeetings)
+                            } label: {
+                                HStack(spacing: 10) {
+                                    Circle()
+                                        .fill(paper.meetingAccent.opacity(0.85))
+                                        .frame(width: 6, height: 6)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(session.windowTitle)
+                                            .font(.system(size: 13.5, weight: .semibold))
+                                            .foregroundStyle(paper.ink)
                                             .lineLimit(1)
+                                        if !session.summaryMarkdown.isEmpty {
+                                            Text(session.summaryMarkdown.replacingOccurrences(of: "\n", with: " "))
+                                                .font(.system(size: 11.5))
+                                                .foregroundStyle(paper.secondary)
+                                                .lineLimit(1)
+                                        }
                                     }
+                                    Spacer(minLength: 10)
+                                    Text(formatSessionTime(session.startedAt))
+                                        .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                                        .foregroundStyle(paper.tertiary)
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .foregroundStyle(paper.tertiary)
                                 }
-                                Spacer(minLength: 10)
-                                Text(formatSessionTime(session.startedAt))
-                                    .font(.system(size: 11.5, weight: .medium).monospacedDigit())
-                                    .foregroundStyle(paper.tertiary)
-                                Image(systemName: "chevron.right")
-                                    .font(.system(size: 10, weight: .semibold))
-                                    .foregroundStyle(paper.tertiary)
+                                .padding(.horizontal, 16)
+                                .frame(height: 50)
+                                .contentShape(Rectangle())
                             }
-                            .padding(.horizontal, 16)
-                            .frame(height: 50)
-                            .contentShape(Rectangle())
+                            .buttonStyle(.plain)
+                            Button {
+                                coordinator.resumeListeningInSelectedSession(id: session.id)
+                            } label: {
+                                Label(L10n.tr("record.append", default: "续录"), systemImage: "record.circle")
+                            }
+                            .accessibilityHint(session.windowTitle)
+                            .disabled(!coordinator.canStartRecording || coordinator.isPaused)
+                            .padding(.trailing, 14)
                         }
-                        .buttonStyle(.plain)
                     }
                 }
 

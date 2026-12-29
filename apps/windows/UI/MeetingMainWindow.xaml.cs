@@ -43,6 +43,10 @@ public partial class MeetingMainWindow : Window
     private string? _pendingProposalId;
     private MediaPlayer? _audioPlayer;
     private bool _isPlayingAudio;
+    private string? _recentId;
+    private string? _renderedAnswer;
+    private bool _closePending;
+    private static string T(string key) => L10nService.Instance["record." + key];
 
     private sealed record HistorySessionRowItem(string Id, string Title, string MetaLine);
 
@@ -78,6 +82,16 @@ public partial class MeetingMainWindow : Window
         PopulateInitialControls();
         RefreshModelInstalledCache();
         SwitchSection("listen");
+        RefreshRecent();
+        Closing += (_, e) =>
+        {
+            if (!_listenEngine.Busy) { StopAudioPlayback(); return; }
+            e.Cancel = true;
+            if (_closePending || MessageBox.Show(this, T("close"), Title, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+            _closePending = true;
+            _listenEngine.Stop(summarize: false);
+            RefreshListenUi();
+        };
         RefreshAccountUi();
         RefreshListenUi();
     }
@@ -93,8 +107,7 @@ public partial class MeetingMainWindow : Window
             HotwordsBox.Text = _settings.Current.ListenHotwords;
             RetainAudioCheck.IsChecked = _settings.Current.RetainLocalAudioRecording;
             AutoExportMdCheck.IsChecked = _settings.Current.AutoExportMarkdownOnSummary;
-            CallAutoCountdownCheck.IsChecked = _settings.Current.CallAutoRecordCountdownEnabled;
-            CallAutoStopCheck.IsChecked = _settings.Current.CallAutoStopOnMicRelease;
+            IncludeMicCheck.IsChecked = _settings.Current.IncludeMicrophone;
             SelfSpeakerNameBox.Text = _settings.Current.SelfSpeakerDisplayName;
             UseCloudAiCheck.IsChecked = _settings.Current.UseTallyCloudManagedAi;
             AiBaseUrlBox.Text = _settings.Current.Ai.BaseUrl;
@@ -237,52 +250,81 @@ public partial class MeetingMainWindow : Window
             ? _installStatus
             : ready ? "模型已就绪，可直接开始听会。" : "尚未下载模型，请先下载或导入本地 ONNX 模型包。";
 
-        var isLiveQa = string.Equals(_settings.Current.ListenMode, "interview", StringComparison.OrdinalIgnoreCase);
-
-        StartSummaryBtn.IsEnabled = !busy;
-        StartLiveQaBtn.IsEnabled = !busy;
-        StopListenBtn.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+        var paused = _listenEngine.PausedSessionId is not null;
+        var stopping = _listenEngine.Stopping;
+        var card = snap.LatestCard;
+        var generating = card?.IsStreaming == true;
+        if (_closePending && !busy) { Dispatcher.BeginInvoke(Close); return; }
+        StartSummaryBtn.IsEnabled = !busy && !installing;
+        StartSummaryBtn.Content = T(paused ? "resume" : "new");
+        StartLiveQaBtn.IsEnabled = !busy && !paused && !installing;
+        IncludeMicCheck.IsEnabled = !busy;
+        IncludeMicCheck.Content = T("mic");
+        ResumeRecentBtn.Content = ResumeSelectedBtn.Content = T("append");
+        ResumeRecentBtn.Visibility = _recentId != null && !busy && !paused ? Visibility.Visible : Visibility.Collapsed;
+        ResumeSelectedBtn.IsEnabled = !busy && !paused && !installing;
+        ResumeRecentBtn.IsEnabled = !installing;
+        PlayAudioBtn.IsEnabled = DeleteAudioBtn.IsEnabled = !busy;
+        PlayAudioBtn.Content = T(_isPlayingAudio ? "stopPlay" : "play");
+        DeleteAudioBtn.Content = T("delete");
+        PauseListenBtn.Content = T("pause");
+        PauseListenBtn.Visibility = listening ? Visibility.Visible : Visibility.Collapsed;
+        PauseListenBtn.IsEnabled = !stopping;
+        StopListenBtn.Content = T(listening || paused ? "end" : "cancel");
+        StopListenBtn.Visibility = listening || paused || (busy && !generating) ? Visibility.Visible : Visibility.Collapsed;
+        StopListenBtn.IsEnabled = !stopping && (!paused || !busy);
         AskNowBtn.Visibility = listening ? Visibility.Visible : Visibility.Collapsed;
+        AskNowBtn.IsEnabled = !generating && !stopping;
+        CockpitStateText.Text = listening ? "RECORDING" : paused ? T("paused") : busy ? T("working") : "FREE · READY";
+        CockpitStateDot.Fill = listening ? CockpitRecordingBrush : CockpitReadyBrush;
+        ListenStatusText.Text = !listening && generating ? T("working") : status.Length > 0 ? status : T("ready");
 
-        CockpitStateText.Text = busy
-            ? (isLiveQa ? "LIVE Q&A" : "RECORDING")
-            : "FREE · READY";
-        CockpitStateDot.Fill = busy && !isLiveQa ? CockpitRecordingBrush : CockpitReadyBrush;
-
-        ListenStatusText.Text = busy
-            ? $"{(isLiveQa ? "实时解答中" : "会议总结录制中")} · {(status.Length > 0 ? status : "正在监听")}"
-            : (status.Length > 0 ? status : "尚未开启实时听会，点击上方卡片即可直接开始。");
-
-        var latestCard = snap.LatestCard;
-        if (latestCard is not null)
+        var transcript = snap.RecentEntries.Count == 0 ? T("captions") : string.Join("\n", snap.RecentEntries.Select(ListenEngine.FormatEntry));
+        if (ListenPreviewText.Text != transcript)
         {
-            var body = latestCard.IsStreaming ? "正在生成实时要点…" : latestCard.MarkdownAnswer;
-            var markdown = $"### {latestCard.QuestionSummary}\n\n{body}";
-            ListenPreviewHost.Children.Clear();
-            ListenPreviewHost.Children.Add(DingPin.Windows.UI.Controls.MarkdownBlockRenderer.Build(markdown, fontSize: 12.5));
+            var follow = TranscriptPreviewScroll.ScrollableHeight - TranscriptPreviewScroll.VerticalOffset < 2;
+            ListenPreviewText.Text = transcript;
+            if (follow) TranscriptPreviewScroll.ScrollToBottom();
         }
-        else if (snap.RecentEntries.Count > 0)
+        AnswerExpander.Visibility = card is null ? Visibility.Collapsed : Visibility.Visible;
+        AnswerExpander.Header = T("answer");
+        var markdown = card is null ? null : $"### {card.QuestionSummary}\n\n{(generating ? T("working") : card.MarkdownAnswer)}";
+        if (markdown != _renderedAnswer)
         {
-            ListenPreviewHost.Children.Clear();
-            ListenPreviewText.Text = string.Join("\n", snap.RecentEntries.Select(ListenEngine.FormatEntry));
-            ListenPreviewHost.Children.Add(ListenPreviewText);
-        }
-        else if (!busy)
-        {
-            ListenPreviewHost.Children.Clear();
-            ListenPreviewText.Text = "开始「会议总结」或「实时解答」后，实时转写与 AI 解答要点将自动显示在这里。";
-            ListenPreviewHost.Children.Add(ListenPreviewText);
+            _renderedAnswer = markdown;
+            AnswerHost.Children.Clear();
+            if (markdown is not null) AnswerHost.Children.Add(DingPin.Windows.UI.Controls.MarkdownBlockRenderer.Build(markdown, fontSize: 12.5));
         }
     }
 
-    private void OnStartSummaryClicked(object sender, RoutedEventArgs e) => StartListenMode(isLiveQa: false);
-    private void OnStartLiveQaClicked(object sender, RoutedEventArgs e) => StartListenMode(isLiveQa: true);
-
-    private void StartListenMode(bool isLiveQa)
+    private void RefreshRecent()
     {
+        var recent = _listenEngine.Store.ListSessions(limit: 1).FirstOrDefault();
+        _recentId = recent?.Id;
+        RecentTitleText.Text = recent is null ? "" : $"{T("recent")} · {recent.WindowTitle}";
+        RecentTitleText.ToolTip = RecentTitleText.Text;
+        System.Windows.Automation.AutomationProperties.SetName(ResumeRecentBtn, T("append") + " " + recent?.WindowTitle);
+        RefreshListenUi();
+    }
+
+    private void OnStartSummaryClicked(object sender, RoutedEventArgs e) => StartListenMode(false, _listenEngine.PausedSessionId);
+    private void OnStartLiveQaClicked(object sender, RoutedEventArgs e) => StartListenMode(true);
+    private void OnPauseClicked(object sender, RoutedEventArgs e) => _listenEngine.Stop(summarize: false, pause: true);
+    private void OnResumeClicked(object sender, RoutedEventArgs e)
+    {
+        var id = sender == ResumeRecentBtn ? _recentId : _selectedSessionId;
+        if (id != null) StartListenMode(false, id);
+    }
+
+    private void StartListenMode(bool isLiveQa, string? resumeId = null)
+    {
+        if (_listenEngine.Busy || _cloudAccount.RequiresLoginGate || _installing is not null) return;
+        if (resumeId is not null)
+            isLiveQa = _listenEngine.Store.ListSessions(limit: 1, id: resumeId).FirstOrDefault()?.ModeId == "interview";
         _settings.Current.ListenMode = isLiveQa ? "interview" : "meeting";
         _settings.Save();
-        if (_listenEngine.Busy) return;
+        StopAudioPlayback();
+        SwitchSection("listen");
 
         var model = SelectedModel;
         _selectedModelInstalled = model.Installed;
@@ -297,15 +339,21 @@ public partial class MeetingMainWindow : Window
             model,
             _settings.Current.ListenHotwords,
             isLiveQa: isLiveQa,
-            microphone: true,
-            autoFinish: true);
+            microphone: _settings.Current.IncludeMicrophone,
+            autoFinish: true,
+            resumeSessionId: resumeId);
         RefreshListenUi();
     }
 
-    private void OnStopListenClicked(object sender, RoutedEventArgs e)
+    private async void OnStopListenClicked(object sender, RoutedEventArgs e)
     {
         if (_listenEngine.Busy)
             _listenEngine.Stop(summarize: true);
+        else if (_listenEngine.PausedSessionId is not null)
+        {
+            try { await _listenEngine.EndPausedAsync(); }
+            catch (Exception ex) { ListenStatusText.Text = T("failed") + " " + ex.Message; }
+        }
     }
 
     private void OnAskNowClicked(object sender, RoutedEventArgs e)
@@ -407,6 +455,8 @@ public partial class MeetingMainWindow : Window
         if (_initializing || LanguageCombo.SelectedItem is not ComboBoxItem item) return;
         _settings.Current.LanguageCode = item.Tag?.ToString() ?? "system";
         L10nService.Instance.SetLanguageCode(_settings.Current.LanguageCode);
+        RefreshRecent();
+        RefreshListenUi();
         _settings.Save();
     }
 
@@ -453,8 +503,7 @@ public partial class MeetingMainWindow : Window
         if (_initializing) return;
         _settings.Current.RetainLocalAudioRecording = RetainAudioCheck.IsChecked == true;
         _settings.Current.AutoExportMarkdownOnSummary = AutoExportMdCheck.IsChecked == true;
-        _settings.Current.CallAutoRecordCountdownEnabled = CallAutoCountdownCheck.IsChecked == true;
-        _settings.Current.CallAutoStopOnMicRelease = CallAutoStopCheck.IsChecked == true;
+        _settings.Current.IncludeMicrophone = IncludeMicCheck.IsChecked == true;
         _settings.Save();
     }
 
@@ -511,12 +560,13 @@ public partial class MeetingMainWindow : Window
 
     private void RefreshHistoryList()
     {
+        RefreshRecent();
         var query = HistorySearchBox?.Text?.Trim();
         var sessions = _listenEngine.Store.ListSessions(limit: 80, query: string.IsNullOrWhiteSpace(query) ? null : query);
         var items = sessions.Select(s =>
         {
             var folder = string.IsNullOrWhiteSpace(s.FolderPath) ? "" : $" · {s.FolderPath}";
-            var audioMark = !string.IsNullOrWhiteSpace(s.AudioFilePath) && File.Exists(s.AudioFilePath) ? " · 音频" : "";
+            var audioMark = !string.IsNullOrWhiteSpace(s.AudioFilePath) ? " · 音频" : "";
             return new HistorySessionRowItem(s.Id, s.WindowTitle, $"{s.StartedAtUtc.LocalDateTime:MM-dd HH:mm}{folder}{audioMark}");
         }).ToList();
 
@@ -541,6 +591,7 @@ public partial class MeetingMainWindow : Window
     {
         StopAudioPlayback();
         _selectedSessionId = sessionId;
+        ResumeSelectedBtn.Visibility = sessionId is null ? Visibility.Collapsed : Visibility.Visible;
         _pendingProposalId = null;
         ProposalBanner.Visibility = Visibility.Collapsed;
         HistoryChatAnswerText.Visibility = Visibility.Collapsed;
@@ -569,7 +620,7 @@ public partial class MeetingMainWindow : Window
             : string.Join("\n", lines.Select(l => $"[{TimeSpan.FromSeconds(l.ElapsedSeconds):mm\\:ss}] {l.DisplaySpeaker}: {l.Content}"));
         TranscriptMetaText.Text = $"共 {lines.Count} 条转写 · {session.StartedAtUtc.LocalDateTime:yyyy-MM-dd HH:mm}";
 
-        var hasAudio = !string.IsNullOrWhiteSpace(session.AudioFilePath) && File.Exists(session.AudioFilePath);
+        var hasAudio = !string.IsNullOrWhiteSpace(session.AudioFilePath);
         PlayAudioBtn.Visibility = DeleteAudioBtn.Visibility = hasAudio ? Visibility.Visible : Visibility.Collapsed;
 
         _initializing = true;
@@ -685,15 +736,23 @@ public partial class MeetingMainWindow : Window
     private void OnSaveSelectedMemoClicked(object sender, RoutedEventArgs e)
     {
         if (string.IsNullOrWhiteSpace(_selectedSessionId)) return;
-        _listenEngine.Store.UpdateSessionFields(_selectedSessionId, notepadText: SelectedMemoBox.Text);
-        HistoryStatusText.Text = "已保存本场速记。";
+        try
+        {
+            _listenEngine.Store.UpdateSessionFields(_selectedSessionId, notepadText: SelectedMemoBox.Text);
+            HistoryStatusText.Text = T("saved");
+        }
+        catch (Exception ex) { HistoryStatusText.Text = T("saveFailed") + " " + ex.Message; }
     }
 
     private void OnSaveSelectedSummaryClicked(object sender, RoutedEventArgs e)
     {
         if (string.IsNullOrWhiteSpace(_selectedSessionId)) return;
-        _listenEngine.Store.UpdateSessionFields(_selectedSessionId, summaryMarkdown: SelectedSummaryBox.Text);
-        HistoryStatusText.Text = "已保存纪要修改。";
+        try
+        {
+            _listenEngine.Store.UpdateSessionFields(_selectedSessionId, summaryMarkdown: SelectedSummaryBox.Text);
+            HistoryStatusText.Text = T("saved");
+        }
+        catch (Exception ex) { HistoryStatusText.Text = T("saveFailed") + " " + ex.Message; }
     }
 
     private async void OnRegenerateSummaryClicked(object sender, RoutedEventArgs e)
@@ -787,6 +846,11 @@ public partial class MeetingMainWindow : Window
     {
         if (string.IsNullOrWhiteSpace(_selectedSessionId)) return;
         var deletedId = _selectedSessionId;
+        if (deletedId == _listenEngine.PausedSessionId || (_listenEngine.Busy && deletedId == _listenEngine.CurrentSessionId))
+        {
+            HistoryStatusText.Text = T("endFirst");
+            return;
+        }
         var title = SelectedTitleBox.Text.Trim();
         _listenEngine.Store.SoftDeleteSession(deletedId);
         _pendingUndoDeletedId = deletedId;
@@ -818,13 +882,36 @@ public partial class MeetingMainWindow : Window
             return;
         }
         var session = _listenEngine.Store.ListSessions(limit: 1, id: _selectedSessionId).FirstOrDefault();
-        if (session is null || string.IsNullOrWhiteSpace(session.AudioFilePath) || !File.Exists(session.AudioFilePath)) return;
-        _audioPlayer = new MediaPlayer();
-        _audioPlayer.MediaEnded += (_, _) => Dispatcher.BeginInvoke(StopAudioPlayback);
-        _audioPlayer.Open(new Uri(session.AudioFilePath));
-        _audioPlayer.Play();
+        if (session is null || string.IsNullOrWhiteSpace(session.AudioFilePath)) return;
+        try { PlaySegment(RecordingSegments.Read(session.AudioFilePath), 0); }
+        catch (Exception ex) { HistoryStatusText.Text = T("playFailed") + " " + ex.Message; }
+    }
+
+    private void PlaySegment(IReadOnlyList<string> paths, int index)
+    {
+        StopAudioPlayback();
+        if (index >= paths.Count) return;
+        var player = _audioPlayer = new MediaPlayer();
+        player.MediaEnded += (_, _) =>
+        {
+            if (_audioPlayer == player) PlaySegment(paths, index + 1);
+        };
+        player.MediaFailed += (_, _) =>
+        {
+            if (_audioPlayer != player) return;
+            StopAudioPlayback();
+            HistoryStatusText.Text = T("playFailed");
+        };
+        if (!File.Exists(paths[index]))
+        {
+            StopAudioPlayback();
+            HistoryStatusText.Text = T("playFailed");
+            return;
+        }
+        player.Open(new Uri(paths[index]));
+        player.Play();
         _isPlayingAudio = true;
-        PlayAudioBtn.Content = "停止播放";
+        PlayAudioBtn.Content = T("stopPlay") + (paths.Count > 1 ? $" · {index + 1}/{paths.Count}" : "");
     }
 
     private void StopAudioPlayback()
@@ -836,7 +923,7 @@ public partial class MeetingMainWindow : Window
             _audioPlayer = null;
         }
         _isPlayingAudio = false;
-        if (PlayAudioBtn is not null) PlayAudioBtn.Content = "播放录音";
+        if (PlayAudioBtn is not null) PlayAudioBtn.Content = T("play");
     }
 
     private void OnDeleteAudioOnlyClicked(object sender, RoutedEventArgs e)
@@ -845,13 +932,20 @@ public partial class MeetingMainWindow : Window
         StopAudioPlayback();
         var session = _listenEngine.Store.ListSessions(limit: 1, id: _selectedSessionId).FirstOrDefault();
         if (session is null) return;
-        if (!string.IsNullOrWhiteSpace(session.AudioFilePath) && File.Exists(session.AudioFilePath))
+        if (_listenEngine.Busy || MessageBox.Show(this, T("confirmDelete"), T("delete"), MessageBoxButton.YesNo,
+                MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        try
         {
-            try { File.Delete(session.AudioFilePath); } catch { }
+            RecordingSegments.Delete(ListenEngine.RecordingsDirectory(), session.Id, session.AudioFilePath,
+                () => _listenEngine.Store.UpdateSessionFields(session.Id, audioFilePath: string.Empty));
         }
-        _listenEngine.Store.UpdateSessionFields(_selectedSessionId, audioFilePath: string.Empty);
+        catch (Exception ex)
+        {
+            HistoryStatusText.Text = T("deleteFailed") + " " + ex.Message;
+            return;
+        }
         LoadSelectedSession(_selectedSessionId);
         RefreshHistoryList();
-        HistoryStatusText.Text = "已仅删除本地录音文件，完整转写与纪要均已保留。";
+        HistoryStatusText.Text = T("deleted");
     }
 }

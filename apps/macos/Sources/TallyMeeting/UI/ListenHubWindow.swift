@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import TallyMeetingCore
+import TallySharedCore
 import TallySharedUI
 import UniformTypeIdentifiers
 
@@ -667,8 +668,52 @@ struct SingleMeetingWorkspaceDetailView: View {
     @State private var typingDodgeResetTask: Task<Void, Never>?
     @State private var quickTagDraft: String = ""
     @State private var audioPlayback = SessionAudioPlaybackController()
+    @State private var pendingAudioDeletion: String?
     @Namespace private var tabPillNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private func recordingControls(_ session: MeetingSessionRecord) -> some View {
+        HStack(spacing: 8) {
+            if audioPlayback.failed {
+                Text(L10n.tr("record.playFailed", default: "无法播放录音"))
+                    .foregroundStyle(paper.stateAlert)
+                Button(L10n.tr("record.retry", default: "重试")) {
+                    audioPlayback.load(filePath: session.audioFilePath)
+                }
+            } else if audioPlayback.loadedURL != nil {
+                DualTrackAudioPlayerBar(playback: audioPlayback, palette: palette, paper: paper) {
+                    coordinator.retranscribeSelectedSessionAudio()
+                }
+                .disabled(!coordinator.canModifyRecording(id: session.id))
+            }
+            if coordinator.isTransformingSession {
+                ProgressView().controlSize(.small)
+                    .accessibilityLabel(L10n.tr("record.working", default: "正在处理…"))
+            }
+            Button {
+                audioPlayback.unload()
+                coordinator.resumeListeningInSelectedSession(id: session.id)
+            } label: {
+                Label(L10n.tr("record.append", default: "续录"), systemImage: "record.circle")
+            }
+            .disabled(!coordinator.canStartRecording || coordinator.isPaused)
+        }
+        .confirmationDialog(L10n.tr("record.confirmDelete", default: "确定删除本场全部录音并保留文字记录？"), isPresented: Binding(
+            get: { pendingAudioDeletion == session.id }, set: { if !$0 { pendingAudioDeletion = nil } }
+        ), titleVisibility: .visible) {
+            Button(L10n.tr("record.delete", default: "删除录音"), role: .destructive) {
+                guard coordinator.selectedRecord?.id == session.id else { return }
+                audioPlayback.unload()
+                coordinator.deleteSelectedSessionAudioOnly()
+            }
+            Button(L10n.tr("record.cancel", default: "取消"), role: .cancel) {}
+        }
+        .onChange(of: coordinator.isTransformingSession) { _, busy in
+            if !busy, !coordinator.isListening, let current = coordinator.selectedRecord {
+                audioPlayback.load(filePath: current.audioFilePath)
+            }
+        }
+    }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -690,20 +735,7 @@ struct SingleMeetingWorkspaceDetailView: View {
                                     onDecline: { coordinator.resolvePendingProposal(id: $0, apply: false) }
                                 )
 
-                                if audioPlayback.loadedURL != nil {
-                                    DualTrackAudioPlayerBar(
-                                        playback: audioPlayback,
-                                        palette: palette,
-                                        paper: paper,
-                                        onRetranscribe: {
-                                            coordinator.retranscribeSelectedSessionAudio()
-                                        },
-                                        onDeleteAudioOnly: {
-                                            audioPlayback.unload()
-                                            coordinator.deleteSelectedSessionAudioOnly()
-                                        }
-                                    )
-                                }
+                                recordingControls(session)
 
                                 switch activeSubtab {
                                 case .memo:
@@ -894,7 +926,12 @@ struct SingleMeetingWorkspaceDetailView: View {
                     } label: {
                         Label("复制全文 Markdown", systemImage: "doc.on.doc")
                     }
-                    Divider()
+                } label: {
+                    Label("导出", systemImage: "square.and.arrow.up")
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                Menu {
                     Button {
                         coordinator.sendHistoryChatMessage("请根据本场会议纪要、待办与速记起草一封专业简洁的会后跟进邮件。")
                         if chatMode == .floatingClosed { chatMode = .floatingOpen }
@@ -902,37 +939,25 @@ struct SingleMeetingWorkspaceDetailView: View {
                         Label("起草会后跟进邮件", systemImage: "envelope.badge")
                     }
                     Divider()
-                    Button {
-                        coordinator.resumeListeningInSelectedSession()
-                    } label: {
-                        Label("在此会议继续录音（续录）", systemImage: "record.circle")
-                    }
-                    .disabled(coordinator.isListening || coordinator.isStarting)
                     if !session.audioFilePath.isEmpty {
-                        Button {
-                            coordinator.retranscribeSelectedSessionAudio()
-                        } label: {
-                            Label("使用当前模型重新转写音频", systemImage: "waveform.badge.magnifyingglass")
-                        }
-                        .disabled(coordinator.isTransformingSession)
                         Button(role: .destructive) {
-                            audioPlayback.unload()
-                            coordinator.deleteSelectedSessionAudioOnly()
+                            pendingAudioDeletion = session.id
                         } label: {
-                            Label("仅删除本地录音（保留纪要）", systemImage: "speaker.slash")
+                            Label(L10n.tr("record.delete", default: "删除录音"), systemImage: "speaker.slash")
                         }
+                        .disabled(!coordinator.canModifyRecording(id: session.id))
                     }
-                    Divider()
                     Button(role: .destructive) {
                         coordinator.deletePastSession(id: session.id)
                     } label: {
                         Label("删除本场会议", systemImage: "trash")
                     }
+                    .disabled(!coordinator.canModifyRecording(id: session.id))
                 } label: {
                     HStack(spacing: 4) {
-                        Image(systemName: "square.and.arrow.up")
+                        Image(systemName: "ellipsis.circle")
                             .font(.system(size: 11, weight: .semibold))
-                        Text("导出")
+                        Text(L10n.tr("record.more", default: "更多"))
                             .font(.system(size: 11.5, weight: .medium))
                     }
                     .foregroundStyle(paper.ink)

@@ -74,13 +74,13 @@ public final class MeetingPermissionManager {
         return ok
     }
 
-    public func requestAllPromptablePermissions() async -> String? {
+    public func requestPromptablePermissions(microphone: Bool, speech: Bool) async -> String? {
         var deniedHints: [String] = []
-        let micOK = await requestMicrophoneAccess()
+        let micOK = microphone ? await requestMicrophoneAccess() : true
         if !micOK && isMicrophoneDenied() {
             deniedHints.append("麦克风")
         }
-        let speechOK = await requestSpeechRecognitionAccess()
+        let speechOK = speech ? await requestSpeechRecognitionAccess() : true
         if !speechOK && isSpeechRecognitionDenied() {
             deniedHints.append("语音识别")
         }

@@ -29,7 +29,7 @@ struct CommandPaletteOverlay: View {
         var list: [QuickCommand] = [
             QuickCommand(
                 id: "start-summary",
-                title: appState.isMeetingSummaryActive ? "展开实时会议总结浮窗" : "开始会议总结",
+                title: appState.meetingActionTitle,
                 subtitle: "双轨采集系统音与麦克风，结束自动产出结构化纪要",
                 symbol: "waveform",
                 shortcut: "⌘1"

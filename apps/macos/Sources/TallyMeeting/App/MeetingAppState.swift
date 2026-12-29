@@ -238,9 +238,10 @@ public final class MeetingAppState {
     }
 
     public var hasMissingCorePermissions: Bool {
-        if !permissionManager.hasScreenRecordingAccess() { return true }
-        if persisted.listenConfig.micDualTrackEnabled && !permissionManager.hasMicrophoneAccess() { return true }
-        if persisted.listenConfig.sttEngine == .appleNative && !permissionManager.hasSpeechRecognitionAccess() { return true }
+        let config = persisted.listenConfig
+        if config.requiresSystemAudio && !permissionManager.hasScreenRecordingAccess() { return true }
+        if config.requiresMicrophone && !permissionManager.hasMicrophoneAccess() { return true }
+        if config.requiresAppleSpeech && !permissionManager.hasSpeechRecognitionAccess() { return true }
         return false
     }
 
@@ -303,6 +304,7 @@ public final class MeetingAppState {
             guard !token.isEmpty else { return nil }
             return (baseURL: self.cloudAccount.managedAIBaseURL, apiKey: token)
         }
+        coord.onResumeFromHistory = { [weak self] in self?.openActiveListenDrawer() }
         standaloneListenCoordinator = coord
         listenHubStore.upsert(
             pinID: Self.standaloneListenID,
@@ -314,10 +316,20 @@ public final class MeetingAppState {
         return coord
     }
 
+    public var meetingActionTitle: String {
+        if isListenActive { return L10n.tr("record.expand", default: "展开实时字幕与笔记") }
+        return standaloneListenCoordinator?.recordingActionTitle ?? L10n.tr("record.new", default: "开始新会议")
+    }
+
     public func toggleDualLineListen(modeID: String) {
         guard let coord = resolveListenHubCoordinator() else { return }
-        if coord.isListening && coord.activeMode.id == modeID {
+        guard coord.canStartRecording else {
             openActiveListenDrawer()
+            return
+        }
+        if coord.isPaused {
+            openActiveListenDrawer()
+            coord.toggleListening()
             return
         }
         persisted.listenConfig.defaultModeId = modeID
@@ -384,11 +396,12 @@ public final class MeetingAppState {
             autoStopOnMicRelease: persisted.listenConfig.callAutoStopOnMicRelease,
             excludedBundleIDs: persisted.listenConfig.callDetectExcludedBundleIDs,
             isListeningProvider: { [weak self] in
-                self?.isListenActive ?? false
+                guard let coord = self?.standaloneListenCoordinator else { return false }
+                return coord.isPaused || !coord.canStartRecording
             },
             onAutoStartTriggered: { [weak self] banner in
-                guard let self, !self.isListenActive else { return }
-                if let item = banner.meetingItem, let coord = self.resolveListenHubCoordinator() {
+                guard let self, let coord = self.resolveListenHubCoordinator(), coord.canStartRecording, !coord.isPaused else { return }
+                if let item = banner.meetingItem {
                     coord.applyCalendarMeetingContext(item, preBrief: self.calendarService.buildPreBriefMarkdown(for: item))
                 }
                 self.toggleDualLineListen(modeID: "meeting")

@@ -49,11 +49,13 @@ public final class SessionAudioRecorder: @unchecked Sendable {
     public func start(sessionID: String, micEnabled: Bool, appendSuffixIfExists: Bool = false) throws -> URL {
         stop()
         var targetURL = Self.recordingURL(for: sessionID)
-        if appendSuffixIfExists && FileManager.default.fileExists(atPath: targetURL.path) {
-            let stamp = Int(Date().timeIntervalSince1970)
-            targetURL = Self.recordingsDirectoryURL().appendingPathComponent("\(sessionID)-\(stamp).m4a", isDirectory: false)
-        } else if FileManager.default.fileExists(atPath: targetURL.path) {
-            try? FileManager.default.removeItem(at: targetURL)
+        guard UUID(uuidString: sessionID) != nil else { throw CocoaError(.fileWriteInvalidFileName) }
+        if appendSuffixIfExists || FileManager.default.fileExists(atPath: targetURL.path) {
+            var stamp = Int(Date().timeIntervalSince1970 * 1_000_000)
+            repeat {
+                targetURL = Self.recordingsDirectoryURL().appendingPathComponent("\(sessionID)-\(stamp).m4a", isDirectory: false)
+                stamp += 1
+            } while FileManager.default.fileExists(atPath: targetURL.path)
         }
 
         let processingFormat = AVAudioFormat(
