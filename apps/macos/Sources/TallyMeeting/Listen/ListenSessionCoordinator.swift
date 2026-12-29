@@ -96,7 +96,6 @@ public final class ListenSessionCoordinator {
         }
     }
     public var onStealthChanged: (@MainActor () -> Void)?
-    public var onSilenceAutoStopped: (@MainActor () -> Void)?
 
     // 资料、背景与历史管理状态（主要在独立 ListenHubWindow 中管理）
     public var answerLength: ListenAnswerLength
@@ -173,11 +172,9 @@ public final class ListenSessionCoordinator {
     private var lastPartialSpeakerResolveAt: Date = .distantPast
     private var cachedSpeculativePrefetch: (query: String, hits: [KnowledgeChunkMatch], fetchedAt: Date)?
     private var tickCounter: Int = 0
-    private var lastSpeechActivityAt: Date = Date()
     private var lastWindowLevelAt: Date = .distantPast
     private var lastMicLevelAt: Date = .distantPast
     private var lastCommittedBubbleUpdatedAt: Date = .distantPast
-    private var silenceAutoStopMinutesProvider: @MainActor () -> Int = { 15 }
 
     public init(
         pinID: UUID,
@@ -236,10 +233,6 @@ public final class ListenSessionCoordinator {
     public func setFrameSnapshotProvider(_ provider: (@MainActor () -> MeetingFrameSnapshot?)?) {
         resetScreenRead()
         self.frameSnapshotProvider = provider
-    }
-
-    public func setSilenceAutoStopMinutesProvider(_ provider: @escaping @MainActor () -> Int) {
-        self.silenceAutoStopMinutesProvider = provider
     }
 
     public func applyCalendarMeetingContext(_ meeting: CalendarMeetingItem, preBrief: String) {
@@ -310,7 +303,6 @@ public final class ListenSessionCoordinator {
                 sessionStartDate = Date()
             }
             tickCounter = 0
-            lastSpeechActivityAt = Date()
             autoGate.reset()
             let sessionRecord = MeetingSessionRecord(
                 id: currentSessionID,
@@ -460,7 +452,6 @@ public final class ListenSessionCoordinator {
                 }
             }
 
-            lastSpeechActivityAt = Date()
             isListening = true
             isStarting = false
             onListeningStateChanged?(true)
@@ -1555,7 +1546,6 @@ public final class ListenSessionCoordinator {
                     self.activeMicPartial = nil
                 }
                 if let bot = self.onFinalBotUtterance {
-                    self.lastSpeechActivityAt = Date()
                     self.entries = [adjusted]
                     bot(adjusted)
                 } else {
@@ -1619,7 +1609,6 @@ public final class ListenSessionCoordinator {
                 guard let self, self.isListening else { return }
                 let scaled = min(1.0, max(0, rms * 10.0))
                 let now = Date()
-                if scaled > 0.03 { self.lastSpeechActivityAt = now }
                 if speaker == .window {
                     self.lastWindowLevelAt = now
                     if abs(self.audioMeter.windowLevel - scaled) >= 0.015 || (scaled == 0 && self.audioMeter.windowLevel != 0) {
@@ -1649,7 +1638,6 @@ public final class ListenSessionCoordinator {
 
     private func commitEntry(_ entry: TranscriptEntry) {
         let now = Date()
-        lastSpeechActivityAt = now
 
         if let lastIndex = entries.indices.last,
            let mergedText = AdaptiveSpeechSegmenter.mergedConsecutiveBubbleText(
@@ -1700,15 +1688,6 @@ public final class ListenSessionCoordinator {
                     self.audioMeter.micLevel = 0
                 }
 
-                let autoStopMins = self.silenceAutoStopMinutesProvider()
-                if autoStopMins > 0,
-                   !cfg.ambientNoAudioMode,
-                   !self.entries.isEmpty,
-                   Date().timeIntervalSince(self.lastSpeechActivityAt) >= TimeInterval(autoStopMins * 60) {
-                    if self.isStandalone { self.stopAndSummarize() } else { self.stopListening() }
-                    self.onSilenceAutoStopped?()
-                    break
-                }
                 guard self.isStandalone || self.onUtterance == nil else { continue }
                 let effectiveSilenceTail = Double(cfg.silenceTailMs) / 1000.0
                 let tailDecision = self.autoGate.evaluateSilenceTail(

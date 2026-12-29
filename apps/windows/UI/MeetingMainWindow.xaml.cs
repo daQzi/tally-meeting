@@ -80,12 +80,13 @@ public partial class MeetingMainWindow : Window
             if (AiPanel.IsVisible && RefreshCreditsBtn.IsEnabled) _ = RefreshCreditsAsync();
         });
         _cloudAccount.StateChanged += () => Dispatcher.BeginInvoke(RefreshAccountUi);
-        Closed += (_, _) => _transcribing?.Cancel();
+        Closed += (_, _) => { _transcribing?.Cancel(); StopCallMonitoring(); };
 
         SourceInitialized += (_, _) =>
         {
             DwmThemeHelper.ApplyWindowTheme(this, ThemeService.Instance.IsCurrentlyDark);
             ApplyStealthWindowAttribute();
+            StartCallMonitoring();
         };
         ThemeService.Instance.ThemeApplied += isDark =>
             Dispatcher.BeginInvoke(() => DwmThemeHelper.ApplyWindowTheme(this, isDark));
@@ -108,8 +109,7 @@ public partial class MeetingMainWindow : Window
             HotwordsBox.Text = _settings.Current.ListenHotwords;
             RetainAudioCheck.IsChecked = _settings.Current.RetainLocalAudioRecording;
             AutoExportMdCheck.IsChecked = _settings.Current.AutoExportMarkdownOnSummary;
-            CallAutoCountdownCheck.IsChecked = _settings.Current.CallAutoRecordCountdownEnabled;
-            CallAutoStopCheck.IsChecked = _settings.Current.CallAutoStopOnMicRelease;
+            PopulateCallControls();
             SelfSpeakerNameBox.Text = _settings.Current.SelfSpeakerDisplayName;
             AiBaseUrlBox.Text = _settings.Current.Ai.BaseUrl;
             AiModelNameBox.Text = _settings.Current.Ai.ModelName;
@@ -217,6 +217,7 @@ public partial class MeetingMainWindow : Window
     private void RefreshAccountUi()
     {
         var showGate = _cloudAccount.RequiresLoginGate;
+        if (showGate) ResetCallMonitoring();
         CloudLoginGate.Visibility = showGate ? Visibility.Visible : Visibility.Collapsed;
         TopNavigationBar.IsEnabled = !showGate;
         MainContent.IsEnabled = !showGate;
@@ -259,6 +260,7 @@ public partial class MeetingMainWindow : Window
         var installing = _installing is not null;
         var ready = _selectedModelInstalled;
         var snap = _listenEngine.PreviewSnapshot(maxRecentEntries: 10);
+        SyncCallReminder();
         var busy = snap.Busy;
         var listening = snap.IsListening;
         var status = snap.Status;
@@ -314,9 +316,9 @@ public partial class MeetingMainWindow : Window
 
     private void StartListenMode(bool isLiveQa)
     {
+        if (_listenEngine.Busy || _cloudAccount.RequiresLoginGate) return;
         _settings.Current.ListenMode = isLiveQa ? "interview" : "meeting";
         _settings.Save();
-        if (_listenEngine.Busy) return;
 
         var model = SelectedModel;
         _selectedModelInstalled = model.Installed;
@@ -332,7 +334,7 @@ public partial class MeetingMainWindow : Window
             _settings.Current.ListenHotwords,
             isLiveQa: isLiveQa,
             microphone: true,
-            autoFinish: true);
+            autoFinish: false);
         RefreshListenUi();
     }
 
@@ -566,8 +568,6 @@ public partial class MeetingMainWindow : Window
         if (_initializing) return;
         _settings.Current.RetainLocalAudioRecording = RetainAudioCheck.IsChecked == true;
         _settings.Current.AutoExportMarkdownOnSummary = AutoExportMdCheck.IsChecked == true;
-        _settings.Current.CallAutoRecordCountdownEnabled = CallAutoCountdownCheck.IsChecked == true;
-        _settings.Current.CallAutoStopOnMicRelease = CallAutoStopCheck.IsChecked == true;
         _settings.Save();
     }
 

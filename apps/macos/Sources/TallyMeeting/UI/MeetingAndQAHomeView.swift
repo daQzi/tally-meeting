@@ -134,23 +134,15 @@ struct MeetingAndQAHomeView: View {
                     Text(banner.title)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(paper.ink)
-                    if let countdown = appState.meetingDetector.autoStartCountdownRemaining {
-                        Text("\(countdown)s 后自动开录")
-                            .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
-                            .foregroundStyle(paper.meetingAccentInk)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(paper.meetingAccent, in: Capsule())
-                    }
+
                 }
                 Text(banner.subtitle)
                     .font(.system(size: 11))
                     .foregroundStyle(paper.secondary)
             }
             Spacer(minLength: 8)
-            if let item = banner.meetingItem, !item.seriesID.isEmpty, let coord = activeCoordinator {
+            if !banner.ending, let item = banner.meetingItem, !item.seriesID.isEmpty, let coord = activeCoordinator {
                 Button(followText("brief")) {
-                    appState.meetingDetector.cancelAutoCountdown()
                     _ = coord.createBlankMeetingSession(title: item.title, seriesID: item.seriesID)
                     coord.requestedNoteSubtab = "followUps"
                     appState.requestedHubSection = .pastMeetings
@@ -158,17 +150,23 @@ struct MeetingAndQAHomeView: View {
                 }
                 .buttonStyle(DingPinButtonStyle(.secondary, size: .compact, palette: palette))
             }
-            Button("取消") {
+            Button(detectionText(banner.ending ? "continue" : "ignore")) {
                 appState.meetingDetector.dismissCurrentSuggestion()
             }
             .buttonStyle(DingPinButtonStyle(.subtle, size: .compact, palette: palette))
-            Button("立即开始") {
-                appState.meetingDetector.cancelAutoCountdown()
-                if let item = banner.meetingItem, let coord = activeCoordinator {
-                    coord.applyCalendarMeetingContext(item, preBrief: appState.calendarService.buildPreBriefMarkdown(for: item))
+            if !banner.ending {
+                Button(detectionText("later")) { appState.meetingDetector.snooze() }
+                    .buttonStyle(DingPinButtonStyle(.secondary, size: .compact, palette: palette))
+            }
+            Button(detectionText(banner.ending ? "stop" : "start")) {
+                if banner.ending {
+                    appState.meetingDetector.dismissCurrentSuggestion()
+                    guard let active = appState.standaloneListenCoordinator, active.isListening,
+                          banner.recordingID == active.currentSessionID else { return }
+                    active.stopAndSummarize()
+                } else {
+                    appState.startDetectedMeeting()
                 }
-                appState.meetingDetector.dismissCurrentSuggestion()
-                appState.toggleDualLineListen(modeID: "meeting")
             }
             .buttonStyle(DingPinButtonStyle(.primary, size: .compact, palette: palette))
         }

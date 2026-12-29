@@ -498,6 +498,72 @@ struct MeetingSettingsView: View {
 
     // MARK: - 2. 语音转写与会议
 
+    private func updateDetection() {
+        appState.refreshCalendarConfig()
+        appState.schedulePersist()
+    }
+
+    private var detectionSettings: some View {
+        settingsGroup(detectionText("title"), subtitle: detectionText("notice")) {
+            SettingsIconRow(symbol: "video", title: detectionText("enabled"),
+                            subtitle: appState.meetingDetector.unavailable ? detectionText("unavailable") : nil,
+                            palette: palette) {
+                Toggle("", isOn: Binding(get: { appState.persisted.autoDetectMeetingsEnabled }, set: {
+                    appState.persisted.autoDetectMeetingsEnabled = $0
+                    updateDetection()
+                })).labelsHidden().toggleStyle(.switch).tint(palette.homeSwitchAccent)
+            }
+            if appState.persisted.autoDetectMeetingsEnabled {
+                SettingsRowDivider(palette: palette)
+                SettingsIconRow(symbol: "app.badge", title: detectionText("apps"), palette: palette) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), alignment: .leading)], alignment: .leading) {
+                        ForEach(MeetingCallApp.allCases, id: \.self) { app in
+                            Toggle(detectionText(app.rawValue), isOn: Binding(
+                                get: { appState.persisted.detectionApps.contains(app) },
+                                set: { enabled in
+                                    if enabled { appState.persisted.detectionApps.insert(app) }
+                                    else { appState.persisted.detectionApps.remove(app) }
+                                    updateDetection()
+                                }
+                            )).toggleStyle(.checkbox)
+                        }
+                    }.frame(maxWidth: 430).padding(.vertical, 5)
+                }
+                SettingsRowDivider(palette: palette)
+                SettingsIconRow(symbol: "calendar", title: detectionText("calendar"), palette: palette) {
+                    Toggle("", isOn: Binding(get: { appState.persisted.calendarSyncEnabled && appState.permissionManager.hasCalendarAccess() }, set: { enabled in
+                        Task { @MainActor in
+                            appState.persisted.calendarSyncEnabled = enabled ? await appState.permissionManager.requestCalendarAccess() : false
+                            if enabled && !appState.persisted.calendarSyncEnabled { appState.permissionManager.openCalendarPreferences() }
+                            updateDetection()
+                        }
+                    })).labelsHidden().toggleStyle(.switch).tint(palette.homeSwitchAccent)
+                }
+                SettingsRowDivider(palette: palette)
+                SettingsIconRow(symbol: "bell", title: detectionText("notifications"),
+                                subtitle: appState.meetingDetector.notificationDenied ? detectionText("permission") : nil,
+                                palette: palette) {
+                    Toggle("", isOn: Binding(get: { appState.persisted.detectionNotifications }, set: { enabled in
+                        Task { @MainActor in
+                            appState.persisted.detectionNotifications = enabled ? await appState.meetingDetector.requestNotifications() : false
+                            updateDetection()
+                        }
+                    })).labelsHidden().toggleStyle(.switch).tint(palette.homeSwitchAccent)
+                }
+            }
+            SettingsRowDivider(palette: palette)
+            SettingsIconRow(symbol: "keyboard", title: detectionText("shortcut"),
+                            subtitle: appState.meetingDetector.shortcutBusy ? detectionText("shortcutBusy") : nil,
+                            palette: palette) {
+                Text(appState.meetingDetector.shortcutName).monospaced().foregroundStyle(paper.secondary)
+                Toggle("", isOn: Binding(get: { appState.persisted.detectionShortcut }, set: {
+                    appState.persisted.detectionShortcut = $0
+                    updateDetection()
+                })).labelsHidden().toggleStyle(.switch).tint(palette.homeSwitchAccent)
+            }
+        }
+    }
+
     private var voiceAndMeetingSection: some View {
         VStack(alignment: .leading, spacing: 16) {
             if appState.hasMeetingCloudProAccess {
@@ -702,64 +768,9 @@ struct MeetingSettingsView: View {
                 }
             }
 
+            detectionSettings
+
             settingsGroup("会议与专有热词") {
-                SettingsIconRow(symbol: "video", title: "识别会议应用并提示创建纪要", palette: palette) {
-                    Toggle("", isOn: Binding(
-                        get: { appState.persisted.autoDetectMeetingsEnabled },
-                        set: {
-                            appState.persisted.autoDetectMeetingsEnabled = $0
-                            appState.refreshCalendarConfig()
-                            appState.schedulePersist()
-                        }
-                    ))
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .tint(palette.homeSwitchAccent)
-                }
-
-                SettingsRowDivider(palette: palette)
-
-                SettingsIconRow(
-                    symbol: "timer",
-                    title: "检测到通话后 5 秒自动开录倒计时",
-                    subtitle: "基于系统音频设备状态，无需辅助功能权限，倒计时期间可一键取消。",
-                    palette: palette
-                ) {
-                    Toggle("", isOn: Binding(
-                        get: { appState.persisted.listenConfig.callAutoRecordCountdownEnabled },
-                        set: {
-                            appState.persisted.listenConfig.callAutoRecordCountdownEnabled = $0
-                            appState.refreshCalendarConfig()
-                            appState.schedulePersist()
-                        }
-                    ))
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .tint(palette.homeSwitchAccent)
-                }
-
-                SettingsRowDivider(palette: palette)
-
-                SettingsIconRow(
-                    symbol: "phone.down",
-                    title: "通话结束释放麦克风后自动停录总结",
-                    palette: palette
-                ) {
-                    Toggle("", isOn: Binding(
-                        get: { appState.persisted.listenConfig.callAutoStopOnMicRelease },
-                        set: {
-                            appState.persisted.listenConfig.callAutoStopOnMicRelease = $0
-                            appState.refreshCalendarConfig()
-                            appState.schedulePersist()
-                        }
-                    ))
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .tint(palette.homeSwitchAccent)
-                }
-
-                SettingsRowDivider(palette: palette)
-
                 SettingsIconRow(symbol: "person.wave.2", title: "我的发言人姓名（「这是我」）", palette: palette) {
                     flightTextField(
                         "留空默认显示「我」",
@@ -772,26 +783,6 @@ struct MeetingSettingsView: View {
                         )
                     )
                     .frame(width: 190)
-                }
-
-                SettingsRowDivider(palette: palette)
-
-                SettingsIconRow(symbol: "moon.zzz", title: "连续静音自动结束并总结", palette: palette) {
-                    Picker("", selection: Binding(
-                        get: { appState.persisted.autoStopMeetingAfterSilenceMinutes },
-                        set: {
-                            appState.persisted.autoStopMeetingAfterSilenceMinutes = $0
-                            appState.schedulePersist()
-                        }
-                    )) {
-                        Text("关闭").tag(0)
-                        Text("5 分钟").tag(5)
-                        Text("10 分钟").tag(10)
-                        Text("15 分钟（推荐）").tag(15)
-                        Text("30 分钟").tag(30)
-                    }
-                    .labelsHidden()
-                    .frame(width: 148)
                 }
 
                 SettingsRowDivider(palette: palette)

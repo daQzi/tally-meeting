@@ -109,7 +109,7 @@ public final class CalendarMeetingService {
         let wasAuthorized = isAuthorized
         let granted = EKEventStore.authorizationStatus(for: .event) == .fullAccess
         isAuthorized = granted
-        guard granted else {
+        guard granted, isEnabled else {
             availableCalendars = []
             todayMeetings = []
             upcomingOrOngoingMeeting = nil
@@ -136,12 +136,6 @@ public final class CalendarMeetingService {
             )
         }.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
 
-        guard isEnabled else {
-            todayMeetings = []
-            upcomingOrOngoingMeeting = nil
-            return
-        }
-
         let targetCalendars: [EKCalendar]
         if selectedCalendarIDs.isEmpty {
             targetCalendars = calendars
@@ -163,7 +157,7 @@ public final class CalendarMeetingService {
 
         let predicate = store.predicateForEvents(
             withStart: startOfDay,
-            end: endOfDay,
+            end: endOfDay.addingTimeInterval(TimeInterval(preAlertMinutes * 60)),
             calendars: targetCalendars
         )
         let events = store.events(matching: predicate)

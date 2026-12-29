@@ -55,8 +55,10 @@ public sealed class MeetingSettings
     public bool AutoExportMarkdownOnSummary { get; set; } = false;
     public string ObsidianExportDirectory { get; set; } = string.Empty;
     public string SelfSpeakerDisplayName { get; set; } = string.Empty;
-    public bool CallAutoRecordCountdownEnabled { get; set; } = true;
-    public bool CallAutoStopOnMicRelease { get; set; } = false;
+    public bool CallDetectionEnabled { get; set; }
+    public bool BackgroundCallReminders { get; set; } = true;
+    public bool RecordShortcutEnabled { get; set; }
+    public HashSet<string> CallDetectionApps { get; set; } = new(DingPin.Windows.Services.MeetingCallState.Apps);
 }
 
 public sealed record ManagedConsent(bool Ai = false, bool Stt = false);

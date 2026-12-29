@@ -818,8 +818,6 @@ public struct ListenSettingsConfig: Codable, Sendable, Equatable {
     public var autoExportMarkdownOnSummary: Bool
     public var autoExportFilenamePattern: String
     public var selfSpeakerDisplayName: String
-    public var callAutoRecordCountdownEnabled: Bool
-    public var callAutoStopOnMicRelease: Bool
     public var callDetectExcludedBundleIDs: [String]
 
     public init(
@@ -881,8 +879,6 @@ public struct ListenSettingsConfig: Codable, Sendable, Equatable {
         autoExportMarkdownOnSummary: Bool = false,
         autoExportFilenamePattern: String = "{date} {title}.md",
         selfSpeakerDisplayName: String = "",
-        callAutoRecordCountdownEnabled: Bool = true,
-        callAutoStopOnMicRelease: Bool = false,
         callDetectExcludedBundleIDs: [String] = []
     ) {
         self.defaultModeId = defaultModeId
@@ -943,8 +939,6 @@ public struct ListenSettingsConfig: Codable, Sendable, Equatable {
         self.autoExportMarkdownOnSummary = autoExportMarkdownOnSummary
         self.autoExportFilenamePattern = autoExportFilenamePattern
         self.selfSpeakerDisplayName = selfSpeakerDisplayName
-        self.callAutoRecordCountdownEnabled = callAutoRecordCountdownEnabled
-        self.callAutoStopOnMicRelease = callAutoStopOnMicRelease
         self.callDetectExcludedBundleIDs = callDetectExcludedBundleIDs
     }
 
@@ -1009,8 +1003,6 @@ public struct ListenSettingsConfig: Codable, Sendable, Equatable {
         autoExportMarkdownOnSummary = try c.decodeIfPresent(Bool.self, forKey: .autoExportMarkdownOnSummary) ?? false
         autoExportFilenamePattern = try c.decodeIfPresent(String.self, forKey: .autoExportFilenamePattern) ?? "{date} {title}.md"
         selfSpeakerDisplayName = try c.decodeIfPresent(String.self, forKey: .selfSpeakerDisplayName) ?? ""
-        callAutoRecordCountdownEnabled = try c.decodeIfPresent(Bool.self, forKey: .callAutoRecordCountdownEnabled) ?? true
-        callAutoStopOnMicRelease = try c.decodeIfPresent(Bool.self, forKey: .callAutoStopOnMicRelease) ?? false
         callDetectExcludedBundleIDs = try c.decodeIfPresent([String].self, forKey: .callDetectExcludedBundleIDs) ?? []
     }
 

@@ -374,12 +374,6 @@
                             <CheckBox x:Name="AutoExportMdCheck" Content="每次生成纪要后自动归档为 Markdown（带 session_id 防同名覆盖保护）"
                                       Style="{StaticResource FluidToggleSwitchStyle}" Margin="0,0,0,10"
                                       Checked="OnAudioRetentionChanged" Unchecked="OnAudioRetentionChanged" />
-                            <CheckBox x:Name="CallAutoCountdownCheck" Content="检测到通话麦克风激活后 5 秒自动开录倒计时"
-                                      Style="{StaticResource FluidToggleSwitchStyle}" Margin="0,0,0,10"
-                                      Checked="OnAudioRetentionChanged" Unchecked="OnAudioRetentionChanged" />
-                            <CheckBox x:Name="CallAutoStopCheck" Content="通话结束释放麦克风后自动停录并总结"
-                                      Style="{StaticResource FluidToggleSwitchStyle}" Margin="0,0,0,12"
-                                      Checked="OnAudioRetentionChanged" Unchecked="OnAudioRetentionChanged" />
                             <DockPanel Margin="0,0,0,10">
                                 <Button DockPanel.Dock="Right" Content="保存" Click="OnSaveSelfSpeakerClicked" Style="{StaticResource FluidGhostButtonStyle}" Margin="8,0,0,0" />
                                 <TextBlock Text="我的发言人姓名（「这是我」）" VerticalAlignment="Center" Foreground="{DynamicResource DpMutedBrush}" Margin="0,0,10,0" />
@@ -448,6 +442,27 @@
                 <StackPanel MaxWidth="860">
                     <TextBlock Text="SETTINGS &amp; ACCOUNT" FontSize="10" FontWeight="Medium" Foreground="{DynamicResource DpMutedBrush}" Margin="0,0,0,2" />
                     <TextBlock Text="设置与免费账号" Style="{StaticResource ReelPageTitleStyle}" Margin="0,0,0,14" />
+                    <Border Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
+                            BorderThickness="1" CornerRadius="14" Padding="18" Margin="0,0,0,14">
+                        <StackPanel>
+                            <TextBlock Text="{Binding [detection.title], Source={x:Static svc:L10nService.Instance}}" FontSize="14" FontWeight="SemiBold" />
+                            <WrapPanel Margin="0,10,0,0">
+                                <CheckBox x:Name="DetectCallsCheck" Content="{Binding [detection.enabled], Source={x:Static svc:L10nService.Instance}}"
+                                          Style="{StaticResource FluidToggleSwitchStyle}" Margin="0,0,20,8" Click="OnCallOptionsChanged" />
+                                <CheckBox x:Name="BackgroundCallsCheck" Content="{Binding [detection.notifications], Source={x:Static svc:L10nService.Instance}}"
+                                          Style="{StaticResource FluidToggleSwitchStyle}" Margin="0,0,20,8" Click="OnCallOptionsChanged" />
+                            </WrapPanel>
+                            <TextBlock Text="{Binding [detection.notice], Source={x:Static svc:L10nService.Instance}}" TextWrapping="Wrap"
+                                       FontSize="12" Foreground="{DynamicResource DpMutedBrush}" />
+                            <WrapPanel x:Name="MeetingAppChecks" Margin="0,10,0,4" />
+                            <WrapPanel>
+                                <CheckBox x:Name="RecordShortcutCheck" Content="{Binding [detection.shortcut], Source={x:Static svc:L10nService.Instance}}"
+                                          Style="{StaticResource FluidToggleSwitchStyle}" Margin="0,0,16,0" Click="OnCallOptionsChanged" />
+                                <TextBlock Text="Ctrl + Alt + Shift + R" VerticalAlignment="Center" FontFamily="Consolas" />
+                            </WrapPanel>
+                            <TextBlock x:Name="DetectionStatus" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource DpMutedBrush}" />
+                        </StackPanel>
+                    </Border>
                     <Border Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
                             BorderThickness="1" CornerRadius="14" Padding="18" Margin="0,0,0,14">
                         <StackPanel>

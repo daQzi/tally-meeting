@@ -1,53 +1,53 @@
-using System;
-using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using NAudio.CoreAudioApi;
 using NAudio.CoreAudioApi.Interfaces;
 
 namespace DingPin.Windows.Services;
 
-/// <summary>
-/// Zero-UI-automation Windows call detector using WASAPI <see cref="AudioSessionManager"/>
-/// to detect active communications/browser capture sessions (Zoom, Teams, Tencent Meeting, Feishu, Chrome/Edge Meet).
-/// </summary>
-public static class WindowsCallDetector
+internal static class WindowsCallDetector
 {
-    private static readonly HashSet<string> KnownMeetingProcesses = new(StringComparer.OrdinalIgnoreCase)
+    // Enumerate only capture endpoints. No audio samples, window titles or process list are retained.
+    public static CaptureSample? Observe(IReadOnlySet<string> allowed)
     {
-        "Zoom", "Teams", "ms-teams", "wemeetapp", "Feishu", "Lark", "WXWork", "Webex"
-    };
-
-    public static string? DetectActiveMeetingApp()
-    {
+        var apps = new HashSet<string>();
+        var ids = new List<string>();
         try
         {
             using var enumerator = new MMDeviceEnumerator();
-            using var captureDevice = enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Communications);
-            var sessions = captureDevice.AudioSessionManager.Sessions;
-            var ownPid = Environment.ProcessId;
-            for (var i = 0; i < sessions.Count; i++)
+            var devices = enumerator.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active);
+            foreach (var device in devices)
             {
-                var session = sessions[i];
-                if (session.State != AudioSessionState.AudioSessionStateActive) continue;
-                var pid = (int)session.GetProcessID;
-                if (pid <= 0 || pid == ownPid) continue;
-                try
+                using (device)
                 {
-                    using var proc = Process.GetProcessById(pid);
-                    var name = proc.ProcessName;
-                    if (KnownMeetingProcesses.Contains(name)) return name;
-                    if (name.Contains("chrome", StringComparison.OrdinalIgnoreCase) ||
-                        name.Contains("msedge", StringComparison.OrdinalIgnoreCase) ||
-                        name.Contains("firefox", StringComparison.OrdinalIgnoreCase))
+                    ids.Add(device.ID);
+                    var sessions = device.AudioSessionManager.Sessions;
+                    for (var i = 0; i < sessions.Count; ++i)
                     {
-                        return $"{name} 网页会议";
+                        using var session = sessions[i];
+                        if (session.State != AudioSessionState.AudioSessionStateActive) continue;
+                        var pid = (int)session.GetProcessID;
+                        if (pid <= 0 || pid == Environment.ProcessId) continue;
+                        using var process = Process.GetProcessById(pid);
+                        var app = MeetingCallState.Identify(process.ProcessName);
+                        if (app != null && allowed.Contains(app)) apps.Add(app);
                     }
-                    return name;
                 }
-                catch { }
             }
+            if (ids.Count == 0) return null;
+            ids.Sort(StringComparer.Ordinal);
+            using var communications = enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Communications);
+            using var console = enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Console);
+            ids.Add(communications.ID);
+            ids.Add(console.ID);
+            return new CaptureSample(string.Join('|', ids), apps);
         }
-        catch { }
-        return null;
+        catch (Exception ex) when (ex is COMException or InvalidCastException or InvalidOperationException or
+            ArgumentException or Win32Exception or UnauthorizedAccessException or NotSupportedException)
+        {
+            // Device hot-plug and process exit can invalidate the COM snapshot mid-scan.
+            return null;
+        }
     }
 }

@@ -16,7 +16,9 @@ public struct PersistedMeetingState: Codable, Sendable, Equatable {
     public var appLanguage: AppLanguage = .system
     public var dockPresenceMode: DockPresenceMode = .alwaysInDock
     public var autoDetectMeetingsEnabled: Bool = true
-    public var autoStopMeetingAfterSilenceMinutes: Int = 15
+    public var detectionApps = Set(MeetingCallApp.allCases)
+    public var detectionNotifications = false
+    public var detectionShortcut = false
     public var calendarSyncEnabled: Bool = false
     public var selectedCalendarIDs: [String] = []
     public var launchAtLogin: Bool = false
@@ -33,7 +35,10 @@ public struct PersistedMeetingState: Codable, Sendable, Equatable {
         appLanguage = try c.decodeIfPresent(AppLanguage.self, forKey: .appLanguage) ?? .system
         dockPresenceMode = try c.decodeIfPresent(DockPresenceMode.self, forKey: .dockPresenceMode) ?? .alwaysInDock
         autoDetectMeetingsEnabled = try c.decodeIfPresent(Bool.self, forKey: .autoDetectMeetingsEnabled) ?? true
-        autoStopMeetingAfterSilenceMinutes = try c.decodeIfPresent(Int.self, forKey: .autoStopMeetingAfterSilenceMinutes) ?? 15
+        let excluded = Set(listenConfig.callDetectExcludedBundleIDs.compactMap { MeetingCallApp.resolve(bundleID: $0) })
+        detectionApps = try c.decodeIfPresent(Set<MeetingCallApp>.self, forKey: .detectionApps) ?? Set(MeetingCallApp.allCases).subtracting(excluded)
+        detectionNotifications = try c.decodeIfPresent(Bool.self, forKey: .detectionNotifications) ?? false
+        detectionShortcut = try c.decodeIfPresent(Bool.self, forKey: .detectionShortcut) ?? false
         calendarSyncEnabled = try c.decodeIfPresent(Bool.self, forKey: .calendarSyncEnabled) ?? false
         selectedCalendarIDs = try c.decodeIfPresent([String].self, forKey: .selectedCalendarIDs) ?? []
         launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? false
@@ -369,9 +374,6 @@ public final class MeetingAppState {
                 self.schedulePersist()
             }
         )
-        coord.setSilenceAutoStopMinutesProvider { [weak self] in
-            self?.persisted.autoStopMeetingAfterSilenceMinutes ?? 15
-        }
         coord.managedTokenProvider = { [weak self] model in self?.managedToken(for: model) }
         coord.onManagedUsage = { [weak self] remaining, warning in
             guard let self, let owner = self.managedAccountID, self.catalogOwner == owner else { return }
@@ -451,32 +453,36 @@ public final class MeetingAppState {
 
     public func refreshCalendarConfig() {
         calendarService.configure(
-            enabled: persisted.calendarSyncEnabled && permissionManager.hasCalendarAccess(),
+            enabled: persisted.autoDetectMeetingsEnabled && persisted.calendarSyncEnabled && permissionManager.hasCalendarAccess(),
             selectedCalendarIdentifiers: persisted.selectedCalendarIDs,
             preAlertMinutes: 5
         )
         meetingDetector.configure(
             enabled: persisted.autoDetectMeetingsEnabled,
-            preAlertMinutes: 5,
+            allowed: persisted.detectionApps,
             calendarService: calendarService,
-            autoRecordCountdownEnabled: persisted.listenConfig.callAutoRecordCountdownEnabled,
-            autoStopOnMicRelease: persisted.listenConfig.callAutoStopOnMicRelease,
-            excludedBundleIDs: persisted.listenConfig.callDetectExcludedBundleIDs,
-            isListeningProvider: { [weak self] in
-                self?.isListenActive ?? false
+            notifications: persisted.detectionNotifications,
+            hotkey: persisted.detectionShortcut,
+            recording: { [weak self] in
+                guard let self, self.isListenActive else { return nil }
+                return self.standaloneListenCoordinator?.currentSessionID
             },
-            onAutoStartTriggered: { [weak self] banner in
-                guard let self, !self.isListenActive else { return }
-                if let item = banner.meetingItem, let coord = self.resolveListenHubCoordinator() {
-                    coord.applyCalendarMeetingContext(item, preBrief: self.calendarService.buildPreBriefMarkdown(for: item))
-                }
-                self.toggleDualLineListen(modeID: "meeting")
-            },
-            onCallMicReleased: { [weak self] in
-                guard let self, self.isListenActive else { return }
-                self.standaloneListenCoordinator?.stopAndSummarize()
-            }
+            canPresent: { [weak self] in self?.cloudAccount.requiresLoginGate == false },
+            start: { [weak self] in self?.startDetectedMeeting() },
+            show: { [weak self] in self?.onShowMainWindow?(.meetingAndQA, nil) }
         )
+    }
+
+    func startDetectedMeeting() {
+        guard !cloudAccount.requiresLoginGate else { onShowMainWindow?(.meetingAndQA, nil); return }
+        guard let coord = resolveListenHubCoordinator(), !coord.isStarting, !coord.isFinishing, !coord.isListening else { return }
+        if let banner = meetingDetector.pendingMeetingSuggestion, !banner.ending {
+            if let item = banner.meetingItem {
+                coord.applyCalendarMeetingContext(item, preBrief: calendarService.buildPreBriefMarkdown(for: item))
+            }
+            meetingDetector.dismissCurrentSuggestion()
+        }
+        toggleDualLineListen(modeID: "meeting")
     }
 
     public func isAppleIntelligenceReady() -> Bool {
@@ -612,6 +618,8 @@ public final class MeetingAppState {
 
     public func shutdown() {
         persistNow()
+        meetingDetector.stop()
+        calendarService.stop()
         cloudAccount.stopBackgroundLifecycle()
         standaloneListenCoordinator?.stopListening()
     }
