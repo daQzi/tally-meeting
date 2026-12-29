@@ -477,37 +477,13 @@ public sealed class ListenEngine : IDisposable
         return totalApplied;
     }
 
-    public async Task<string> AskAboutHistorySessionAsync(string sessionId, string question)
+    internal async Task<string> AskInsightsAsync(string question, IReadOnlyList<InsightHit> hits, CancellationToken token)
     {
-        var session = _store.ListSessions(limit: 1, id: sessionId).FirstOrDefault()
-            ?? throw new InvalidOperationException("未找到该历史会议。");
-        var lines = _store.FetchTranscriptLines(sessionId, limit: 150);
-        var pastHits = _store.SearchAcrossPastMeetings(question, excludingSessionId: sessionId, limit: 3);
-        var sb = new StringBuilder();
-        sb.AppendLine($"【会议标题】{session.WindowTitle}");
-        if (!string.IsNullOrWhiteSpace(session.NotepadText))
-            sb.AppendLine($"【我的速记】\n{session.NotepadText}");
-        if (!string.IsNullOrWhiteSpace(session.SummaryMarkdown))
-            sb.AppendLine($"【当前纪要】\n{session.SummaryMarkdown}");
-        if (lines.Count > 0)
-        {
-            sb.AppendLine("【本场转写】");
-            foreach (var l in lines)
-                sb.AppendLine($"[{TimeSpan.FromSeconds(l.ElapsedSeconds):mm\\:ss}][{l.DisplaySpeaker}] {l.Content}");
-        }
-        if (pastHits.Count > 0)
-        {
-            sb.AppendLine("【往期相关会议命中】");
-            foreach (var h in pastHits)
-                sb.AppendLine($"- 《{h.WindowTitle}》[{h.Speaker}] {h.Content}");
-        }
-        sb.AppendLine($"\n【问题】\n{question}");
-        var client = CreateLlmClient();
-        return await client.ReplyAsync(
-            "你是 Tally Meeting 本地会议知识助手。严格依据本场与往期记录回答，明确出处，不编造事实，使用简体中文。",
-            sb.ToString(),
-            1200,
-            _lifetime.Token);
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);
+        lifetime.Token.ThrowIfCancellationRequested();
+        if (hits.Any(hit => !_store.RevalidateInsight(hit))) throw new InvalidDataException();
+        return await CreateLlmClient().ReplyAsync(InsightQuestion.Prompt, InsightQuestion.Request(question, hits),
+            1600, lifetime.Token, allowFallback: false);
     }
 
     internal async Task ExtractFollowUpsAsync(string meeting)

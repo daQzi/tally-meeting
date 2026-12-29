@@ -112,6 +112,7 @@ public sealed partial class LocalMeetingStore : IDisposable
         {
             BackupBeforeFollowUpMigration();
             MigrateSchema();
+            PrepareInsights();
         }
         catch
         {

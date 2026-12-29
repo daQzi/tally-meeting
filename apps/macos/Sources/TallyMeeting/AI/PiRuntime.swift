@@ -37,6 +37,7 @@ enum PiRuntime {
         apiKey: String,
         images: [Data] = [],
         fast: Bool = false,
+        requireComplete: Bool = false,
         native: @Sendable (FusedCopilotPrompt) async throws -> String,
         emit: Emit
     ) async throws {
@@ -91,6 +92,7 @@ enum PiRuntime {
                 system: prompt.systemInstructions,
                 userPrompt: prompt.userPrompt,
                 images: images,
+                requireComplete: requireComplete,
                 emit: emit
             )
         } else {
@@ -102,6 +104,7 @@ enum PiRuntime {
                 userPrompt: prompt.userPrompt,
                 images: images,
                 fastLowThinking: fastLowThinking,
+                requireComplete: requireComplete,
                 emit: emit
             )
         }
@@ -164,6 +167,7 @@ enum PiRuntime {
         userPrompt: String,
         images: [Data],
         fastLowThinking: Bool,
+        requireComplete: Bool,
         emit: Emit
     ) async throws {
         var currentImages = images
@@ -214,6 +218,7 @@ enum PiRuntime {
                     apiKey: apiKey,
                     bodyData: bodyData,
                     usePinnedCloud: usePinnedCloud,
+                    requireComplete: requireComplete,
                     emit: { delta in
                         emittedAnyText = true
                         emit(delta)
@@ -235,6 +240,7 @@ enum PiRuntime {
         apiKey: String,
         bodyData: Data,
         usePinnedCloud: Bool,
+        requireComplete: Bool,
         emit: (String) -> Void
     ) async throws -> (text: String, toolCalls: [PendingToolCall]) {
         var req = URLRequest(url: endpointURL, timeoutInterval: 120)
@@ -291,9 +297,11 @@ enum PiRuntime {
             if usePinnedCloud, let credits = obj["credits_used"] as? Int, credits >= 0 {
                 creditsUsed = credits
             }
-            guard let choices = obj["choices"] as? [[String: Any]],
-                  let first = choices.first,
-                  let delta = first["delta"] as? [String: Any] else { continue }
+            guard let choices = obj["choices"] as? [[String: Any]], let first = choices.first else { continue }
+            if requireComplete, let reason = first["finish_reason"] as? String, reason != "stop" {
+                throw URLError(.badServerResponse)
+            }
+            guard let delta = first["delta"] as? [String: Any] else { continue }
 
             if let content = delta["content"] as? String, !content.isEmpty {
                 collectedText.append(content)
@@ -313,7 +321,7 @@ enum PiRuntime {
             }
         }
 
-        if usePinnedCloud && !completed { throw URLError(.networkConnectionLost) }
+        if (usePinnedCloud || requireComplete) && !completed { throw URLError(.networkConnectionLost) }
         if completed, let creditsUsed {
             await MainActor.run { MeetingCloudTransport.onCharge?(apiKey, creditsUsed) }
         }
@@ -368,6 +376,7 @@ enum PiRuntime {
         system: String,
         userPrompt: String,
         images: [Data],
+        requireComplete: Bool,
         emit: Emit
     ) async throws {
         var messages: [[String: Any]] = []
@@ -425,14 +434,20 @@ enum PiRuntime {
         }
 
         var emittedAnyText = false
+        var complete = false
         for try await rawLine in bytes.lines {
             try Task.checkCancellation()
             let trimmed = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
             guard trimmed.hasPrefix("data:") else { continue }
             let payload = trimmed.dropFirst(5).trimmingCharacters(in: .whitespaces)
             guard let data = payload.data(using: .utf8),
-                  let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-                  (obj["type"] as? String) == "content_block_delta",
+                  let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { continue }
+            if requireComplete, let type = obj["type"] as? String {
+                if type == "message_stop" { complete = true; break }
+                let delta = obj["delta"] as? [String: Any]
+                if type == "error" || delta?["stop_reason"] as? String == "max_tokens" { throw URLError(.badServerResponse) }
+            }
+            guard (obj["type"] as? String) == "content_block_delta",
                   let delta = obj["delta"] as? [String: Any],
                   (delta["type"] as? String) == "text_delta",
                   let text = delta["text"] as? String,
@@ -440,6 +455,7 @@ enum PiRuntime {
             emittedAnyText = true
             emit(text)
         }
+        if requireComplete && !complete { throw URLError(.networkConnectionLost) }
         guard emittedAnyText else { throw ReasoningRouterError.emptyResponse }
     }
 }

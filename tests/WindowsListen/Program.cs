@@ -100,3 +100,11 @@ Console.WriteLine("Windows Listen: speech, previews, templates, diff, RFC 6902 p
 await CloudTests.RunAsync();
 FollowUpTests.Run();
 MeetingCallTests.Run();
+InsightTests.Run();
+var selected = new InsightHit("id", "private-title", DateTimeOffset.UtcNow, "private-project", "private-series", "transcript", 123, 3.0, "visible");
+var payload = InsightQuestion.Request("question", [selected]);
+Check(payload.Contains("visible") && !payload.Contains("private-"), "Unselected meeting metadata was included");
+var citation = InsightQuestion.Parse("First [2], second [1]", 2);
+Check(citation.Where(p => p.Source.HasValue).Select(p => p.Source).SequenceEqual([1, 0]), "Citation mapping failed");
+foreach (var bad in new[] { "None", "Bad [0]", "Bad [3]", "One [1]\nNo source", "Bad [1] [invented]", "[1]", "Claim [1]\n[2]" })
+    Check(InsightQuestion.Parse(bad, 2).Count == 0, "Invalid citation accepted");

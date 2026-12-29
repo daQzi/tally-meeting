@@ -157,6 +157,12 @@ public partial class MeetingMainWindow
             content.Add(mine);
             content.Add(Caption(F("due") + " · " + item.Zone + "  " + item.DateHint));
             content.Add(date);
+            if (item.Mine && item.State == "open")
+            {
+                var blocked = new CheckBox { Content = I("blocked"), IsChecked = Notebook.IsBlocked(item.Id), Margin = new Thickness(0,8,0,6) };
+                blocked.Click += (_, _) => Notebook.SetBlocked(item.Id, blocked.IsChecked == true);
+                content.Add(blocked);
+            }
         }
         void Save(string state)
         {

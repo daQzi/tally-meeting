@@ -49,6 +49,7 @@ public enum MeetingMainSection: String, CaseIterable, Identifiable {
     case meetingAndQA
     case knowledgeAndHistory
     case followUps
+    case insights
     case settings
 
     public var id: String { rawValue }
@@ -58,6 +59,7 @@ public enum MeetingMainSection: String, CaseIterable, Identifiable {
         case .meetingAndQA: return "工作台"
         case .knowledgeAndHistory: return "历史与知识"
         case .followUps: return followText("title")
+        case .insights: return insightText("title")
         case .settings: return "设置"
         }
     }
@@ -67,6 +69,7 @@ public enum MeetingMainSection: String, CaseIterable, Identifiable {
         case .meetingAndQA: return "waveform.and.mic"
         case .knowledgeAndHistory: return "books.vertical"
         case .followUps: return "checklist"
+        case .insights: return "chart.bar.doc.horizontal"
         case .settings: return "gearshape"
         }
     }

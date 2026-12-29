@@ -854,8 +854,8 @@ struct SingleMeetingWorkspaceDetailView: View {
         isEditingTranscript = false
         editingRowID = nil
         renamingRowID = nil
-        if coordinator.requestedNoteSubtab == "followUps" {
-            activeSubtab = .followUps
+        if let requested = coordinator.requestedNoteSubtab, let tab = SingleMeetingSubtab(rawValue: requested) {
+            activeSubtab = tab
         } else if coordinator.highlightedLine != nil {
             activeSubtab = .transcript
         } else if session.summaryMarkdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

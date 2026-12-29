@@ -112,7 +112,7 @@ struct MeetingMainRootView: View {
 
     private var unifiedFlightDeckShell: some View {
         VStack(spacing: 0) {
-            ZStack {
+            HStack(spacing: 8) {
                 HStack(spacing: 8) {
                     // Traffic-light safe inset on left
                     Spacer().frame(width: 68)
@@ -124,8 +124,14 @@ struct MeetingMainRootView: View {
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(palette.homeInk)
                     }
-
-                    Spacer(minLength: 8)
+                }
+                Spacer(minLength: 4)
+                ViewThatFits(in: .horizontal) {
+                    sectionPicker(compact: false).fixedSize()
+                    sectionPicker(compact: true).fixedSize()
+                }
+                Spacer(minLength: 4)
+                HStack(spacing: 8) {
 
                     // Active recording status pill (click to open/expand HUD)
                     if appState.isListenActive {
@@ -191,43 +197,6 @@ struct MeetingMainRootView: View {
                     .buttonStyle(.plain)
                     .help(appState.isStealthEnabled ? "共享屏幕或录屏时自动隐藏浮窗（点击关闭）" : "当前允许录屏捕获浮窗（点击开启共享隐身）")
                 }
-
-                // Centered 3-tab recessed segmented switcher (identical rhythm to Tally Agent)
-                HStack(spacing: 2) {
-                    ForEach(MeetingMainSection.allCases) { section in
-                        let active = appState.selectedMainSection == section
-                        Button {
-                            appState.selectedMainSection = section
-                        } label: {
-                            HStack(spacing: 4) {
-                                Text(section.title)
-                                    .font(.system(size: 12, weight: active ? .semibold : .medium))
-                                if section == .meetingAndQA && appState.isListenActive {
-                                    Circle()
-                                        .fill(appState.isLiveQAActive ? paper.meetingAccent : paper.stateAlert)
-                                        .frame(width: 5.5, height: 5.5)
-                                }
-                            }
-                            .foregroundStyle(active ? palette.homeInk : palette.homeMuted)
-                            .padding(.horizontal, 12)
-                            .frame(height: 26)
-                            .background(
-                                active ? palette.homeSurface : Color.clear,
-                                in: RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            )
-                            .overlay {
-                                if active {
-                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                        .strokeBorder(palette.homeBorder, lineWidth: 0.6)
-                                }
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(2)
-                .background(palette.recessedBackground, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             }
             .padding(.horizontal, 14)
             .frame(height: 40)
@@ -240,6 +209,46 @@ struct MeetingMainRootView: View {
         }
     }
 
+    private func sectionPicker(compact: Bool) -> some View {
+        HStack(spacing: 2) {
+            ForEach(MeetingMainSection.allCases) { section in
+                let active = appState.selectedMainSection == section
+                Button {
+                    appState.selectedMainSection = section
+                } label: {
+                    HStack(spacing: 4) {
+                        if compact { Image(systemName: section.symbol) }
+                        else { Text(section.title).font(.system(size: 12, weight: active ? .semibold : .medium)) }
+                        if section == .meetingAndQA && appState.isListenActive {
+                            Circle()
+                                .fill(appState.isLiveQAActive ? paper.meetingAccent : paper.stateAlert)
+                                .frame(width: 5.5, height: 5.5)
+                        }
+                    }
+                    .foregroundStyle(active ? palette.homeInk : palette.homeMuted)
+                    .padding(.horizontal, 12)
+                    .frame(height: 26)
+                    .background(
+                        active ? palette.homeSurface : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    )
+                    .overlay {
+                        if active {
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .strokeBorder(palette.homeBorder, lineWidth: 0.6)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(section.title)
+                .accessibilityLabel(section.title)
+            }
+        }
+        .padding(2)
+        .background(palette.recessedBackground, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+    }
+
     @ViewBuilder
     private var detailContent: some View {
         switch appState.selectedMainSection {
@@ -247,6 +256,10 @@ struct MeetingMainRootView: View {
             MeetingAndQAHomeView(appState: appState, palette: palette)
         case .knowledgeAndHistory:
             MeetingKnowledgeHubView(appState: appState, palette: palette)
+        case .insights:
+            if let coordinator = appState.resolveListenHubCoordinator() {
+                MeetingInsightsView(appState: appState, coordinator: coordinator, palette: palette, paper: paper)
+            }
         case .followUps:
             if let coordinator = appState.resolveListenHubCoordinator() {
                 ScrollView {

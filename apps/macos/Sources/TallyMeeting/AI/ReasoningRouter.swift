@@ -46,10 +46,11 @@ public final class ReasoningRouter: Sendable {
         config: ListenSettingsConfig,
         apiKey: String,
         attachedImageJPEG: Data? = nil,
-        additionalImageJPEGs: [Data] = []
+        additionalImageJPEGs: [Data] = [],
+        requireComplete: Bool = false
     ) -> AsyncThrowingStream<String, Error> {
         streamPiAnswer(prompt: prompt, config: config, apiKey: apiKey, attachedImageJPEG: attachedImageJPEG,
-            additionalImageJPEGs: additionalImageJPEGs, fast: false)
+            additionalImageJPEGs: additionalImageJPEGs, fast: false, requireComplete: requireComplete)
     }
 
     private func streamPiAnswer(
@@ -58,7 +59,8 @@ public final class ReasoningRouter: Sendable {
         apiKey: String,
         attachedImageJPEG: Data?,
         additionalImageJPEGs: [Data],
-        fast: Bool
+        fast: Bool,
+        requireComplete: Bool = false
     ) -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
@@ -71,12 +73,12 @@ public final class ReasoningRouter: Sendable {
                         let images = [attachedImageJPEG].compactMap { $0 } + additionalImageJPEGs
                         do {
                             try await PiRuntime.run(prompt: prompt, config: config, apiKey: apiKey, images: images,
-                                fast: fast, native: self.appleAnswer) { delta in
+                                fast: fast, requireComplete: requireComplete, native: self.appleAnswer) { delta in
                                 continuation.yield(delta)
                             }
                         } catch {
                             try Task.checkCancellation()
-                            guard !fast, config.preferredProvider == .openAICompatible, config.fallbackProviderEnabled else { throw error }
+                            guard !requireComplete, !fast, config.preferredProvider == .openAICompatible, config.fallbackProviderEnabled else { throw error }
                             var local = config
                             local.preferredProvider = self.isAppleIntelligenceAvailable() ? .appleIntelligence : .ollama
                             try await PiRuntime.run(prompt: prompt, config: local, apiKey: "", images: images,
@@ -87,7 +89,8 @@ public final class ReasoningRouter: Sendable {
                     }
                     continuation.finish()
                 } catch is CancellationError {
-                    continuation.finish()
+                    if requireComplete { continuation.finish(throwing: CancellationError()) }
+                    else { continuation.finish() }
                 } catch {
                     continuation.finish(throwing: error)
                 }

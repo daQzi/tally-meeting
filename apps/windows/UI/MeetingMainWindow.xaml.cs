@@ -80,7 +80,7 @@ public partial class MeetingMainWindow : Window
             if (AiPanel.IsVisible && RefreshCreditsBtn.IsEnabled) _ = RefreshCreditsAsync();
         });
         _cloudAccount.StateChanged += () => Dispatcher.BeginInvoke(RefreshAccountUi);
-        Closed += (_, _) => { _transcribing?.Cancel(); StopCallMonitoring(); };
+        Closed += (_, _) => { CancelInsight(); _transcribing?.Cancel(); StopCallMonitoring(); };
 
         SourceInitialized += (_, _) =>
         {
@@ -153,7 +153,10 @@ public partial class MeetingMainWindow : Window
 
         TasksPanel.Visibility = section == "tasks" ? Visibility.Visible : Visibility.Collapsed;
         if (section == "tasks") OpenFollowUps();
-        foreach (var btn in new[] { NavListenBtn, NavHistoryBtn, NavTasksBtn, NavSpeechBtn, NavAiBtn, NavAccountBtn })
+        CancelInsight();
+        InsightsPanel.Visibility = section == "insights" ? Visibility.Visible : Visibility.Collapsed;
+        if (section == "insights") OpenInsights();
+        foreach (var btn in new[] { NavListenBtn, NavHistoryBtn, NavTasksBtn, NavInsightsBtn, NavSpeechBtn, NavAiBtn, NavAccountBtn })
         {
             var active = string.Equals(btn.Tag?.ToString(), section, StringComparison.OrdinalIgnoreCase);
             FluidAttachedProps.SetIsActive(btn, active);
@@ -217,6 +220,12 @@ public partial class MeetingMainWindow : Window
     private void RefreshAccountUi()
     {
         var showGate = _cloudAccount.RequiresLoginGate;
+        if (showGate || _insightOwner != _cloudAccount.User?.Id || _renderedScope != _listenEngine.ConsentScope)
+        {
+            _insightOwner = _cloudAccount.User?.Id;
+            CancelInsight();
+            if (InsightsPanel.IsVisible) OpenInsights();
+        }
         if (showGate) ResetCallMonitoring();
         CloudLoginGate.Visibility = showGate ? Visibility.Visible : Visibility.Collapsed;
         TopNavigationBar.IsEnabled = !showGate;
@@ -657,7 +666,6 @@ public partial class MeetingMainWindow : Window
         _selectedSessionId = sessionId;
         _pendingProposalId = null;
         ProposalBanner.Visibility = Visibility.Collapsed;
-        HistoryChatAnswerText.Visibility = Visibility.Collapsed;
 
         if (string.IsNullOrWhiteSpace(sessionId))
         {
@@ -910,20 +918,15 @@ public partial class MeetingMainWindow : Window
         finally { TermCorrectBtn.IsEnabled = true; }
     }
 
-    private async void OnAskHistoryChatClicked(object sender, RoutedEventArgs e)
+    private void OnAskHistoryChatClicked(object sender, RoutedEventArgs e)
     {
-        if (string.IsNullOrWhiteSpace(_selectedSessionId)) return;
-        var q = HistoryChatInputBox.Text.Trim();
-        if (q.Length == 0) return;
-        HistoryChatInputBox.Clear();
-        HistoryChatAnswerText.Text = "正在检索本场与往期记录…";
-        HistoryChatAnswerText.Visibility = Visibility.Visible;
-        try
-        {
-            var ans = await _listenEngine.AskAboutHistorySessionAsync(_selectedSessionId, q);
-            HistoryChatAnswerText.Text = ans;
-        }
-        catch (Exception ex) { HistoryChatAnswerText.Text = $"提问失败：{ex.Message}"; }
+        var question = HistoryChatInputBox.Text.Trim();
+        SwitchSection("insights");
+        InsightInput.Text = question;
+        InsightKeyword.Text = question.Length <= 128 ? question : "";
+        RunInsights();
+        InsightKeyword.Focus();
+        InsightKeyword.SelectAll();
     }
 
     private void OnApplyProposalClicked(object sender, RoutedEventArgs e)

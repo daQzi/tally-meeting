@@ -17,6 +17,9 @@
     <Compile Include="../../apps/windows/Services/CloudWavTranscriber.cs" />
     <Compile Include="../../apps/windows/Services/LocalMeetingStore.cs" />
     <Compile Include="../../apps/windows/Services/MeetingFollowUps.cs" />
+    <Compile Include="../../apps/windows/Services/MeetingInsights.cs" />
+    <Compile Include="../../apps/windows/Services/InsightQuestion.cs" />
+    <None Include="../fixtures/meeting-insights.json" Link="meeting-insights.json" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../../apps/windows/Services/FollowUpExtraction.cs" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.11" />
     <None Include="../fixtures/meeting-followups.json" Link="meeting-followups.json" CopyToOutputDirectory="PreserveNewest" />

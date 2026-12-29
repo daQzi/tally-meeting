@@ -148,7 +148,7 @@ extension LocalKnowledgeFTSStore {
         try lock.withLock { try listLocked(sessionID: sessionID).filter { $0.status != .ignored } }
     }
 
-    private func listLocked(sessionID: String? = nil) throws -> [MeetingFollowUp] {
+    func listLocked(sessionID: String? = nil) throws -> [MeetingFollowUp] {
         let sql = """
             SELECT f.data FROM meeting_followups f LEFT JOIN meeting_sessions s ON f.session_id=s.id
             WHERE (f.session_id='' OR (s.id IS NOT NULL AND s.deleted_at IS NULL))
@@ -224,7 +224,21 @@ extension LocalKnowledgeFTSStore {
                 next = active.first { $0.id == id }?.supersedes
             }
         }
-        item.updatedAt = Date()
+        let now = Date()
+        if item.status == .done {
+            if let current, current.status == .done {
+                item.completedAt = current.completedAt
+                if current.completedAt == nil { item.legacyCompletionDate = current.legacyCompletionDate ?? current.updatedAt }
+            } else {
+                item.completedAt = now
+                item.legacyCompletionDate = nil
+            }
+        } else {
+            item.completedAt = nil
+            item.legacyCompletionDate = nil
+        }
+        if item.status != .open { item.isBlocked = false }
+        item.updatedAt = now
         if current == nil && item.status != .candidate {
             item.candidateKey = MeetingFollowUp.key(kind: item.kind, title: item.title, sources: item.sources)
             if item.sources.isEmpty { item.candidateKey += item.id }
@@ -253,6 +267,9 @@ extension LocalKnowledgeFTSStore {
             for var item in try followRows("SELECT data FROM meeting_followups WHERE session_id=?", [sessionID], {
                 try JSONDecoder().decode(MeetingFollowUp.self, from: Data(columnText($0, 0).utf8))
             }) where item.kind == .task && [.open, .done].contains(item.status) {
+                if item.status == .done && item.completedAt == nil && item.legacyCompletionDate == nil {
+                    item.legacyCompletionDate = item.updatedAt
+                }
                 item.sessionID = ""
                 item.sources = []
                 item.dateHint = ""

@@ -28,6 +28,12 @@ Tally Meeting 是独立的桌面会议助手。分别采集麦克风和系统声
 
 托管设置中的「最近用量」只显示当前账号最近 20 条记录。同一次实时会议的两轨合并显示；导入文件可能包含多个独立计费的分片。已释放的预占不计入实扣。
 
+## 会议洞察
+
+按关键词查找标题、手记、纪要和转写，可按项目、系列和本地日期缩小范围。模型只接收经你预览和确认的片段及问题，最多 12 段。提交前后会复核来源；回答中的数字可定位原文。引用编号校验不能替代人工核实结论。
+
+「决策变化」以已确认的决定和手动替代关系为准。「个人周报」按本地周一至周日汇总本人已确认的任务。可以标记受阻、切换周次和导出 Markdown，旧数据缺少完成时间时会注明使用更新时间。打开周报即可生成，无需配置 AI。见[双端验收清单](docs/meeting-0.5-checklist.md)。
+
 ## Build and test
 
 Clone this repository alone. The SwiftPM and WPF libraries are included. Python 3.11+ verifies the catalogs and pinned sources.

@@ -49,7 +49,7 @@ public sealed class NativeLlmClient
     }
 
     public async Task<string> ReplyAsync(string systemPrompt, string userPrompt, int maxTokens, CancellationToken ct,
-        Action<string>? update = null)
+        Action<string>? update = null, bool allowFallback = true)
     {
         if (_managed != null)
         {
@@ -66,7 +66,7 @@ public sealed class NativeLlmClient
             {
                 var canRetry = ex is HttpRequestException { StatusCode: System.Net.HttpStatusCode.Forbidden
                     or System.Net.HttpStatusCode.TooManyRequests or System.Net.HttpStatusCode.ServiceUnavailable };
-                if (!canRetry || emitted || !_managed.IsCurrent || (_model.Provider != "ollama" && string.IsNullOrEmpty(_apiKey)))
+                if (!allowFallback || !canRetry || emitted || !_managed.IsCurrent || (_model.Provider != "ollama" && string.IsNullOrEmpty(_apiKey)))
                     throw new InvalidOperationException(L10nService.Instance["managed.unavailable"], ex);
                 // Only definitive rejections can go to the user's configured fallback provider.
             }

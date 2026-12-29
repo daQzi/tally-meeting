@@ -28,6 +28,7 @@ struct FollowUpEditor: View {
                 HStack {
                     TextField(followText("owner"), text: $item.owner)
                     Toggle(followText("mine"), isOn: $item.mine)
+                    if item.status == .open { Toggle(insightText("blocked"), isOn: $item.isBlocked) }
                 }
                 HStack {
                     Toggle(followText("due"), isOn: Binding(get: { !item.dueDay.isEmpty }, set: { enabled in

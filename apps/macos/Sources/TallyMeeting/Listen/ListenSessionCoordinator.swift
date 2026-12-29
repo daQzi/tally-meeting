@@ -1213,7 +1213,7 @@ public final class ListenSessionCoordinator {
         else if let id = selectedPastSessionID { loadLines(id: id, offset: lineOffset) }
     }
 
-    internal func loadLines(id: String, offset: Int = 0, hit: PastMeetingHit? = nil) {
+    internal func loadLines(id: String, offset: Int = 0, hit: PastMeetingHit? = nil, requestedTab: String? = nil) {
         historyError = nil
         lineGeneration += 1
         let generation = lineGeneration
@@ -1249,6 +1249,7 @@ public final class ListenSessionCoordinator {
                 self.moreLines = rows.count > 250
                 self.selectedPastSessionTranscripts = Array(rows.prefix(250))
                 self.highlightedLine = index.flatMap { rows.indices.contains($0) ? rows[$0].id : nil }
+                if let requestedTab { self.requestedNoteSubtab = requestedTab }
                 self.pendingProposals = proposals
             } catch { self.historyError = error.localizedDescription }
         }

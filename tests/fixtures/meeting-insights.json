@@ -1,0 +1,166 @@
+{
+  "meetings": [
+    {
+      "id": "s01", "title": "项目周会", "project": "星河", "series": "退款例会", "day": "2027-01-04", "deleted": false,
+      "lines": [
+        {"text": "我周五前补齐退款接口测试。", "track": "mic", "ms": 1200},
+        {"text": "决定分批上线，首批开放一成流量。", "track": "window", "ms": 4800}
+      ]
+    },
+    {
+      "id": "s02", "title": "项目周会", "project": "星河试点", "series": "试点例会", "day": "2027-01-04", "deleted": false,
+      "lines": [
+        {"text": "本周只验证退款接口，不处理扣款。", "track": "window", "ms": 1300},
+        {"text": "试点决定统一上线。", "track": "mic", "ms": 5150}
+      ]
+    },
+    {
+      "id": "s03", "title": "接口评审", "project": "星河", "series": "退款例会专项", "day": "2027-01-05", "deleted": false,
+      "lines": [
+        {"text": "退款接口缺少重试标识。", "track": "mic", "ms": 1400},
+        {"text": "我来补 API 文档和示例。", "track": "window", "ms": 5500}
+      ]
+    },
+    {
+      "id": "s04", "title": "财务例会", "project": "晨桥", "series": "核算周会", "day": "2027-01-06", "deleted": false,
+      "lines": [
+        {"text": "含税金额按行计算。", "track": "window", "ms": 1500},
+        {"text": "我把发票模板发给测试组。", "track": "mic", "ms": 5850}
+      ]
+    },
+    {
+      "id": "s05", "title": "发布评审", "project": "星河", "series": "发布评审组", "day": "2027-01-07", "deleted": false,
+      "lines": [
+        {"text": "联调暂定一月十二日。", "track": "mic", "ms": 1600},
+        {"text": "上线窗口还没确定。", "track": "window", "ms": 6200}
+      ]
+    },
+    {
+      "id": "s06", "title": "性能复盘", "project": "星河试点", "series": "试点专项", "day": "2027-01-08", "deleted": false,
+      "lines": [
+        {"text": "网关的 P95 超过两秒。", "track": "window", "ms": 1700},
+        {"text": "我周一检查缓存命中率。", "track": "mic", "ms": 6550}
+      ]
+    },
+    {
+      "id": "s07", "title": "项目周会", "project": "星河", "series": "退款例会", "day": "2027-01-11", "deleted": false,
+      "lines": [
+        {"text": "退款接口测试已补齐。", "track": "mic", "ms": 1800},
+        {"text": "取消分批上线，改为统一上线。", "track": "window", "ms": 6900}
+      ]
+    },
+    {
+      "id": "s08", "title": "项目周会", "project": "星河试点", "series": "试点例会", "day": "2027-01-11", "deleted": false,
+      "lines": [
+        {"text": "已确认试点回滚方案。", "track": "window", "ms": 1900},
+        {"text": "API 文档先沿用旧版。", "track": "mic", "ms": 7250}
+      ]
+    },
+    {
+      "id": "s09", "title": "发布评审", "project": "星河", "series": "发布评审组", "day": "2027-01-12", "deleted": false,
+      "lines": [
+        {"text": "联调改期到一月十五日。", "track": "mic", "ms": 2000},
+        {"text": "等待演示环境恢复。", "track": "window", "ms": 7600}
+      ]
+    },
+    {
+      "id": "s10", "title": "财务例会", "project": "晨桥", "series": "核算周会", "day": "2027-01-13", "deleted": false,
+      "lines": [
+        {"text": "税额差异来自舍入规则。", "track": "window", "ms": 2100},
+        {"text": "决定先冻结发票模板。", "track": "mic", "ms": 7950}
+      ]
+    },
+    {
+      "id": "s11", "title": "性能复盘", "project": "星河试点", "series": "试点专项", "day": "2027-01-14", "deleted": false,
+      "lines": [
+        {"text": "调整缓存后，P95 降到八百毫秒。", "track": "mic", "ms": 2200},
+        {"text": "我会继续观察一周。", "track": "window", "ms": 8300}
+      ]
+    },
+    {
+      "id": "s12", "title": "发布评审", "project": "星河", "series": "发布评审组", "day": "2027-01-15", "deleted": false,
+      "lines": [
+        {"text": "联调已完成，回滚演练还在进行。", "track": "window", "ms": 2300},
+        {"text": "我下周整理演练记录。", "track": "mic", "ms": 8650}
+      ]
+    },
+    {
+      "id": "s13", "title": "项目周会", "project": "星河", "series": "退款例会", "day": "2027-01-18", "deleted": false,
+      "lines": [
+        {"text": "统一上线已取消，恢复分批上线。", "track": "mic", "ms": 2400},
+        {"text": "我来更新部署清单。", "track": "window", "ms": 9000}
+      ]
+    },
+    {
+      "id": "s14", "title": "项目周会", "project": "星河试点", "series": "试点例会", "day": "2027-01-18", "deleted": false,
+      "lines": [
+        {"text": "退款接口仍在灰度验证。", "track": "window", "ms": 2500},
+        {"text": "先保留旧入口。", "track": "mic", "ms": 9350}
+      ]
+    },
+    {
+      "id": "s15", "title": "数据巡检", "project": "晨桥", "series": "核算专项", "day": "2027-01-19", "deleted": false,
+      "lines": [
+        {"text": "我完成了免税订单核对。", "track": "mic", "ms": 2600},
+        {"text": "CSV 导出还缺币种字段。", "track": "window", "ms": 9700}
+      ]
+    },
+    {
+      "id": "s16", "title": "财务例会", "project": "晨桥", "series": "核算周会", "day": "2027-01-20", "deleted": false,
+      "lines": [
+        {"text": "新发票模板已通过评审。", "track": "window", "ms": 2700},
+        {"text": "CSV 导出改期到月底。", "track": "mic", "ms": 10050}
+      ]
+    },
+    {
+      "id": "s17", "title": "接口评审", "project": "星河", "series": "退款例会专项", "day": "2027-01-21", "deleted": false,
+      "lines": [
+        {"text": "API 文档已经更新。", "track": "mic", "ms": 2800},
+        {"text": "退款接口增加幂等校验。", "track": "window", "ms": 10400}
+      ]
+    },
+    {
+      "id": "s18", "title": "项目周会", "project": "星河", "series": "退款例会", "day": "2027-01-25", "deleted": false,
+      "lines": [
+        {"text": "幂等校验通过回归测试。", "track": "window", "ms": 2900},
+        {"text": "分批上线已完成。", "track": "mic", "ms": 10750}
+      ]
+    },
+    {
+      "id": "s19", "title": "项目周会", "project": "星河", "series": "退款例会", "day": "2027-01-25", "deleted": true,
+      "lines": [
+        {"text": "退款接口改用废弃分支。", "track": "mic", "ms": 3000},
+        {"text": "撤销分批上线，改为全量发布。", "track": "window", "ms": 11100}
+      ]
+    },
+    {
+      "id": "s20", "title": "读书会", "project": "晴窗", "series": "周末活动", "day": "2027-01-30", "deleted": false,
+      "lines": [
+        {"text": "我带了两本天文图册。", "track": "window", "ms": 3100},
+        {"text": "下次讨论月食的成因。", "track": "mic", "ms": 11450}
+      ]
+    }
+  ],
+  "queries": [
+    {"query": "退款接口", "expected": ["s01", "s02", "s03", "s07", "s14", "s17"]},
+    {"query": "退款接口", "project": "星河", "expected": ["s01", "s03", "s07", "s17"]},
+    {"query": "退款接口", "series": "退款例会", "expected": ["s01", "s07"]},
+    {"query": "退款接口", "project": "星河试点", "from": "2027-01-18", "through": "2027-01-18", "expected": ["s14"]},
+    {"query": "分批上线", "expected": ["s01", "s07", "s13", "s18"]},
+    {"query": "统一上线", "project": "星河", "expected": ["s07", "s13"]},
+    {"query": "联调", "expected": ["s05", "s09", "s12"]},
+    {"query": "改期", "expected": ["s09", "s16"]},
+    {"query": "联调", "from": "2027-01-12", "through": "2027-01-15", "expected": ["s09", "s12"]},
+    {"query": "税", "expected": ["s04", "s10", "s15"]},
+    {"query": "发票", "series": "核算周会", "through": "2027-01-13", "expected": ["s04", "s10"]},
+    {"query": "API", "expected": ["s03", "s08", "s17"]},
+    {"query": "P95", "from": "2027-01-14", "expected": ["s11"]},
+    {"query": "缓存", "expected": ["s06", "s11"]},
+    {"query": "CSV", "project": "晨桥", "expected": ["s15", "s16"]},
+    {"query": "回滚", "expected": ["s08", "s12"]},
+    {"query": "幂等", "project": "星河", "series": "退款例会", "expected": ["s18"]},
+    {"query": "月食", "expected": ["s20"]},
+    {"query": "废弃分支", "expected": []},
+    {"query": "改期", "project": "星河试点", "expected": []}
+  ]
+}

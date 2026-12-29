@@ -32,6 +32,13 @@ public struct MeetingFollowUp: Codable, Sendable, Equatable, Identifiable {
     public var supersedes: String?
     public internal(set) var createdAt: Date
     public internal(set) var updatedAt: Date
+    public internal(set) var completedAt: Date?
+    public internal(set) var legacyCompletionDate: Date?
+    private var blocked: Bool?
+    public var isBlocked: Bool {
+        get { kind == .task && status == .open && blocked == true }
+        set { blocked = newValue }
+    }
     // Stable across human edits and later re-extraction of the same quote.
     var candidateKey: String
 

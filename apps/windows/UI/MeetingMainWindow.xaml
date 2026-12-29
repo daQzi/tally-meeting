@@ -29,20 +29,22 @@
                 <Border HorizontalAlignment="Center" VerticalAlignment="Center"
                         Background="{DynamicResource DpRecessedBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
                         BorderThickness="1" CornerRadius="10" Padding="3">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <Button x:Name="NavListenBtn" Tag="listen" Click="OnNavClicked" Content="工作台"
                                 Style="{StaticResource FluidGhostButtonStyle}" Padding="12,4" Margin="0,0,2,0" />
                         <Button x:Name="NavHistoryBtn" Tag="history" Click="OnNavClicked" Content="会议与笔记"
                                 Style="{StaticResource FluidGhostButtonStyle}" Padding="12,4" Margin="0,0,2,0" />
                         <Button x:Name="NavTasksBtn" Tag="tasks" Click="OnNavClicked" Content="{Binding [followup.title], Source={x:Static svc:L10nService.Instance}}"
                                 Style="{StaticResource FluidGhostButtonStyle}" Padding="9,4" Margin="0,0,2,0" />
+                        <Button x:Name="NavInsightsBtn" Tag="insights" Click="OnNavClicked" Content="{Binding [insights.title], Source={x:Static svc:L10nService.Instance}}"
+                                Style="{StaticResource FluidGhostButtonStyle}" Padding="8,4" Margin="0,0,2,0" />
                         <Button x:Name="NavSpeechBtn" Tag="speech" Click="OnNavClicked" Content="本地语音"
                                 Style="{StaticResource FluidGhostButtonStyle}" Padding="12,4" Margin="0,0,2,0" />
                         <Button x:Name="NavAiBtn" Tag="ai" Click="OnNavClicked" Content="AI 模型"
                                 Style="{StaticResource FluidGhostButtonStyle}" Padding="12,4" Margin="0,0,2,0" />
                         <Button x:Name="NavAccountBtn" Tag="account" Click="OnNavClicked" Content="设置与账号"
                                 Style="{StaticResource FluidGhostButtonStyle}" Padding="12,4" />
-                    </StackPanel>
+                    </WrapPanel>
                 </Border>
             </DockPanel>
         </Border>
@@ -51,6 +53,43 @@
         <Rectangle Grid.Row="1" Fill="{DynamicResource DpSkyBrush}" IsHitTestVisible="False" />
 
         <Grid x:Name="MainContent" Grid.Row="1" Margin="20,18">
+            <DockPanel x:Name="InsightsPanel" Visibility="Collapsed">
+                <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                    <ComboBox x:Name="InsightMode" MinWidth="145" Margin="0,0,10,5" SelectionChanged="OnInsightScope" />
+                    <ComboBox x:Name="InsightProject" Width="190" Margin="0,0,10,5" SelectionChanged="OnInsightScope" />
+                    <ComboBox x:Name="InsightSeries" Width="190" Margin="0,0,10,5" SelectionChanged="OnInsightScope" />
+                    <Button Content="{Binding [insights.clear], Source={x:Static svc:L10nService.Instance}}" Style="{StaticResource FluidGhostButtonStyle}" Click="OnClearInsights" Padding="10,5" />
+                </WrapPanel>
+                <WrapPanel x:Name="InsightCriteria" DockPanel.Dock="Top" Margin="0,0,0,8">
+                    <TextBlock Text="{Binding [insights.keywords], Source={x:Static svc:L10nService.Instance}}" VerticalAlignment="Center" />
+                    <TextBox x:Name="InsightKeyword" Width="170" Padding="8,5" Margin="6,0,10,4" MaxLength="128" TextChanged="OnInsightCriteria" KeyDown="OnInsightKey" />
+                    <TextBlock Text="{Binding [insights.from], Source={x:Static svc:L10nService.Instance}}" VerticalAlignment="Center" />
+                    <DatePicker x:Name="InsightFrom" SelectedDateChanged="OnInsightCriteria" Margin="5,0,10,4" />
+                    <TextBlock Text="{Binding [insights.through], Source={x:Static svc:L10nService.Instance}}" VerticalAlignment="Center" />
+                    <DatePicker x:Name="InsightThrough" SelectedDateChanged="OnInsightCriteria" Margin="5,0,10,4" />
+                    <Button Content="{Binding [insights.search], Source={x:Static svc:L10nService.Instance}}" Click="OnInsightSearch" Style="{StaticResource FluidPrimaryButtonStyle}" Padding="12,5" />
+                </WrapPanel>
+                <WrapPanel x:Name="WeekTools" DockPanel.Dock="Top" Margin="0,0,0,8">
+                    <Button Click="OnWeekChange" Tag="-1" Content="{Binding [insights.previous], Source={x:Static svc:L10nService.Instance}}" Style="{StaticResource FluidGhostButtonStyle}" />
+                    <Button Click="OnWeekChange" Tag="0" Content="{Binding [insights.current], Source={x:Static svc:L10nService.Instance}}" Style="{StaticResource FluidGhostButtonStyle}" />
+                    <Button Click="OnWeekChange" Tag="1" Content="{Binding [insights.next], Source={x:Static svc:L10nService.Instance}}" Style="{StaticResource FluidGhostButtonStyle}" />
+                    <Button Click="OnExportWeek" Content="{Binding [insights.export], Source={x:Static svc:L10nService.Instance}}" Style="{StaticResource FluidPrimaryButtonStyle}" Margin="10,0,0,4" />
+                </WrapPanel>
+                <TextBlock x:Name="InsightStatus" DockPanel.Dock="Bottom" TextWrapping="Wrap" Foreground="{DynamicResource DpMutedBrush}" Margin="0,6,0,0" />
+                <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="1*"/><ColumnDefinition x:Name="InsightDetailWidth" Width="1*"/></Grid.ColumnDefinitions>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" x:Name="InsightScroller"><StackPanel x:Name="InsightResults" Margin="0,0,12,0" /></ScrollViewer>
+                    <DockPanel Grid.Column="1" x:Name="InsightQA" Margin="8,0,0,0">
+                        <TextBlock DockPanel.Dock="Top" Text="{Binding [insights.question], Source={x:Static svc:L10nService.Instance}}" FontWeight="SemiBold" />
+                        <TextBox DockPanel.Dock="Top" x:Name="InsightInput" TextWrapping="Wrap" AcceptsReturn="True" MaxLength="2000" MinHeight="62" MaxHeight="104" VerticalScrollBarVisibility="Auto" Margin="0,6,0,6" Padding="8" TextChanged="OnQuestionChanged" />
+                        <WrapPanel DockPanel.Dock="Top">
+                            <Button x:Name="InsightSend" Click="OnInsightSend" Style="{StaticResource FluidPrimaryButtonStyle}" Padding="12,6" />
+                            <Button x:Name="InsightCancel" Click="OnCancelQuestion" Content="{Binding [common.cancel], Source={x:Static svc:L10nService.Instance}}" Style="{StaticResource FluidGhostButtonStyle}" Margin="6,0,0,0" />
+                        </WrapPanel>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="InsightAnswer" Margin="0,6,6,0" /></ScrollViewer>
+                    </DockPanel>
+                </Grid>
+            </DockPanel>
             <Grid x:Name="TasksPanel" Visibility="Collapsed">
                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                 <WrapPanel Margin="0,0,0,10">
@@ -322,10 +361,8 @@
 
                             <!-- Bottom Contextual Chat Bar -->
                             <StackPanel Grid.Row="4" Margin="0,10,0,0">
-                                <TextBlock x:Name="HistoryChatAnswerText" Visibility="Collapsed" TextWrapping="Wrap" FontSize="12"
-                                           Foreground="{DynamicResource DpInkBrush}" Margin="0,0,0,6" />
                                 <DockPanel>
-                                    <Button DockPanel.Dock="Right" Content="提问" Click="OnAskHistoryChatClicked"
+                                    <Button DockPanel.Dock="Right" Content="{Binding [insights.ask], Source={x:Static svc:L10nService.Instance}}" Click="OnAskHistoryChatClicked"
                                             Style="{StaticResource FluidPrimaryButtonStyle}" Padding="12,5" Margin="8,0,0,0" />
                                     <TextBox x:Name="HistoryChatInputBox" Padding="9,6"
                                              ToolTip="围绕当前会议与往期历史提问" />

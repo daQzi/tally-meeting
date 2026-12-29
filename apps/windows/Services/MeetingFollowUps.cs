@@ -51,11 +51,14 @@ public sealed partial class LocalMeetingStore
     {
         if (DatabasePath == ":memory:") return;
         using var query = FollowCommand(null, """
-            SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='meeting_sessions')
-               AND NOT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='meeting_followups');
+            SELECT CASE
+                WHEN NOT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='meeting_sessions') THEN NULL
+                WHEN NOT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='meeting_followups') THEN '.before-followups.sqlite'
+                WHEN NOT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='meeting_task_status') THEN '.before-insights.sqlite'
+            END;
             """);
-        if ((long)query.ExecuteScalar()! == 0) return;
-        var backup = DatabasePath + ".before-followups.sqlite";
+        if (query.ExecuteScalar() is not string suffix) return;
+        var backup = DatabasePath + suffix;
         if (File.Exists(backup)) return;
         var stage = backup + "." + Guid.NewGuid().ToString("N");
         try

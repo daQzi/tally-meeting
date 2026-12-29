@@ -3,7 +3,7 @@ import Foundation
 /// 本地 CLI 与零端口 Stdio MCP 协议核心路由器（驻留于 `TallyMeetingCore`，便于单测直接覆盖全部命令与 JSON-RPC 往返）。
 /// 绝不开启任何网络监听端口；默认只读读取本地 SQLite，写操作仅限创建/拒绝待审阅 Proposal（绝不静默修改会议原文）。
 public enum MeetingCLIAndMCPCore {
-    public static let cliVersion = "0.4.1"
+    public static let cliVersion = "0.5.0"
 
     public static func defaultMeetingDatabaseURL() -> URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first

@@ -153,6 +153,7 @@ struct FollowUpBoard: View {
                 Text(item.title).font(.system(size: 13, weight: .medium))
                     .strikethrough(item.status == .done || replaced).textSelection(.enabled)
                 let info = [decision ? followText(replaced ? "superseded" : "decisions") : item.owner,
+                            item.isBlocked && item.status == .open ? insightText("blocked") : "",
                             item.dueDay.isEmpty ? item.dateHint : item.dueDay,
                             session == nil ? live.first { $0.id == item.sessionID }.map(label) ?? "" : ""]
                 Text(info.filter { !$0.isEmpty }.joined(separator: " · "))
