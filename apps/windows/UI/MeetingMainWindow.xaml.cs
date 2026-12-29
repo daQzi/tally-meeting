@@ -259,7 +259,7 @@ public partial class MeetingMainWindow : Window
             var body = latestCard.IsStreaming ? "正在生成实时要点…" : latestCard.MarkdownAnswer;
             var markdown = $"### {latestCard.QuestionSummary}\n\n{body}";
             ListenPreviewHost.Children.Clear();
-            ListenPreviewHost.Children.Add(DingPin.Windows.UI.Controls.MarkdownBlockRenderer.Render(markdown, fontSize: 12.5));
+            ListenPreviewHost.Children.Add(DingPin.Windows.UI.Controls.MarkdownBlockRenderer.Build(markdown, fontSize: 12.5));
         }
         else if (snap.RecentEntries.Count > 0)
         {
