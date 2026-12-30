@@ -2,6 +2,7 @@ import AppKit
 import Darwin
 import SwiftUI
 import TallyMeetingCore
+import TallySharedCore
 import TallySharedUI
 
 @MainActor
@@ -116,6 +117,12 @@ struct TallyMeetingApp: App {
                     delegate.appState.toggleDualLineListen(modeID: "interview")
                 }
                 Divider()
+                if !delegate.appState.requiresLogin {
+                    Button(L10n.tr("record.permission", default: "授权当前录音所需权限")) {
+                        delegate.showMainWindow(section: .meetingAndQA, settingsSection: nil)
+                        delegate.appState.openPermissionGuide()
+                    }
+                }
                 Button("设置…") {
                     delegate.showMainWindow(section: .settings, settingsSection: .aiModel)
                 }

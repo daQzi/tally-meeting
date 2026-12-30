@@ -266,6 +266,8 @@
   "record.idle": "靜音逾時，錄音已停止",
   "record.listening": "正在錄音",
   "record.mic": "同時錄製麥克風",
+  "record.micHint": "若要錄下自己的聲音，請在 Windows 的麥克風設定中允許桌面應用程式存取麥克風。只錄系統聲音時，可以關閉麥克風。",
+  "record.micSettings": "開啟麥克風設定",
   "record.missing": "找不到這場會議",
   "record.more": "更多",
   "record.new": "開始新會議",

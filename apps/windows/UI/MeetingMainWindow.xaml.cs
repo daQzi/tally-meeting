@@ -90,6 +90,12 @@ public partial class MeetingMainWindow : Window
 #endif
 
         _listenEngine.StateChanged += () => Dispatcher.BeginInvoke(RefreshListenUi);
+        _listenEngine.MicrophoneAccessDenied += () => Dispatcher.BeginInvoke(() =>
+        {
+            _settings.Current.MicrophoneGuideDismissed = false;
+            _settings.Save();
+            RefreshMicGuide();
+        });
         _listenEngine.HistoryChanged += () => Dispatcher.BeginInvoke(RefreshHistoryList);
         #if TALLY_OFFICIAL
         _listenEngine.Charged += (scope, model, amount) => Dispatcher.BeginInvoke(() =>
@@ -280,6 +286,7 @@ public partial class MeetingMainWindow : Window
         CloudLoginGate.Visibility = showGate ? Visibility.Visible : Visibility.Collapsed;
         TopNavigationBar.IsEnabled = !showGate;
         MainContent.IsEnabled = !showGate;
+        RefreshMicGuide();
 
         var name = _cloudAccount.User?.DisplayName ?? _cloudAccount.User?.Identifier ?? "未登录";
         AccountTitleText.Text = _cloudAccount.IsAuthenticated ? name : "本地离线模式（未登录云端）";
@@ -345,6 +352,7 @@ public partial class MeetingMainWindow : Window
         StartLiveQaBtn.IsEnabled = !busy && !paused && !installing;
         IncludeMicCheck.IsEnabled = !busy;
         IncludeMicCheck.Content = RecordText("mic");
+        RefreshMicGuide();
         ResumeRecentBtn.Content = ResumeSelectedBtn.Content = RecordText("append");
         ResumeRecentBtn.Visibility = _recentId != null && !busy && !paused ? Visibility.Visible : Visibility.Collapsed;
         ResumeSelectedBtn.IsEnabled = !busy && !paused && !installing;
@@ -640,7 +648,38 @@ public partial class MeetingMainWindow : Window
         _settings.Current.RetainLocalAudioRecording = RetainAudioCheck.IsChecked == true;
         _settings.Current.AutoExportMarkdownOnSummary = AutoExportMdCheck.IsChecked == true;
         _settings.Current.IncludeMicrophone = IncludeMicCheck.IsChecked == true;
+        RefreshMicGuide();
         _settings.Save();
+    }
+
+    private void RefreshMicGuide()
+    {
+        var settings = _settings.Current;
+        MicGuide.Visibility = !RequiresLogin && settings.IncludeMicrophone && !settings.MicrophoneGuideDismissed
+            ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnDismissMicGuide(object sender, RoutedEventArgs e)
+    {
+        _settings.Current.MicrophoneGuideDismissed = true;
+        _settings.Save();
+        RefreshMicGuide();
+    }
+
+    private void OnMicrophoneSettings(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:privacy-microphone")
+            {
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            MessageBox.Show(this, RecordText("micHint") + Environment.NewLine + ex.Message, Title,
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     private void OnSaveSelfSpeakerClicked(object sender, RoutedEventArgs e)

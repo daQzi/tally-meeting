@@ -266,6 +266,8 @@
   "record.idle": "Detenido por silencio",
   "record.listening": "Grabando",
   "record.mic": "Incluir micrófono",
+  "record.micHint": "Para grabar tu voz, permite que las aplicaciones de escritorio usen el micrófono en la configuración de Windows. Si solo quieres grabar el audio del sistema, apaga el micrófono.",
+  "record.micSettings": "Abrir la configuración del micrófono",
   "record.missing": "Reunión no encontrada",
   "record.more": "Más",
   "record.new": "Iniciar nueva reunión",

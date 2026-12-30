@@ -266,6 +266,8 @@
   "record.idle": "무음으로 녹음 중지됨",
   "record.listening": "녹음 중",
   "record.mic": "마이크 함께 녹음",
+  "record.micHint": "내 목소리를 녹음하려면 Windows 설정에서 데스크톱 앱의 마이크 액세스를 허용하세요. 시스템 소리만 녹음하려면 마이크를 끄세요.",
+  "record.micSettings": "마이크 설정 열기",
   "record.missing": "회의를 찾을 수 없음",
   "record.more": "더 보기",
   "record.new": "새 회의 시작",

@@ -266,6 +266,8 @@
   "record.idle": "Bei Stille gestoppt",
   "record.listening": "Aufnahme läuft",
   "record.mic": "Mikrofon aufnehmen",
+  "record.micHint": "Erlaube Desktop-Apps in den Windows-Einstellungen den Mikrofonzugriff, um deine Stimme aufzunehmen. Für reinen Systemton kannst du das Mikrofon ausschalten.",
+  "record.micSettings": "Mikrofoneinstellungen öffnen",
   "record.missing": "Meeting nicht gefunden",
   "record.more": "Mehr",
   "record.new": "Neues Meeting starten",

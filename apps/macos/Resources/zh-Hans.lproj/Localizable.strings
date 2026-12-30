@@ -266,6 +266,8 @@
 "record.idle" = "静音超时，录音已停止";
 "record.listening" = "正在录音";
 "record.mic" = "同时采集麦克风";
+"record.micHint" = "要录下自己的声音，请在 Windows 的麦克风设置中允许桌面应用访问麦克风。只录系统声音时，可以关闭麦克风。";
+"record.micSettings" = "打开麦克风设置";
 "record.missing" = "未找到这场会议";
 "record.more" = "更多";
 "record.new" = "开始新会议";

@@ -266,6 +266,8 @@
   "record.idle": "Stopped after silence",
   "record.listening": "Recording",
   "record.mic": "Include microphone",
+  "record.micHint": "To record your voice, allow desktop apps to access the microphone in Windows Settings. For system audio only, turn off the microphone.",
+  "record.micSettings": "Open microphone settings",
   "record.missing": "Meeting not found",
   "record.more": "More",
   "record.new": "Start a new meeting",

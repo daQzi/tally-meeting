@@ -365,18 +365,18 @@ public final class MeetingAppState {
     }
 
     public func runStartupPermissionCheckIfNeeded() {
-        guard !requiresLogin, !hasCheckedStartupPermissions else { return }
-        hasCheckedStartupPermissions = true
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(350))
-            guard let self, !self.requiresLogin else { return }
-            if self.hasMissingCorePermissions {
-                self.isShowingPermissionGuide = true
-            }
+        guard !requiresLogin else {
+            isShowingPermissionGuide = false
+            hasCheckedStartupPermissions = false
+            return
         }
+        guard !hasCheckedStartupPermissions else { return }
+        hasCheckedStartupPermissions = true
+        if hasMissingCorePermissions { openPermissionGuide() }
     }
 
     public func openPermissionGuide() {
+        guard !requiresLogin else { onShowMainWindow?(.meetingAndQA, nil); return }
         isShowingPermissionGuide = true
     }
 
@@ -423,6 +423,19 @@ public final class MeetingAppState {
             Task { await self?.refreshManagedCatalog() }
         }
         #endif
+        coord.canBeginListening = { [weak self] in
+            guard let self else { return false }
+            if self.requiresLogin {
+                self.onShowMainWindow?(.meetingAndQA, nil)
+                return false
+            }
+            if self.persisted.listenConfig.requiresSystemAudio && !self.permissionManager.hasScreenRecordingAccess() {
+                self.onShowMainWindow?(.meetingAndQA, nil)
+                self.openPermissionGuide()
+                return false
+            }
+            return true
+        }
         coord.onResumeFromHistory = { [weak self] in self?.openActiveListenDrawer() }
         standaloneListenCoordinator = coord
         listenHubStore.upsert(
@@ -441,6 +454,7 @@ public final class MeetingAppState {
     }
 
     public func toggleDualLineListen(modeID: String) {
+        guard !requiresLogin else { onShowMainWindow?(.meetingAndQA, nil); return }
         guard let coord = resolveListenHubCoordinator() else { return }
         guard coord.canStartRecording else {
             openActiveListenDrawer()
@@ -461,6 +475,7 @@ public final class MeetingAppState {
     }
 
     public func openActiveListenDrawer() {
+        guard !requiresLogin else { onShowMainWindow?(.meetingAndQA, nil); return }
         guard let coord = resolveListenHubCoordinator() else { return }
         if let existing = listenDrawerPanel {
             existing.setStealthEnabled(persisted.stealthEnabled)

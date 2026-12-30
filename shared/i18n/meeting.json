@@ -107,6 +107,30 @@
     "pt-BR": "Continuar gravando",
     "ru": "Дополнить запись"
   },
+  "record.micHint": {
+    "en": "To record your voice, allow desktop apps to access the microphone in Windows Settings. For system audio only, turn off the microphone.",
+    "zh-Hans": "要录下自己的声音，请在 Windows 的麦克风设置中允许桌面应用访问麦克风。只录系统声音时，可以关闭麦克风。",
+    "zh-Hant": "若要錄下自己的聲音，請在 Windows 的麥克風設定中允許桌面應用程式存取麥克風。只錄系統聲音時，可以關閉麥克風。",
+    "ja": "自分の声を録音するには、Windows の設定でデスクトップ アプリのマイクへのアクセスを許可してください。システム音声のみ録音する場合はマイクをオフにできます。",
+    "ko": "내 목소리를 녹음하려면 Windows 설정에서 데스크톱 앱의 마이크 액세스를 허용하세요. 시스템 소리만 녹음하려면 마이크를 끄세요.",
+    "de": "Erlaube Desktop-Apps in den Windows-Einstellungen den Mikrofonzugriff, um deine Stimme aufzunehmen. Für reinen Systemton kannst du das Mikrofon ausschalten.",
+    "es": "Para grabar tu voz, permite que las aplicaciones de escritorio usen el micrófono en la configuración de Windows. Si solo quieres grabar el audio del sistema, apaga el micrófono.",
+    "fr": "Pour enregistrer votre voix, autorisez les applications de bureau à accéder au micro dans les paramètres Windows. Pour le son du système uniquement, désactivez le micro.",
+    "pt-BR": "Para gravar sua voz, permita que os aplicativos da área de trabalho acessem o microfone nas configurações do Windows. Para gravar apenas o áudio do sistema, desligue o microfone.",
+    "ru": "Чтобы записать свой голос, разрешите классическим приложениям доступ к микрофону в параметрах Windows. Для записи только системного звука отключите микрофон."
+  },
+  "record.micSettings": {
+    "en": "Open microphone settings",
+    "zh-Hans": "打开麦克风设置",
+    "zh-Hant": "開啟麥克風設定",
+    "ja": "マイクの設定を開く",
+    "ko": "마이크 설정 열기",
+    "de": "Mikrofoneinstellungen öffnen",
+    "es": "Abrir la configuración del micrófono",
+    "fr": "Ouvrir les paramètres du micro",
+    "pt-BR": "Abrir configurações do microfone",
+    "ru": "Открыть параметры микрофона"
+  },
   "record.mic": {
     "en": "Include microphone",
     "zh-Hans": "同时采集麦克风",

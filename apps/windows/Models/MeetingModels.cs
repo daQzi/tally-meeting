@@ -52,6 +52,7 @@ public sealed class MeetingSettings
     public string AutoSummaryFormatInstruction { get; set; } = string.Empty;
     public bool RetainLocalAudioRecording { get; set; } = true;
     public bool IncludeMicrophone { get; set; } = true;
+    public bool MicrophoneGuideDismissed { get; set; }
     public int LocalAudioRetentionDays { get; set; } = 30;
     public bool AutoExportMarkdownOnSummary { get; set; } = false;
     public string ObsidianExportDirectory { get; set; } = string.Empty;

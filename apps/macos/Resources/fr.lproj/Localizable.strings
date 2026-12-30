@@ -266,6 +266,8 @@
 "record.idle" = "Arrêt après un silence";
 "record.listening" = "Enregistrement en cours";
 "record.mic" = "Inclure le micro";
+"record.micHint" = "Pour enregistrer votre voix, autorisez les applications de bureau à accéder au micro dans les paramètres Windows. Pour le son du système uniquement, désactivez le micro.";
+"record.micSettings" = "Ouvrir les paramètres du micro";
 "record.missing" = "Réunion introuvable";
 "record.more" = "Plus";
 "record.new" = "Nouvelle réunion";

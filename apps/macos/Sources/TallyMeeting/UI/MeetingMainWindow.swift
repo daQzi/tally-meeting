@@ -61,7 +61,7 @@ struct MeetingMainRootView: View {
         .foregroundStyle(palette.homeInk)
         .preferredColorScheme(ThemeManager.shared.preferredSwiftUIColorScheme)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear {
+        .onChange(of: appState.requiresLogin, initial: true) { _, _ in
             appState.runStartupPermissionCheckIfNeeded()
         }
         #if TALLY_OFFICIAL
@@ -87,11 +87,6 @@ struct MeetingMainRootView: View {
             }
         } message: { _ in
             Text(L10n.tr("managed.notice", default: "Text, screenshots and audio go to Tally Cloud and providers and consume credits."))
-        }
-        .onChange(of: appState.cloudAccount.requiresLoginGate) { _, requiresLogin in
-            if !requiresLogin {
-                appState.runStartupPermissionCheckIfNeeded()
-            }
         }
         #endif
         .sheet(isPresented: $appState.isShowingPermissionGuide) {

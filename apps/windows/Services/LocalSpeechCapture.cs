@@ -9,6 +9,9 @@ using NAudio.Wave;
 
 namespace DingPin.Windows.Services;
 
+internal sealed class MicrophoneAccessDeniedException(Exception cause)
+    : UnauthorizedAccessException(L10nService.Instance["record.micHint"], cause) { }
+
 /// <summary>
 /// Listens for Windows CoreAudio default input/output device changes with debounce so Bluetooth/headset
 /// switches trigger seamless WASAPI stream rebind instead of terminating the whole meeting.
@@ -174,6 +177,11 @@ internal sealed class LocalSpeechCapture
         };
         source.RecordingStopped += (_, e) =>
         {
+            if (isMic && e.Exception?.HResult == unchecked((int)0x80070005))
+            {
+                Fail(new MicrophoneAccessDeniedException(e.Exception));
+                return;
+            }
             if (!_stop.Task.IsCompleted && Volatile.Read(ref _rebindRequested) == 0)
             {
                 Interlocked.Exchange(ref _rebindRequested, 1);
@@ -292,27 +300,10 @@ internal sealed class LocalSpeechCapture
             var pid = window.HasValue ? ApplicationAudio.Process(window.Value) : 0;
             using var app = window.HasValue ? await ApplicationAudio.OpenAsync(pid, samples) : null;
 
-            void OpenDefaultStreams()
+            void OpenMicrophone()
             {
-                try { systemAudio?.StopRecording(); systemAudio?.Dispose(); } catch { }
-                try { microphoneAudio?.StopRecording(); microphoneAudio?.Dispose(); } catch { }
-                systemAudio = window.HasValue ? null : new WasapiLoopbackCapture();
-                microphoneAudio = microphone ? new WasapiCapture() : null;
-                #if TALLY_OFFICIAL
-                if (systemAudio != null) Start(systemAudio, output, isMic: false, recorder, outputTrack);
-                if (microphoneAudio != null) Start(microphoneAudio, mic, isMic: true, recorder, micTrack);
-                #else
-                if (systemAudio != null) Start(systemAudio, output, isMic: false, recorder);
-                if (microphoneAudio != null) Start(microphoneAudio, mic, isMic: true, recorder);
-                #endif
-            }
-
-            _clock.Start();
-            if (_stop.Task.IsCompleted) return false;
-            if (app != null)
-            {
-                app.Start();
-                if (microphone)
+                if (!microphone) return;
+                try
                 {
                     microphoneAudio = new WasapiCapture();
                     #if TALLY_OFFICIAL
@@ -321,6 +312,31 @@ internal sealed class LocalSpeechCapture
                     Start(microphoneAudio, mic, isMic: true, recorder);
                     #endif
                 }
+                catch (Exception ex) when (ex.HResult == unchecked((int)0x80070005))
+                {
+                    throw new MicrophoneAccessDeniedException(ex);
+                }
+            }
+
+            void OpenDefaultStreams()
+            {
+                try { systemAudio?.StopRecording(); systemAudio?.Dispose(); } catch { }
+                try { microphoneAudio?.StopRecording(); microphoneAudio?.Dispose(); } catch { }
+                systemAudio = window.HasValue ? null : new WasapiLoopbackCapture();
+                #if TALLY_OFFICIAL
+                if (systemAudio != null) Start(systemAudio, output, isMic: false, recorder, outputTrack);
+                #else
+                if (systemAudio != null) Start(systemAudio, output, isMic: false, recorder);
+                #endif
+                OpenMicrophone();
+            }
+
+            _clock.Start();
+            if (_stop.Task.IsCompleted) return false;
+            if (app != null)
+            {
+                app.Start();
+                OpenMicrophone();
             }
             else
             {
@@ -339,6 +355,7 @@ internal sealed class LocalSpeechCapture
                     if (!_stop.Task.IsCompleted)
                     {
                         try { OpenDefaultStreams(); }
+                        catch (MicrophoneAccessDeniedException ex) { Fail(ex); break; }
                         catch (Exception ex) { Fail(new InvalidOperationException($"音频设备热切换恢复失败：{ex.Message}", ex)); break; }
                     }
                 }

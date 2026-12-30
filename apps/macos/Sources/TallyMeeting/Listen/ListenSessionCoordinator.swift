@@ -294,7 +294,7 @@ public final class ListenSessionCoordinator {
 
     public func startListening() async {
         guard canStartRecording else { return }
-        guard canBeginListening?() != false else { errorBanner = "助手正在使用这个窗口或应用声音"; return }
+        guard canBeginListening?() != false else { return }
         if nextSessionIsNew {
             clearCurrentSession()
             userNotepadText = ""

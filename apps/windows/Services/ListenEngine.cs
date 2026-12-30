@@ -58,6 +58,7 @@ public sealed class ListenEngine : IDisposable
 
     public event Action? StateChanged;
     public event Action? HistoryChanged;
+    public event Action? MicrophoneAccessDenied;
     #if TALLY_OFFICIAL
     public event Action? UsageChanged;
     internal event Action<string, string, int>? Charged;
@@ -243,6 +244,7 @@ public sealed class ListenEngine : IDisposable
         }
         catch (Exception ex)
         {
+            if (ex is MicrophoneAccessDeniedException) MicrophoneAccessDenied?.Invoke();
             lock (_lock)
             {
                 if (started) _pausedSessionId = sessionId;

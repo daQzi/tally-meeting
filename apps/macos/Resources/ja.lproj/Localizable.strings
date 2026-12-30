@@ -266,6 +266,8 @@
 "record.idle" = "無音のため録音停止";
 "record.listening" = "録音中";
 "record.mic" = "マイクも録音";
+"record.micHint" = "自分の声を録音するには、Windows の設定でデスクトップ アプリのマイクへのアクセスを許可してください。システム音声のみ録音する場合はマイクをオフにできます。";
+"record.micSettings" = "マイクの設定を開く";
 "record.missing" = "会議が見つかりません";
 "record.more" = "その他";
 "record.new" = "新しい会議を開始";

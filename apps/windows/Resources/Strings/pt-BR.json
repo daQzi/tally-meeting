@@ -266,6 +266,8 @@
   "record.idle": "Parado após silêncio",
   "record.listening": "Gravando",
   "record.mic": "Incluir microfone",
+  "record.micHint": "Para gravar sua voz, permita que os aplicativos da área de trabalho acessem o microfone nas configurações do Windows. Para gravar apenas o áudio do sistema, desligue o microfone.",
+  "record.micSettings": "Abrir configurações do microfone",
   "record.missing": "Reunião não encontrada",
   "record.more": "Mais",
   "record.new": "Iniciar nova reunião",
