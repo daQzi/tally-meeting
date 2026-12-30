@@ -14,6 +14,7 @@ using DingPin.Windows.Models;
 using DingPin.Windows.Services;
 using DingPin.Windows.UI.Styles;
 using Microsoft.Win32;
+using Windows.Devices.Enumeration;
 
 namespace DingPin.Windows.Meeting.UI;
 
@@ -89,15 +90,11 @@ public partial class MeetingMainWindow : Window
         });
 #endif
 
+        Activated += (_, _) => RefreshAudioAccess();
         Closed += (_, _) => _audioTest?.Cancel();
         Deactivated += (_, _) => _audioTest?.Cancel();
         _listenEngine.StateChanged += () => Dispatcher.BeginInvoke(RefreshListenUi);
-        _listenEngine.MicrophoneAccessDenied += () => Dispatcher.BeginInvoke(() =>
-        {
-            _settings.Current.MicrophoneGuideDismissed = false;
-            _settings.Save();
-            RefreshMicGuide();
-        });
+        _listenEngine.MicrophoneAccessDenied += () => Dispatcher.BeginInvoke(ShowMicRepair);
         _listenEngine.HistoryChanged += () => Dispatcher.BeginInvoke(RefreshHistoryList);
         #if TALLY_OFFICIAL
         _listenEngine.Charged += (scope, model, amount) => Dispatcher.BeginInvoke(() =>
@@ -191,6 +188,7 @@ public partial class MeetingMainWindow : Window
 
     private void SwitchSection(string section)
     {
+        if (section != "listen") _audioTest?.Cancel();
         ListenPanel.Visibility = section == "listen" ? Visibility.Visible : Visibility.Collapsed;
         HistoryPanel.Visibility = section == "history" ? Visibility.Visible : Visibility.Collapsed;
         SpeechPanel.Visibility = section == "speech" ? Visibility.Visible : Visibility.Collapsed;
@@ -266,7 +264,7 @@ public partial class MeetingMainWindow : Window
         CloudLoginGate.Visibility = showGate ? Visibility.Visible : Visibility.Collapsed;
         WorkspaceHeader.IsEnabled = Sidebar.IsEnabled = !showGate;
         MainContent.IsEnabled = !showGate;
-        RefreshMicGuide();
+        RefreshAudioAccess();
 
         var name = _cloudAccount.User?.DisplayName ?? _cloudAccount.User?.Identifier ?? "未登录";
         AccountTitleText.Text = _cloudAccount.IsAuthenticated ? name : "本地离线模式（未登录云端）";
@@ -417,7 +415,6 @@ public partial class MeetingMainWindow : Window
         StartLiveQaBtn.Visibility = !busy && !paused ? Visibility.Visible : Visibility.Collapsed;
         StartLiveQaBtn.IsEnabled = !busy && !paused && !installing;
         AudioSourceCombo.IsEnabled = !paused && !busy && _audioTest == null;
-        TestAudioBtn.IsEnabled = !busy && _audioTest == null;
         RefreshMicGuide();
         ResumeSelectedBtn.Content = RecordText("append");
         ResumeSelectedBtn.IsEnabled = !busy && !paused && !installing;
@@ -734,38 +731,99 @@ public partial class MeetingMainWindow : Window
 
     private CancellationTokenSource? _audioTest;
 
-    private async void OnTestAudioClicked(object sender, RoutedEventArgs e)
+    private int _setupStep;
+    private bool _setupRequested;
+    private AudioSetupCheck? _audioCheck;
+    private bool _audioFailed;
+    private DeviceAccessStatus _micAccess;
+
+    // Desktop privacy state is only a hint. Verification still requires a live WASAPI signal.
+    private void RefreshAudioAccess()
+    {
+        _micAccess = DeviceAccessStatus.Unspecified;
+        if (!RequiresLogin && !_listenEngine.Busy && _settings.Current.IncludeMicrophone)
+        {
+            try
+            {
+                _micAccess = DeviceAccessInformation.CreateFromDeviceClass(DeviceClass.AudioCapture).CurrentStatus;
+            }
+            catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or UnauthorizedAccessException
+                                      or NotSupportedException or ArgumentException)
+            {
+                System.Diagnostics.Trace.TraceWarning("Cannot query microphone access ({0:X8})", ex.HResult);
+            }
+            if (MicBlocked) _audioCheck = null;
+        }
+        RefreshMicGuide();
+    }
+
+    private bool MicBlocked => _micAccess is DeviceAccessStatus.DeniedByUser or DeviceAccessStatus.DeniedBySystem;
+
+    private void OnOpenAudioSetup(object sender, RoutedEventArgs e)
     {
         if (_listenEngine.Busy || RequiresLogin || _audioTest != null) return;
+        _setupRequested = true;
+        _setupStep = 0;
+        SwitchSection("listen");
+        RefreshAudioAccess();
+        ListenPanel.ScrollToTop();
+    }
+
+    private void ShowMicRepair()
+    {
+        _audioCheck = null;
+        _micAccess = DeviceAccessStatus.DeniedBySystem;
+        _settings.Current.MicrophoneGuideDismissed = false;
+        _settings.Save();
+        _setupRequested = true;
+        _setupStep = 1;
+        RefreshMicGuide();
+        ListenPanel.ScrollToTop();
+    }
+
+    private async void OnAdvanceSetup(object sender, RoutedEventArgs e)
+    {
+        if (_listenEngine.Busy || RequiresLogin || _audioTest != null) return;
+        if (_setupStep < 2)
+        {
+            _setupStep = _settings.Current.IncludeMicrophone && _micAccess != DeviceAccessStatus.Allowed ? _setupStep + 1 : 2;
+            RefreshMicGuide();
+            return;
+        }
+
         using var test = _audioTest = new CancellationTokenSource();
         var system = !_settings.Current.MicrophoneOnly;
         var microphone = _settings.Current.IncludeMicrophone;
-        AudioLevel.Value = 0;
-        AudioLevel.Visibility = Visibility.Visible;
+        _audioCheck = null;
+        _audioFailed = false;
+        MicLevel.Value = SystemLevel.Value = 0;
         RefreshListenUi();
-        var meter = new Progress<double>(peak =>
+        var meter = new Progress<(bool Microphone, double Peak)>(sample =>
         {
-            if (_audioTest == test) AudioLevel.Value = Math.Max(peak, AudioLevel.Value * 0.7);
+            if (_audioTest != test || test.IsCancellationRequested) return;
+            var level = sample.Microphone ? MicLevel : SystemLevel;
+            level.Value = Math.Max(sample.Peak, level.Value * 0.7);
         });
-        string? failure = null;
-        try { await Task.Run(() => LocalSpeechCapture.TestLevelsAsync(system, microphone, meter, test.Token)); }
+        try
+        {
+            var check = await Task.Run(() => LocalSpeechCapture.TestLevelsAsync(system, microphone, meter, test.Token));
+            if (!test.IsCancellationRequested && !RequiresLogin)
+            {
+                _audioCheck = check;
+                if (microphone && check.Microphone) _micAccess = DeviceAccessStatus.Allowed;
+            }
+        }
         catch (OperationCanceledException) when (test.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            if (microphone && ex.HResult == unchecked((int)0x80070005))
-            {
-                _settings.Current.MicrophoneGuideDismissed = false;
-                _settings.Save();
-                failure = RecordText("micHint");
-            }
-            else failure = RecordText("failed");
+            if (test.IsCancellationRequested) return;
+            if (microphone && ex.HResult == unchecked((int)0x80070005)) ShowMicRepair();
+            else _audioFailed = true;
         }
         finally
         {
             _audioTest = null;
-            AudioLevel.Visibility = Visibility.Collapsed;
             RefreshListenUi();
-            if (failure != null) ListenStatusText.Text = failure;
         }
     }
 
@@ -773,25 +831,72 @@ public partial class MeetingMainWindow : Window
     {
         if (_initializing || AudioSourceCombo.SelectedIndex < 0) return;
         var settings = _settings.Current;
+        _audioTest?.Cancel();
+        _audioCheck = null;
+        _audioFailed = false;
+        _setupStep = 0;
         var microphone = AudioSourceCombo.SelectedIndex != 0;
         if (!settings.IncludeMicrophone && microphone) settings.MicrophoneGuideDismissed = false;
         settings.IncludeMicrophone = microphone;
         settings.MicrophoneOnly = AudioSourceCombo.SelectedIndex == 1;
         _settings.Save();
-        RefreshMicGuide();
+        RefreshAudioAccess();
     }
 
     private void RefreshMicGuide()
     {
         var settings = _settings.Current;
-        var needsMic = settings.IncludeMicrophone && !settings.MicrophoneGuideDismissed;
-        MicHint.Visibility = MicSettingsButton.Visibility = needsMic ? Visibility.Visible : Visibility.Collapsed;
-        MicGuide.Visibility = !RequiresLogin && !_listenEngine.Busy && (!settings.AudioSetupReviewed || needsMic)
+        var available = !RequiresLogin && !_listenEngine.Busy && _listenEngine.PausedSessionId is null;
+        var mic = settings.IncludeMicrophone;
+        var system = !settings.MicrophoneOnly;
+        var shown = available && (_setupRequested || !settings.AudioSetupReviewed || mic && !settings.MicrophoneGuideDismissed);
+        MicGuide.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+        SetupSummary.Visibility = available && !shown ? Visibility.Visible : Visibility.Collapsed;
+        if (!available)
+        {
+            _audioTest?.Cancel();
+            return;
+        }
+
+        var l10n = L10nService.Instance;
+        var verified = _audioCheck?.Verified(system, mic) == true;
+        var engine = _selectedModelInstalled || _listenEngine.UseCloudLive;
+        var result = _audioFailed ? RecordText("failed") : l10n[verified ? "setup.signal" : mic && MicBlocked ? "setup.missing" : "setup.pending"];
+        if (_audioCheck is { } check && !verified)
+        {
+            var missing = new List<string>();
+            if (system && !check.System) missing.Add(l10n["audio.system"]);
+            if (mic && !check.Microphone) missing.Add(l10n["audio.mic"]);
+            result = string.Join(" + ", missing) + " · " + l10n["setup.silent"];
+        }
+        var source = l10n[!mic ? "audio.system" : !system ? "audio.mic" : "workspace.both"];
+        SetupStatus.Text = source + " · " + result + (engine ? "" : " · " + l10n["setup.engine"]);
+        if (!shown) return;
+
+        var testing = _audioTest != null;
+        SetupList.Opacity = _setupStep == 0 ? 1 : 0.6;
+        SetupAccess.Opacity = _setupStep == 1 ? 1 : 0.6;
+        SetupTest.Opacity = _setupStep == 2 ? 1 : 0.6;
+        SetupSource.Visibility = _setupStep == 0 ? Visibility.Visible : Visibility.Collapsed;
+        SystemTrack.Visibility = system ? Visibility.Visible : Visibility.Collapsed;
+        MicTrack.Visibility = mic ? Visibility.Visible : Visibility.Collapsed;
+        MicHint.Visibility = !testing && (_setupStep == 1 || MicBlocked || _audioFailed)
             ? Visibility.Visible : Visibility.Collapsed;
+        TestGuide.Text = l10n[!mic ? "setup.play" : !system ? "setup.speak" : "setup.guide"];
+        TestGuide.Visibility = _setupStep == 2 ? Visibility.Visible : Visibility.Collapsed;
+        MicLevel.Visibility = SystemLevel.Visibility = testing ? Visibility.Visible : Visibility.Collapsed;
+        SetupResult.Text = result;
+        SetupEngine.Visibility = engine || testing ? Visibility.Collapsed : Visibility.Visible;
+        SetupNext.IsEnabled = !testing;
+        SetupNext.Content = l10n[_setupStep == 0 ? "setup.start" : _setupStep == 1 ? "setup.next" : "audio.test"];
+        SetupBack.Visibility = _setupStep == 0 || testing ? Visibility.Collapsed : Visibility.Visible;
+        SetupLater.Content = l10n[testing ? "common.cancel" : verified && engine ? "setup.done" : "setup.later"];
     }
 
     private void OnDismissMicGuide(object sender, RoutedEventArgs e)
     {
+        if (_audioTest != null) { _audioTest.Cancel(); return; }
+        _setupRequested = false;
         _settings.Current.AudioSetupReviewed = true;
         _settings.Current.MicrophoneGuideDismissed = true;
         _settings.Save();

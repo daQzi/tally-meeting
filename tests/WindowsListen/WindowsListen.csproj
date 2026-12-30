@@ -11,6 +11,7 @@
     <Compile Include="../../apps/windows/Services/LocalMeetingStore.cs" />
     <Compile Include="../../apps/windows/Services/MeetingEdition.cs" />
     <Compile Include="../../apps/windows/Services/MeetingRelease.cs" />
+    <Compile Include="../../apps/windows/Services/AudioSetupCheck.cs" />
     <Compile Include="../../apps/windows/Services/RecordingSegments.cs" />
     <Compile Include="../../apps/windows/Services/SpeechSegmenter.cs" />
     <Compile Include="../../apps/windows/Services/MeetingCallState.cs" />

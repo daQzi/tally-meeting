@@ -348,6 +348,58 @@
             <!-- 1. Flight Deck Meeting Summary & Live Q&A Workbench -->
             <ScrollViewer x:Name="ListenPanel" VerticalScrollBarVisibility="Auto">
                 <StackPanel MaxWidth="1080">
+                    <Border x:Name="MicGuide" Visibility="Collapsed" Background="{DynamicResource DpSurfaceBrush}"
+                            BorderBrush="{DynamicResource DpBorderBrush}" BorderThickness="1" CornerRadius="12" Margin="0,0,0,12">
+                        <StackPanel>
+                            <Border Background="#181C26" CornerRadius="11,11,0,0" Padding="16,14">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding [setup.title], Source={x:Static svc:L10nService.Instance}}" Foreground="#BCC6D9" FontSize="12" />
+                                    <TextBlock Text="{Binding [setup.meeting], Source={x:Static svc:L10nService.Instance}}" Foreground="White"
+                                               Margin="0,4,0,8" FontWeight="SemiBold" FontSize="18" TextWrapping="Wrap" />
+                                    <WrapPanel>
+                                        <TextBlock x:Name="SetupList" Foreground="White" Margin="0,0,16,2">1  <Run Text="{Binding [setup.list], Source={x:Static svc:L10nService.Instance}}" /></TextBlock>
+                                        <TextBlock x:Name="SetupAccess" Foreground="White" Margin="0,0,16,2">2  <Run Text="{Binding [setup.access], Source={x:Static svc:L10nService.Instance}}" /></TextBlock>
+                                        <TextBlock x:Name="SetupTest" Foreground="White">3  <Run Text="{Binding [setup.test], Source={x:Static svc:L10nService.Instance}}" /></TextBlock>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+                            <StackPanel Margin="16,12,16,14">
+                                <StackPanel x:Name="SetupSource">
+                                    <TextBlock Text="{Binding [audio.source], Source={x:Static svc:L10nService.Instance}}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                    <ComboBox Style="{StaticResource MeetingChoice}" Margin="0,8,0,10" SelectedIndex="{Binding SelectedIndex, ElementName=AudioSourceCombo, Mode=TwoWay}"
+                                              IsEnabled="{Binding IsEnabled, ElementName=AudioSourceCombo}" AutomationProperties.Name="{Binding [audio.source], Source={x:Static svc:L10nService.Instance}}">
+                                        <ComboBoxItem Content="{Binding [audio.system], Source={x:Static svc:L10nService.Instance}}" />
+                                        <ComboBoxItem Content="{Binding [audio.mic], Source={x:Static svc:L10nService.Instance}}" />
+                                        <ComboBoxItem Content="{Binding [workspace.both], Source={x:Static svc:L10nService.Instance}}" />
+                                    </ComboBox>
+                                </StackPanel>
+                                <StackPanel x:Name="SystemTrack">
+                                    <TextBlock Text="{Binding [setup.system], Source={x:Static svc:L10nService.Instance}}" TextWrapping="Wrap" Margin="0,4" />
+                                    <ProgressBar x:Name="SystemLevel" Height="5" Maximum="1" />
+                                </StackPanel>
+                                <StackPanel x:Name="MicTrack">
+                                    <TextBlock Text="{Binding [setup.mic], Source={x:Static svc:L10nService.Instance}}" TextWrapping="Wrap" Margin="0,4" />
+                                    <ProgressBar x:Name="MicLevel" Height="5" Maximum="1" />
+                                    <StackPanel x:Name="MicHint">
+                                        <TextBlock Text="{Binding [record.micHint], Source={x:Static svc:L10nService.Instance}}" TextWrapping="Wrap" Foreground="{DynamicResource DpMutedBrush}" />
+                                        <Button Click="OnMicrophoneSettings" Style="{StaticResource FluidGhostButtonStyle}" HorizontalAlignment="Left" Margin="0,6"
+                                                Content="{Binding [record.micSettings], Source={x:Static svc:L10nService.Instance}}" />
+                                    </StackPanel>
+                                </StackPanel>
+                                <TextBlock x:Name="TestGuide"
+                                           Foreground="{DynamicResource DpMutedBrush}" TextWrapping="Wrap" Margin="0,8,0,0" />
+                                <TextBlock x:Name="SetupResult" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" FontWeight="SemiBold" Margin="0,6,0,0" />
+                                <Button x:Name="SetupEngine" Tag="speech" Click="OnNavClicked" Style="{StaticResource FluidGhostButtonStyle}" HorizontalAlignment="Left"
+                                        Content="{Binding [setup.engine], Source={x:Static svc:L10nService.Instance}}" Margin="0,6,0,0" />
+                                <WrapPanel Margin="0,12,0,0">
+                                    <Button x:Name="SetupNext" Click="OnAdvanceSetup" Style="{StaticResource FluidPrimaryButtonStyle}" Padding="12,6" Margin="0,0,8,0" />
+                                    <Button x:Name="SetupBack" Click="OnOpenAudioSetup" Style="{StaticResource FluidGhostButtonStyle}"
+                                            Content="{Binding [setup.back], Source={x:Static svc:L10nService.Instance}}" Padding="12,6" Margin="0,0,8,0" />
+                                    <Button x:Name="SetupLater" Click="OnDismissMicGuide" Style="{StaticResource FluidGhostButtonStyle}" Padding="12,6" />
+                                </WrapPanel>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
                     <Border CornerRadius="18" Padding="28,24" Margin="0,0,0,20">
                         <Border.Background>
                             <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
@@ -397,19 +449,11 @@
                             </DockPanel>
                         </StackPanel>
                     </Border>
-                    <StackPanel x:Name="MicGuide" Visibility="Collapsed" Margin="0,0,0,14">
-                        <TextBlock Text="{Binding [audio.source], Source={x:Static svc:L10nService.Instance}}" FontSize="15" FontWeight="SemiBold" />
-                        <TextBlock Text="{Binding [audio.guide], Source={x:Static svc:L10nService.Instance}}" TextWrapping="Wrap" Margin="0,4" />
-                        <TextBlock x:Name="MicHint" Text="{Binding [record.micHint], Source={x:Static svc:L10nService.Instance}}"
-                                   TextWrapping="Wrap" Foreground="{DynamicResource DpMutedBrush}" />
-                        <WrapPanel Margin="0,6,0,0">
-                            <Button x:Name="MicSettingsButton" Click="OnMicrophoneSettings" Style="{StaticResource FluidGhostButtonStyle}"
-                                    Content="{Binding [record.micSettings], Source={x:Static svc:L10nService.Instance}}" Margin="0,0,8,0" />
-                            <Button Click="OnDismissMicGuide" Style="{StaticResource FluidGhostButtonStyle}"
-                                    Content="{Binding [audio.skip], Source={x:Static svc:L10nService.Instance}}" />
-                        </WrapPanel>
-                    </StackPanel>
-
+                    <DockPanel x:Name="SetupSummary" Margin="0,0,0,14">
+                        <Button DockPanel.Dock="Right" Content="{Binding [setup.title], Source={x:Static svc:L10nService.Instance}}" Click="OnOpenAudioSetup"
+                                Style="{StaticResource FluidGhostButtonStyle}" Padding="12,6" Margin="8,0,0,0" />
+                        <TextBlock x:Name="SetupStatus" Foreground="{DynamicResource DpMutedBrush}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                    </DockPanel>
                     <StackPanel x:Name="RecentPanel">
                         <DockPanel Margin="0,0,0,14" LastChildFill="False">
                             <Button DockPanel.Dock="Right" Click="OnImportMediaOrSubtitleClicked" Style="{StaticResource FluidGhostButtonStyle}"
@@ -710,11 +754,8 @@
                                 <ComboBoxItem Content="{Binding [audio.mic], Source={x:Static svc:L10nService.Instance}}" />
                                 <ComboBoxItem Content="{Binding [workspace.both], Source={x:Static svc:L10nService.Instance}}" />
                             </ComboBox>
-                            <DockPanel>
-                                <Button x:Name="TestAudioBtn" DockPanel.Dock="Left" Click="OnTestAudioClicked" Content="{Binding [audio.test], Source={x:Static svc:L10nService.Instance}}"
-                                        Style="{StaticResource FluidGhostButtonStyle}" />
-                                <ProgressBar x:Name="AudioLevel" Height="4" Visibility="Collapsed" Maximum="1" Margin="10,0,0,0" />
-                            </DockPanel>
+                            <Button Click="OnOpenAudioSetup" Content="{Binding [setup.title], Source={x:Static svc:L10nService.Instance}}"
+                                    Style="{StaticResource FluidGhostButtonStyle}" HorizontalAlignment="Left" />
                         </StackPanel>
                     </Border>
                     <Border x:Name="PersonalSpeechPanel" Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}"

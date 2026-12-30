@@ -7,6 +7,13 @@ static void Check(bool ok, string failure)
     if (!ok) throw new InvalidOperationException(failure);
 }
 
+var micOnly = AudioSetupCheck.FromPeaks(0, .02);
+var computerOnly = AudioSetupCheck.FromPeaks(.02, 0);
+Check(micOnly.Verified(false, true) && computerOnly.Verified(true, false), "single-source audio tests");
+Check(!micOnly.Verified(true, true) && !computerOnly.Verified(true, true), "one channel cannot confirm both");
+Check(!AudioSetupCheck.FromPeaks(double.NaN, .0001).Verified(true, true), "invalid and silent levels");
+Check(AudioSetupCheck.FromPeaks(.02, .02).Verified(true, true), "both sources heard");
+
 static short[] Speech(int count) => Enumerable.Range(0, count).Select(i => (short)(3000 * Math.Sin(i * .125))).ToArray();
 
 static List<SpeechSegment> Record(short[] samples, bool preview)

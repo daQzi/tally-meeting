@@ -44,7 +44,7 @@ struct MeetingAndQAHomeView: View {
             if let coordinator = activeCoordinator {
                 VStack(alignment: .leading, spacing: 20) {
                     stage(coordinator)
-                    if appState.hasMissingCorePermissions { inlinePermissionsBanner }
+                    if !appState.isListenActive && !appState.persisted.listenConfig.ambientNoAudioMode { inlinePermissionsBanner }
                     if let call = appState.meetingDetector.pendingMeetingSuggestion { detectedCallBanner(call) }
                     if let error = coordinator.errorBanner {
                         Text(error).font(.caption).foregroundStyle(paper.stateAlert)
@@ -70,7 +70,9 @@ struct MeetingAndQAHomeView: View {
             permissionRefreshNonce &+= 1
             activeCoordinator?.reloadPastSessions()
         }
+        .onChange(of: appState.isShowingPermissionGuide) { _, _ in permissionRefreshNonce &+= 1 }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            if appState.hasMissingCorePermissions { appState.verifiedAudioSource = nil }
             permissionRefreshNonce &+= 1
         }
     }
@@ -83,35 +85,27 @@ struct MeetingAndQAHomeView: View {
         let needsSpeech = !appState.prefersManagedSpeech && config.requiresAppleSpeech
 
         var missing: [String] = []
-        if config.requiresSystemAudio && !screenOK { missing.append("录屏与系统录音") }
-        if config.requiresMicrophone && !micOK { missing.append("麦克风") }
-        if needsSpeech && !speechOK { missing.append("语音识别") }
+        if config.requiresSystemAudio && !screenOK { missing.append(L10n.tr("record.systemAudio", default: "Screen & system audio")) }
+        if config.requiresMicrophone && !micOK { missing.append(L10n.tr("audio.mic", default: "Microphone")) }
+        if needsSpeech && !speechOK { missing.append(L10n.tr("speech.apple", default: "Apple Speech")) }
 
+        let verified = missing.isEmpty && appState.verifiedAudioSource == config.audioSource
+        let status = missing.isEmpty
+            ? L10n.tr(verified ? "setup.signal" : "setup.pending", default: "Test audio")
+            : L10n.tr("setup.missing", default: "Review access") + " · " + missing.joined(separator: " · ")
         return HStack(spacing: 12) {
-            Circle()
-                .fill(paper.stateCaution)
-                .frame(width: 8, height: 8)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("尚有 \(missing.count) 项听会所需权限未开启：\(missing.joined(separator: " · "))")
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(paper.ink)
-                Text(L10n.tr("audio.guide", default: "Select the audio inputs you need. You can also continue without recording."))
-                    .font(.system(size: 11))
-                    .foregroundStyle(paper.secondary)
-            }
+            Image(systemName: verified ? "checkmark.circle.fill" : missing.isEmpty ? "waveform" : "exclamationmark.circle")
+                .foregroundStyle(verified ? Color.green : missing.isEmpty ? paper.secondary : paper.stateCaution)
+            Text(config.audioSource.title + " · " + status).font(.callout).foregroundStyle(paper.ink)
             Spacer(minLength: 8)
-            Button(L10n.tr("record.permission", default: "Review recording permissions")) {
+            Button(L10n.tr("setup.title", default: "Permissions & checks")) {
                 appState.openPermissionGuide()
             }
-            .buttonStyle(DingPinButtonStyle(.primary, size: .compact, palette: palette))
+            .buttonStyle(DingPinButtonStyle(.secondary, size: .compact, palette: palette))
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 11)
-        .background(paper.chipButter.opacity(colorScheme == .dark ? 0.55 : 0.75), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(paper.stateCaution.opacity(0.45), lineWidth: 0.8)
-        )
+        .padding(.vertical, 10)
+        .background(palette.homeSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private func detectedCallBanner(_ banner: MeetingQuickStartBanner) -> some View {

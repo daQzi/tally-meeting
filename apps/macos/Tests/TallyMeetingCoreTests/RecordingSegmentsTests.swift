@@ -4,6 +4,19 @@ import Testing
 
 @Suite("Meeting recording lifecycle")
 struct RecordingSegmentsTests {
+    @Test("A silent second track never passes the dual-input test")
+    func testSignals() {
+        var cfg = ListenSettingsConfig(micDualTrackEnabled: true)
+        #expect(cfg.missingTestSignals(microphone: 0.4, system: 0) == [.system])
+        #expect(cfg.missingTestSignals(microphone: 0, system: 0.4) == [.microphone])
+        #expect(cfg.missingTestSignals(microphone: 0.4, system: 0.4).isEmpty)
+        cfg.audioSource = .system
+        #expect(cfg.missingTestSignals(microphone: 0, system: 0.5).isEmpty)
+        cfg.audioSource = .microphone
+        #expect(cfg.missingTestSignals(microphone: 0.3, system: 0).isEmpty)
+        #expect(cfg.missingTestSignals(microphone: .nan, system: 1) == [.microphone])
+    }
+
     @Test("Permission requests follow the actual input paths")
     func permissions() {
         var config = ListenSettingsConfig()

@@ -1099,6 +1099,14 @@ public enum MeetingAudioSource: String, CaseIterable, Sendable {
 }
 
 public extension ListenSettingsConfig {
+    /// Peak of the existing scaled meters, not raw PCM. Silence is inconclusive, not denial.
+    func missingTestSignals(microphone: Float, system: Float) -> [MeetingAudioSource] {
+        var missing: [MeetingAudioSource] = []
+        if requiresMicrophone && !(microphone > 0.01) { missing.append(.microphone) }
+        if requiresSystemAudio && !(system > 0.01) { missing.append(.system) }
+        return missing
+    }
+
     var audioSource: MeetingAudioSource {
         get { microphoneOnly ? .microphone : micDualTrackEnabled ? .both : .system }
         set {

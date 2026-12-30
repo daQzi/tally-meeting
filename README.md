@@ -8,7 +8,9 @@ Tally Meeting 是独立的桌面会议助手。分别采集麦克风和系统声
 
 官网和 Releases 只发布官方版，首次使用请登录 Tally 账号。源码默认编译免登录开源版，直接进入工作台；自有模型、Ollama、语音服务可在设置中配置。本地开发版的登录、额度与托管服务规则和官方版一致，使用独立的数据和凭据目录，不接收官方更新。
 
-官方版首次登录后、开源版首次进入工作台时，可以选择只录麦克风、只录系统声音或双轨录制。macOS 根据音源和识别引擎引导录音及语音权限，Windows 可打开麦克风隐私设置。短时音量测试只在本机显示电平。可跳过引导继续整理会议，开始录音前再检查权限。
+首次使用时，官方版和开发版在登录后打开「权限与检测」，开源版直接进入。新安装默认选择麦克风和系统声音，也可以只选一路。Mac 只引导开启所选音源和识别引擎所需的权限，会议通知和日历提醒可选。Windows 只在需要麦克风时检查访问状态，并提供隐私设置入口。
+
+双轨试音时，先用其他应用播放声音，再点「测试声音」并说一句话。5 秒试音只在本机检测各路声音，不保存、不上传。两路都有信号才显示通过，转写引擎单独检查。选择「稍后继续」后，可从首页或语音设置重新打开清单。
 
 官方版在账号设置的「会员套餐」中开通或续费 Meeting Pro，也可选包含 Remote 与 Meeting 的 Tally Pro。选择全家桶后，符合条件的同周期付费单品会显示补差金额、补齐的权益和到期时间。若无法获取报价，请刷新后重试。付款后客户端会自动查单，也可点「核验付款」。在线支付未开通时仍可兑换，符合条件的账号还可试用。
 
@@ -87,7 +89,7 @@ Set `TALLY_BUILD_FLAVOR` before testing, compiling and packaging. Without it, a 
 
 For Dev or official builds, supply a bare HTTPS `TALLY_CLOUD_URL`. Supply `TALLY_PINNED_CA_ORIGINS` and `TALLY_CUSTOM_CA_PEM` together when required. Never commit local overrides or credentials. For local development, set `export TALLY_BUILD_FLAVOR=dev` (macOS) or `$env:TALLY_BUILD_FLAVOR = 'dev'` (PowerShell), then use the build commands above in the same shell. On Windows the output folders are `publish-meeting-opensource-win-x64`, `publish-meeting-dev-win-x64` and `publish-meeting-win-x64` respectively. Use the matching bundled CLI or Windows executable to query each library. Recordings, settings and credentials are separate and are not migrated between editions.
 
-Check permissions after sign-in (immediately on Open Source) on both fresh installs and upgrades. On macOS, missing permissions for the selected audio inputs open a guide; reopen it from the menu or Settings. On Windows, enabling microphone input shows a dismissible shortcut to microphone privacy settings. Access denied shows it again. The shortcut is also available in Settings. System audio alone does not require the microphone.
+**Permissions & checks** opens on first use after sign-in, or immediately in Open Source. Choose the microphone, system audio or both. System audio alone needs no microphone access. For a dual-track test, play audio in another app first, then speak during the five-second check. Each selected source must produce a signal. The test saves and uploads no audio. You can reopen it from the workspace or Settings.
 
 Edit shared/i18n/meeting.json and run python3 scripts/sync_i18n.py --generate --check to regenerate both desktop catalogs. Use python3 scripts/sync_shared.py --update /path/to/tally-agent COMMIT only when upgrading the pinned desktop sources. Review the diff and run the checks before committing. Release from main via GitHub Actions with release_tag matching the app version and release notes.
 

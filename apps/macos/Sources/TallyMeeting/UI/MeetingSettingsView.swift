@@ -121,6 +121,7 @@ struct MeetingSettingsView: View {
         .onDisappear {
             appState.persistNow()
         }
+        .onChange(of: appState.isShowingPermissionGuide) { _, _ in permissionRefreshNonce &+= 1 }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             permissionRefreshNonce &+= 1
         }
@@ -1122,7 +1123,7 @@ struct MeetingSettingsView: View {
                         .font(.system(size: 11))
                         .foregroundStyle(paper.secondary)
                     Spacer()
-                    Button("打开权限引导") {
+                    Button(L10n.tr("setup.title", default: "Permissions & checks")) {
                         appState.openPermissionGuide()
                     }
                     .buttonStyle(DingPinButtonStyle(.secondary, size: .compact, palette: palette))

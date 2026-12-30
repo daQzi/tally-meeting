@@ -191,13 +191,15 @@ internal sealed class LocalSpeechCapture
     }
 
     // Intentionally separate from RunAsync. A level check never creates a writer, model or network track.
-    internal static async Task TestLevelsAsync(bool system, bool microphone, IProgress<double> meter, CancellationToken token)
+    internal static async Task<AudioSetupCheck> TestLevelsAsync(bool system, bool microphone,
+        IProgress<(bool Microphone, double Peak)> meter, CancellationToken token)
     {
         using var output = system ? new WasapiLoopbackCapture() : null;
         using var input = microphone ? new WasapiCapture() : null;
         var failure = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        void Monitor(WasapiCapture? device)
+        double systemPeak = 0, micPeak = 0;
+        void Monitor(WasapiCapture? device, bool mic)
         {
             if (device == null) return;
             device.WaveFormat = new WaveFormat(SpeechSegmenter.Rate, 16, 1);
@@ -206,7 +208,10 @@ internal sealed class LocalSpeechCapture
                 var peak = 0;
                 foreach (var sample in MemoryMarshal.Cast<byte, short>(e.Buffer.AsSpan(0, e.BytesRecorded)))
                     peak = Math.Max(peak, Math.Abs((int)sample));
-                meter.Report(peak / 32768d);
+                var level = peak / 32768d;
+                if (mic) Volatile.Write(ref micPeak, Math.Max(micPeak, level));
+                else Volatile.Write(ref systemPeak, Math.Max(systemPeak, level));
+                meter.Report((mic, level));
             };
             device.RecordingStopped += (_, e) =>
             {
@@ -215,9 +220,12 @@ internal sealed class LocalSpeechCapture
             device.StartRecording();
         }
 
-        Monitor(output);
-        Monitor(input);
+        token.ThrowIfCancellationRequested();
+        Monitor(output, false);
+        Monitor(input, true);
         await await Task.WhenAny(Task.Delay(TimeSpan.FromSeconds(5), token), failure.Task);
+        token.ThrowIfCancellationRequested();
+        return AudioSetupCheck.FromPeaks(Volatile.Read(ref systemPeak), Volatile.Read(ref micPeak));
     }
 
     public async Task<bool> RunAsync(LocalSpeechModel model, string terms, bool microphone, bool meeting, bool autoFinish,

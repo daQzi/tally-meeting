@@ -4,7 +4,7 @@ import TallyMeetingCore
 import TallySharedUI
 
 public struct PersistedMeetingState: Codable, Sendable, Equatable {
-    public var listenConfig: ListenSettingsConfig = ListenSettingsConfig()
+    public var listenConfig: ListenSettingsConfig = ListenSettingsConfig(micDualTrackEnabled: true)
     public var managedConsent: [String: MeetingCloudConsent] = [:]
     public var stealthEnabled: Bool = true
     public var stealthInScreenShare: Bool {
@@ -147,6 +147,7 @@ public final class MeetingAppState {
     public var languageRevision: Int = 0
     public private(set) var loginItemStatus: LoginItemStatus = .disabled
     public var isShowingPermissionGuide: Bool = false
+    var verifiedAudioSource: MeetingAudioSource?
     private var hasCheckedStartupPermissions: Bool = false
 
     private let secretStore: KeychainSecretStore
@@ -446,9 +447,10 @@ public final class MeetingAppState {
         }
         guard NSApp.isActive, !hasCheckedStartupPermissions else { return }
         hasCheckedStartupPermissions = true
-        guard !persisted.audioSetupReviewed, !persisted.listenConfig.ambientNoAudioMode, !isListenActive else { return }
-        if hasMissingCorePermissions { openPermissionGuide() }
-        else { finishPermissionGuide() }
+        guard !persisted.listenConfig.ambientNoAudioMode, !isListenActive else { return }
+        if !persisted.audioSetupReviewed || UserDefaults.standard.bool(forKey: MeetingPermissionGuideSheet.resumeKey) {
+            openPermissionGuide()
+        }
     }
 
     func finishPermissionGuide() {
@@ -459,6 +461,7 @@ public final class MeetingAppState {
 
     func selectAudioSource(_ source: MeetingAudioSource) {
         guard standaloneListenCoordinator?.canStartRecording != false else { return }
+        if persisted.listenConfig.audioSource != source { verifiedAudioSource = nil }
         persisted.listenConfig.audioSource = source
         standaloneListenCoordinator?.micEnabled = persisted.listenConfig.requiresMicrophone
         schedulePersist()
@@ -471,7 +474,7 @@ public final class MeetingAppState {
 
     public func relaunchApplication() throws {
         guard standaloneListenCoordinator?.canStartRecording != false else { return }
-        finishPermissionGuide()
+        UserDefaults.standard.set(true, forKey: MeetingPermissionGuideSheet.resumeKey)
         persistNow()
         try permissionManager.relaunchApp()
         isShowingPermissionGuide = false

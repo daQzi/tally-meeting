@@ -142,6 +142,9 @@ public final class AudioLevelTestMonitor {
     public private(set) var systemAudioLevel: Float = 0.0
     public private(set) var statusMessage: String?
 
+    private var micPeak: Float = 0
+    private var systemPeak: Float = 0
+    private(set) var signalVerified = false
     private var test: Task<Void, Never>?
     private var generation = 0
 
@@ -158,11 +161,19 @@ public final class AudioLevelTestMonitor {
         }
         let capture = ListenAudioCaptureService()
         let id = generation
+        capture.onStatusError = { [weak self] message in
+            Task { @MainActor [weak self] in
+                guard let self, self.generation == id else { return }
+                self.stop()
+                self.statusMessage = message
+            }
+        }
         capture.onMicPCM = { [weak self] chunk in
             let level = min(1, chunk.rms * 11)
             Task { @MainActor [weak self] in
                 guard self?.generation == id else { return }
                 self?.inputLevel = level
+                if let self { self.micPeak = max(self.micPeak, level) }
             }
         }
         capture.onWindowPCM = { [weak self] chunk in
@@ -170,6 +181,7 @@ public final class AudioLevelTestMonitor {
             Task { @MainActor [weak self] in
                 guard self?.generation == id else { return }
                 self?.systemAudioLevel = level
+                if let self { self.systemPeak = max(self.systemPeak, level) }
             }
         }
         isTesting = true
@@ -192,8 +204,17 @@ public final class AudioLevelTestMonitor {
             }
             await capture.stopAll()
             guard let self, self.generation == id else { return }
+            let missing = config.missingTestSignals(microphone: self.micPeak, system: self.systemPeak)
             self.stop()
-            self.statusMessage = failure
+            if let failure {
+                self.statusMessage = failure
+            } else if missing.isEmpty {
+                self.signalVerified = true
+                self.statusMessage = L10n.tr("setup.signal", default: "Sound detected on all selected inputs")
+            } else {
+                self.statusMessage = missing.map(\.title).joined(separator: " · ") + " — " +
+                    L10n.tr("setup.silent", default: "No sound detected. Check the source and retry.")
+            }
         }
     }
 
@@ -202,6 +223,9 @@ public final class AudioLevelTestMonitor {
         test?.cancel()
         test = nil
         isTesting = false
+        micPeak = 0
+        systemPeak = 0
+        signalVerified = false
         inputLevel = 0
         systemAudioLevel = 0
         statusMessage = nil
