@@ -14,7 +14,7 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- Unified Flight Deck Top Navigation Bar (matching Tally Agent) -->
+        <!-- Unified Flight Deck Top Navigation Bar (matching Tally Remote) -->
         <Border x:Name="TopNavigationBar" Grid.Row="0" Background="{DynamicResource DpTopbarBrush}"
                 BorderBrush="{DynamicResource DpBorderBrush}" BorderThickness="0,0,0,1">
             <DockPanel Margin="16,8" LastChildFill="True">
@@ -25,26 +25,26 @@
                 </StackPanel>
 
                 <Button x:Name="HeaderStealthBtn" DockPanel.Dock="Right" Click="OnHeaderStealthToggleClicked"
-                        Content="隐身开" Style="{StaticResource FluidGhostButtonStyle}"
+                        Style="{StaticResource FluidGhostButtonStyle}"
                         Padding="10,4" Margin="10,0,0,0" FontSize="11.5" VerticalAlignment="Center" />
 
                 <Border HorizontalAlignment="Center" VerticalAlignment="Center"
                         Background="{DynamicResource DpRecessedBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
                         BorderThickness="1" CornerRadius="10" Padding="3">
-                    <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button x:Name="NavListenBtn" Tag="listen" Click="OnNavClicked" Content="工作台"
+                    <WrapPanel Orientation="Horizontal" VerticalAlignment="Center" KeyboardNavigation.DirectionalNavigation="Cycle">
+                        <Button x:Name="NavListenBtn" Tag="listen" Click="OnNavClicked" Content="{Binding [nav.workspace], Source={x:Static svc:L10nService.Instance}}"
                                 Style="{StaticResource FluidGhostButtonStyle}" Padding="12,4" Margin="0,0,2,0" />
-                        <Button x:Name="NavHistoryBtn" Tag="history" Click="OnNavClicked" Content="会议与笔记"
+                        <Button x:Name="NavHistoryBtn" Tag="history" Click="OnNavClicked" Content="{Binding [nav.history], Source={x:Static svc:L10nService.Instance}}"
                                 Style="{StaticResource FluidGhostButtonStyle}" Padding="12,4" Margin="0,0,2,0" />
                         <Button x:Name="NavTasksBtn" Tag="tasks" Click="OnNavClicked" Content="{Binding [followup.title], Source={x:Static svc:L10nService.Instance}}"
                                 Style="{StaticResource FluidGhostButtonStyle}" Padding="9,4" Margin="0,0,2,0" />
                         <Button x:Name="NavInsightsBtn" Tag="insights" Click="OnNavClicked" Content="{Binding [insights.title], Source={x:Static svc:L10nService.Instance}}"
                                 Style="{StaticResource FluidGhostButtonStyle}" Padding="8,4" Margin="0,0,2,0" />
-                        <Button x:Name="NavSpeechBtn" Tag="speech" Click="OnNavClicked" Content="本地语音"
+                        <Button x:Name="NavSpeechBtn" Tag="speech" Click="OnNavClicked" Content="{Binding [nav.speech], Source={x:Static svc:L10nService.Instance}}"
                                 Style="{StaticResource FluidGhostButtonStyle}" Padding="12,4" Margin="0,0,2,0" />
-                        <Button x:Name="NavAiBtn" Tag="ai" Click="OnNavClicked" Content="AI 模型"
+                        <Button x:Name="NavAiBtn" Tag="ai" Click="OnNavClicked" Content="{Binding [nav.ai], Source={x:Static svc:L10nService.Instance}}"
                                 Style="{StaticResource FluidGhostButtonStyle}" Padding="12,4" Margin="0,0,2,0" />
-                        <Button x:Name="NavAccountBtn" Tag="account" Click="OnNavClicked" Content="设置与账号"
+                        <Button x:Name="NavAccountBtn" Tag="account" Click="OnNavClicked" Content="{Binding [nav.account], Source={x:Static svc:L10nService.Instance}}"
                                 Style="{StaticResource FluidGhostButtonStyle}" Padding="12,4" />
                     </WrapPanel>
                 </Border>
@@ -129,8 +129,19 @@
                                     </StackPanel>
                                 </Border>
                             </StackPanel>
+                            <!-- A static dual-track motif, separate from the capture indicator. -->
+                            <Viewbox DockPanel.Dock="Right" Width="122" Height="52" Margin="12,0,20,0" IsHitTestVisible="False">
+                                <Canvas Width="128" Height="50">
+                                    <Path Data="M0,12 H128 M0,38 H128" Stroke="#39525A6A" />
+                                    <Path Data="M4,11 V13 M12,8 V16 M20,3 V21 M28,6 V18 M36,10 V14 M44,7 V17 M68,5 V19 M76,8 V16 M84,11 V13 M92,9 V15 M100,7 V17 M108,5 V19 M116,8 V16 M124,11 V13
+                                                M4,37 V39 M12,35 V41 M20,32 V44 M44,34 V42 M52,36 V40 M60,37 V39 M68,34 V42 M76,31 V45 M84,29 V47 M92,33 V43 M100,35 V41 M108,32 V44 M116,35 V41 M124,37 V39"
+                                          Stroke="#83CFD5E4" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                    <Path Data="M52,3 V21 M60,1.5 V22.5 M28,28 V48 M36,31 V45"
+                                          Stroke="#2DD4A8" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                </Canvas>
+                            </Viewbox>
                             <StackPanel>
-                                <TextBlock Text="DUAL-TRACK MEETING STUDIO" FontSize="10" FontWeight="Medium" Foreground="{DynamicResource DpStageTertiaryBrush}" Margin="0,0,0,4" />
+                                <TextBlock Text="DUAL-TRACK MEETING STUDIO" FontSize="10" FontWeight="Medium" Foreground="{DynamicResource DpStageSecondaryBrush}" Margin="0,0,0,4" />
                                 <TextBlock Text="随时开听，安静出纪要" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource DpStageInkBrush}" />
                                 <TextBlock Text="系统声音与麦克风双轨端侧转写 · 结构化纪要 · 防录屏隐身实时解答"
                                            FontSize="12" Foreground="{DynamicResource DpStageSecondaryBrush}" Margin="0,4,0,0" TextWrapping="Wrap" />
@@ -683,7 +694,7 @@
                             </StackPanel>
                             <StackPanel Orientation="Horizontal">
                                 <Ellipse Width="5" Height="5" Fill="#2DD4A8" VerticalAlignment="Top" Margin="0,6,8,0" />
-                                <TextBlock Text="与 Tally Agent 共用免费账号 · 支持防共享隐身实时解答" FontSize="12" Foreground="#A3A8B8" TextWrapping="Wrap" Width="280" />
+                                <TextBlock Text="与 Tally Remote 共用免费账号 · 支持防共享隐身实时解答" FontSize="12" Foreground="#A3A8B8" TextWrapping="Wrap" Width="280" />
                             </StackPanel>
                         </StackPanel>
 

@@ -56,11 +56,11 @@ public enum MeetingMainSection: String, CaseIterable, Identifiable {
 
     public var title: String {
         switch self {
-        case .meetingAndQA: return "工作台"
-        case .knowledgeAndHistory: return "历史与知识"
+        case .meetingAndQA: return L10n.tr("nav.workspace", default: "工作台")
+        case .knowledgeAndHistory: return L10n.tr("nav.knowledge", default: "历史与知识")
         case .followUps: return followText("title")
         case .insights: return insightText("title")
-        case .settings: return "设置"
+        case .settings: return L10n.tr("nav.settings", default: "设置")
         }
     }
 

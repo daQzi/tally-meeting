@@ -7,6 +7,8 @@ import TallySharedUI
 struct MeetingMainRootView: View {
     @Bindable var appState: MeetingAppState
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var sectionIndicator
     @State private var showCommandPalette: Bool = false
     #if TALLY_OFFICIAL
     @State private var managedPromptOwner: String?
@@ -35,7 +37,7 @@ struct MeetingMainRootView: View {
                     cloud: appState.cloudAccount,
                     palette: palette,
                     productName: MeetingEdition.appName,
-                    productSubtitle: "与 Tally Agent 共用同一账号 · 本地与自带 API Key 免费",
+                    productSubtitle: "与 Tally Remote 共用同一账号 · 本地与自带 API Key 免费",
                     productEyebrow: "MEETING & LIVE QA",
                     heroStyle: .meetingWaveform,
                     features: [
@@ -61,7 +63,8 @@ struct MeetingMainRootView: View {
         .foregroundStyle(palette.homeInk)
         .preferredColorScheme(ThemeManager.shared.preferredSwiftUIColorScheme)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onChange(of: appState.requiresLogin, initial: true) { _, _ in
+        .onChange(of: appState.requiresLogin, initial: true) { _, requiresLogin in
+            if requiresLogin { showCommandPalette = false }
             appState.runStartupPermissionCheckIfNeeded()
         }
         #if TALLY_OFFICIAL
@@ -92,15 +95,16 @@ struct MeetingMainRootView: View {
         .sheet(isPresented: $appState.isShowingPermissionGuide) {
             MeetingPermissionGuideSheet(appState: appState, palette: palette)
         }
+        .disabled(showCommandPalette)
+        .accessibilityHidden(showCommandPalette)
         .overlay {
-            if showCommandPalette {
-                CommandPaletteOverlay(
-                    appState: appState,
-                    palette: palette,
-                    paper: paper,
-                    isPresented: $showCommandPalette
-                )
+            ZStack {
+                if showCommandPalette && !appState.requiresLogin {
+                    CommandPaletteOverlay(appState: appState, paper: paper, isPresented: $showCommandPalette)
+                        .transition(.opacity)
+                }
             }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: showCommandPalette)
         }
         .background {
             // 隐藏快捷键触发器：⌘K 打开全局命令与会议快搜
@@ -108,12 +112,14 @@ struct MeetingMainRootView: View {
                 showCommandPalette.toggle()
             }
             .keyboardShortcut("k", modifiers: [.command])
+            .disabled(appState.requiresLogin)
+            .accessibilityHidden(true)
             .opacity(0)
             .allowsHitTesting(false)
         }
     }
 
-    // MARK: - Unified 40pt Tally Instrument Top Navigation Shell (matching Tally Agent)
+    // MARK: - Unified 40pt Tally Instrument Top Navigation Shell (matching Tally Remote)
 
     private var unifiedFlightDeckShell: some View {
         VStack(spacing: 0) {
@@ -182,7 +188,7 @@ struct MeetingMainRootView: View {
                     .buttonStyle(.plain)
                     .help("快速搜索历史会议与执行命令（⌘K）")
 
-                    // Stealth toggle pill (mirrors Tally Agent's header Capsule toggle)
+                    // Stealth toggle pill (mirrors Tally Remote's header Capsule toggle)
                     Button {
                         appState.isStealthEnabled.toggle()
                     } label: {
@@ -190,7 +196,9 @@ struct MeetingMainRootView: View {
                             Circle()
                                 .fill(appState.isStealthEnabled ? paper.meetingAccent : paper.tertiary.opacity(0.55))
                                 .frame(width: 5.5, height: 5.5)
-                            Text(appState.isStealthEnabled ? "隐身开" : "隐身关")
+                            Text(appState.isStealthEnabled
+                                ? L10n.tr("nav.stealth_on", default: "隐身开")
+                                : L10n.tr("nav.stealth_off", default: "隐身关"))
                                 .font(.system(size: 10.5, weight: .medium))
                                 .foregroundStyle(appState.isStealthEnabled ? palette.homeInk : palette.homeMuted)
                         }
@@ -200,6 +208,7 @@ struct MeetingMainRootView: View {
                         .overlay(Capsule().strokeBorder(palette.homeBorder, lineWidth: 0.6))
                     }
                     .buttonStyle(.plain)
+                    .accessibilityAddTraits(appState.isStealthEnabled ? .isSelected : [])
                     .help(appState.isStealthEnabled ? "共享屏幕或录屏时自动隐藏浮窗（点击关闭）" : "当前允许录屏捕获浮窗（点击开启共享隐身）")
                 }
             }
@@ -233,14 +242,15 @@ struct MeetingMainRootView: View {
                     .foregroundStyle(active ? palette.homeInk : palette.homeMuted)
                     .padding(.horizontal, 12)
                     .frame(height: 26)
-                    .background(
-                        active ? palette.homeSurface : Color.clear,
-                        in: RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    )
-                    .overlay {
+                    .background {
                         if active {
                             RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .strokeBorder(palette.homeBorder, lineWidth: 0.6)
+                                .fill(palette.homeSurface)
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                        .strokeBorder(palette.homeBorder, lineWidth: 0.6)
+                                }
+                                .matchedGeometryEffect(id: compact, in: sectionIndicator)
                         }
                     }
                     .contentShape(Rectangle())
@@ -248,8 +258,10 @@ struct MeetingMainRootView: View {
                 .buttonStyle(.plain)
                 .help(section.title)
                 .accessibilityLabel(section.title)
+                .accessibilityAddTraits(active ? .isSelected : [])
             }
         }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: appState.selectedMainSection)
         .padding(2)
         .background(palette.recessedBackground, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
     }

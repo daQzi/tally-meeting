@@ -10,6 +10,7 @@ struct MeetingAndQAHomeView: View {
     @Bindable var appState: MeetingAppState
     let palette: PrismPalette
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var permissionRefreshNonce = 0
 
     private var paper: BrushedReelTokens.Palette {
@@ -190,111 +191,117 @@ struct MeetingAndQAHomeView: View {
             ? (appState.isLiveQAActive ? paper.stateOk : paper.stateAlert)
             : paper.stateOk
 
-        return ZStack(alignment: .trailing) {
-            // Hairline dual-track acoustic instrument visual
-            Canvas { ctx, size in
-                let baseline = size.height * 0.56
-                let left = size.width * 0.44
-                let right = size.width - 180
-                guard right > left + 40 else { return }
-
-                var rail = Path()
-                rail.move(to: CGPoint(x: left, y: baseline))
-                rail.addLine(to: CGPoint(x: right, y: baseline))
-                ctx.stroke(rail, with: .color(paper.stageHairline.opacity(0.85)), lineWidth: 0.6)
-
-                let bars: [CGFloat] = [6, 12, 22, 14, 30, 18, 9, 26, 36, 20, 12, 24, 15, 9, 18, 10]
-                let step = (right - left) / CGFloat(bars.count)
-                for (idx, h) in bars.enumerated() {
-                    let x = left + CGFloat(idx) * step + step * 0.45
-                    let scaledH = listening ? h * 1.15 : h * 0.72
-                    let rect = CGRect(x: x - 1.5, y: baseline - scaledH / 2, width: 3, height: scaledH)
-                    let activeBar = idx == 4 || idx == 8
-                    ctx.fill(
-                        Path(roundedRect: rect, cornerRadius: 1.5),
-                        with: .color(activeBar ? BrushedReelTokens.dark.meetingAccent.opacity(listening ? 0.96 : 0.72) : Color.white.opacity(0.18 + Double(idx % 3) * 0.08))
-                    )
-                }
-            }
-            .allowsHitTesting(false)
-
-            HStack(alignment: .center, spacing: 16) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("DUAL-TRACK MEETING STUDIO")
-                        .font(.system(size: 10, weight: .medium))
-                        .tracking(0.8)
-                        .foregroundStyle(BrushedReelTokens.dark.stageTertiary)
-
-                    HStack(spacing: 10) {
-                        Text(listening ? "\(appState.activeModeLabel)进行中" : "随时开听，安静出纪要")
-                            .font(.system(size: 21, weight: .bold))
-                            .tracking(-0.3)
-                            .foregroundStyle(.white)
-
-                        HStack(spacing: 5) {
-                            Circle()
-                                .fill(stateColor)
-                                .overlay(Circle().strokeBorder(.white, lineWidth: 1.1))
-                                .frame(width: 7, height: 7)
-                            Text(listening ? "LIVE" : "FREE · READY")
-                                .font(.system(size: 10.5, weight: .semibold))
-                                .foregroundStyle(.white)
-                        }
-                        .padding(.horizontal, 9)
-                        .frame(height: 22)
-                        .background(paper.stagePanel, in: Capsule())
-                        .overlay(Capsule().strokeBorder(paper.stageHairline, lineWidth: 0.5))
-                    }
-
-                    HStack(spacing: 12) {
-                        Label(sttEngineDisplayName, systemImage: "waveform")
-                        Text("·").foregroundStyle(BrushedReelTokens.dark.stageTertiary)
-                        Label(aiProviderDisplayName, systemImage: "cpu")
-                        if appState.isStealthEnabled {
-                            Text("·").foregroundStyle(BrushedReelTokens.dark.stageTertiary)
-                            Label("共享隐身已开启", systemImage: "eye.slash")
-                        }
-                    }
-                    .font(.system(size: 11.5, weight: .medium))
+        return HStack(alignment: .center, spacing: 16) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("DUAL-TRACK MEETING STUDIO")
+                    .font(.system(size: 10, weight: .medium))
+                    .tracking(0.8)
                     .foregroundStyle(BrushedReelTokens.dark.stageSecondary)
-                }
 
-                Spacer(minLength: 12)
+                HStack(spacing: 10) {
+                    Text(listening ? "\(appState.activeModeLabel)进行中" : "随时开听，安静出纪要")
+                        .font(.system(size: 21, weight: .bold))
+                        .tracking(-0.3)
+                        .foregroundStyle(.white)
 
-                VStack(alignment: .trailing, spacing: 6) {
-                    Text(listening ? appState.activeElapsedClockText : "00:00")
-                        .font(.system(size: 32, weight: .bold).monospacedDigit())
-                        .tracking(-0.8)
-                        .foregroundStyle(listening ? .white : Color.white.opacity(0.36))
-                        .contentTransition(.numericText())
-
-                    Button {
-                        if listening {
-                            appState.openActiveListenDrawer()
-                        } else {
-                            appState.openSettings(initialSection: .voiceAndMeeting)
-                        }
-                    } label: {
-                        Text(listening ? "展开实时浮窗" : "配置语音与模型")
-                            .font(.system(size: 11, weight: .semibold))
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(stateColor)
+                            .overlay(Circle().strokeBorder(.white, lineWidth: 1.1))
+                            .frame(width: 7, height: 7)
+                        Text(listening ? "LIVE" : "FREE · READY")
+                            .font(.system(size: 10.5, weight: .semibold))
                             .foregroundStyle(.white)
-                            .padding(.horizontal, 10)
-                            .frame(height: 24)
-                            .background(paper.stagePanel, in: Capsule())
-                            .overlay(Capsule().strokeBorder(paper.stageHairline, lineWidth: 0.6))
                     }
-                    .buttonStyle(.plain)
+                    .padding(.horizontal, 9)
+                    .frame(height: 22)
+                    .background(paper.stagePanel, in: Capsule())
+                    .overlay(Capsule().strokeBorder(paper.stageHairline, lineWidth: 0.5))
                 }
+
+                HStack(spacing: 12) {
+                    Label(sttEngineDisplayName, systemImage: "waveform")
+                    Text("·").foregroundStyle(BrushedReelTokens.dark.stageTertiary)
+                    Label(aiProviderDisplayName, systemImage: "cpu")
+                    if appState.isStealthEnabled {
+                        Text("·").foregroundStyle(BrushedReelTokens.dark.stageTertiary)
+                        Label("共享隐身已开启", systemImage: "eye.slash")
+                    }
+                }
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(BrushedReelTokens.dark.stageSecondary)
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 18)
+
+            Spacer(minLength: 0)
+                .frame(height: 52)
+                .overlay { dualTrackInstrument }
+                .layoutPriority(-1)
+
+            VStack(alignment: .trailing, spacing: 6) {
+                Text(listening ? appState.activeElapsedClockText : "00:00")
+                    .font(.system(size: 32, weight: .bold).monospacedDigit())
+                    .tracking(-0.8)
+                    .foregroundStyle(listening ? .white : Color.white.opacity(0.36))
+                    .contentTransition(reduceMotion ? .identity : .numericText())
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: appState.activeElapsedClockText)
+
+                Button {
+                    if listening {
+                        appState.openActiveListenDrawer()
+                    } else {
+                        appState.openSettings(initialSection: .voiceAndMeeting)
+                    }
+                } label: {
+                    Text(listening ? "展开实时浮窗" : "配置语音与模型")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10)
+                        .frame(height: 24)
+                        .background(paper.stagePanel, in: Capsule())
+                        .overlay(Capsule().strokeBorder(paper.stageHairline, lineWidth: 0.6))
+                }
+                .buttonStyle(.plain)
+            }
         }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 18)
         .background(stageGradient, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .strokeBorder(paper.stageHairline, lineWidth: 0.7)
         )
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    /// Keep the motif in the free space between metadata and timer, never behind text.
+    private var dualTrackInstrument: some View {
+        Canvas { ctx, size in
+            guard size.width >= 90 else { return }
+            let tracks: [[CGFloat]] = [
+                [3, 8, 18, 12, 4, 10, 18, 23, 14, 8, 3, 6, 10, 14, 8, 3],
+                [3, 6, 12, 20, 14, 8, 4, 3, 8, 14, 18, 10, 6, 12, 6, 3]
+            ]
+            let width = min(size.width, 224)
+            let start = (size.width - width) / 2
+            for (index, bars) in tracks.enumerated() {
+                let y = size.height * (index == 0 ? 0.25 : 0.75)
+                let step = width / CGFloat(bars.count)
+                var rail = Path()
+                rail.move(to: CGPoint(x: start, y: y))
+                rail.addLine(to: CGPoint(x: start + width, y: y))
+                ctx.stroke(rail, with: .color(.white.opacity(0.1)), lineWidth: 0.6)
+
+                for (idx, height) in bars.enumerated() {
+                    let x = start + (CGFloat(idx) + 0.5) * step
+                    let rect = CGRect(x: x - 1.5, y: y - height / 2, width: 3, height: height)
+                    let accent = index == 0 ? (6...7).contains(idx) : (3...4).contains(idx)
+                    let tint = accent ? BrushedReelTokens.dark.meetingAccent : Color.white.opacity(0.4)
+                    ctx.fill(Path(roundedRect: rect, cornerRadius: 1.5), with: .color(tint))
+                }
+            }
+        }
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
     }
 
     // MARK: - Dual Mode Cards

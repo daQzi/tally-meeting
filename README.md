@@ -1,16 +1,16 @@
 # Tally Meeting
 
-Free native meeting transcription, summaries and live Q&A for macOS and Windows. [Download](https://github.com/daQzi/tally-meeting/releases/latest) · [Website](https://tally.code1024.cc) · [Tally Agent](https://github.com/daQzi/tally-agent)
+Free native meeting transcription, summaries and live Q&A for macOS and Windows. [Download](https://github.com/daQzi/tally-meeting/releases/latest) · [Website](https://tally.code1024.cc) · [Tally Remote](https://github.com/daQzi/tally-agent)
 
-Tally Meeting 是独立的桌面会议助手。分别采集麦克风和系统声音，支持本机离线语音识别、单会议三视图（速记 / 模板增强纪要 / 音频回放与重转写）、隐身实时问答、跨会议声纹复用、防碰撞 Markdown 自动归档，以及面向外部 Coding Agent 的本地 CLI 与零端口 Stdio MCP（`docs/skills/tally-meeting/SKILL.md`）。
+Tally Meeting 是独立的桌面会议助手。分别采集麦克风和系统声音，支持本机离线语音识别、单会议三视图（速记 / 模板增强纪要 / 音频回放与重转写）、隐身实时问答、跨会议声纹复用、防碰撞 Markdown 自动归档，以及面向外部编程助手 的本地 CLI 与零端口 Stdio MCP（`docs/skills/tally-meeting/SKILL.md`）。
 
-**免费与会议会员**：全部本地能力（离线 ONNX / Apple 语音转写、本地双轨音频留存与重转写、纪要模板、AI 术语纠错、隐身实时问答、本地 CLI/MCP 与自带 API Key / Ollama）永久免费且不占用远程电脑名额。官方版的 Meeting Pro 或 Tally Pro 全家桶提供可选托管 AI / 转写额度；仅 Agent Pro 不包含会议云端额度。到期后本机数据和自有服务仍可用。
+**免费与会议会员**：全部本地能力（离线 ONNX / Apple 语音转写、本地双轨音频留存与重转写、纪要模板、AI 术语纠错、隐身实时问答、本地 CLI/MCP 与自带 API Key / Ollama）永久免费且不占用远程电脑名额。官方版的 Meeting Pro 或 Tally Pro 全家桶提供可选托管 AI / 转写额度；仅 Remote Pro 不包含会议云端额度。到期后本机数据和自有服务仍可用。
 
 官网和 Releases 只发布官方版，首次使用请登录 Tally 账号。源码默认编译免登录开源版，直接进入工作台；自有模型、Ollama、语音服务可在设置中配置。本地开发版的登录、额度与托管服务规则和官方版一致，使用独立的数据和凭据目录，不接收官方更新。
 
 系统录音权限与账号分开管理。macOS 进入工作台时会提示补齐所需权限，也可从菜单或设置重新打开引导。Windows 勾选麦克风时会提示如何授权，设置中可随时打开系统麦克风隐私页。
 
-官方版在账号设置的「会员套餐」中开通或续费 Meeting Pro，也可选包含 Agent 与 Meeting 的 Tally Pro。选择全家桶后，符合条件的同周期付费单品会显示补差金额、补齐的权益和到期时间。若无法获取报价，请刷新后重试。付款后客户端会自动查单，也可点「核验付款」。在线支付未开通时仍可兑换，符合条件的账号还可试用。
+官方版在账号设置的「会员套餐」中开通或续费 Meeting Pro，也可选包含 Remote 与 Meeting 的 Tally Pro。选择全家桶后，符合条件的同周期付费单品会显示补差金额、补齐的权益和到期时间。若无法获取报价，请刷新后重试。付款后客户端会自动查单，也可点「核验付款」。在线支付未开通时仍可兑换，符合条件的账号还可试用。
 
 在设置中查看当前账号的托管额度和费率。开通 Pro 后仍需主动确认，可以分别启用托管 AI、托管语音，关闭后保留原有本地和自带密钥配置。启用后，对应请求的文本、主动附带的截图或音频会通过 Tally Cloud 发给所配置的服务商处理。语音转写按两轨实际上传的音频分别计算，静音门控不会消除所有背景声；重新转写文件会重新计费。预计可用分钟数按单轨、仅使用该功能估算。
 

@@ -4,7 +4,7 @@ import TallySharedCore
 import TallyMeetingCore
 import TallySharedUI
 
-/// Flight Deck Startup Permission Guide Sheet for Tally Meeting (aligned with Tally Agent's PermissionGuideModalView).
+/// Flight Deck Startup Permission Guide Sheet for Tally Meeting (aligned with Tally Remote's PermissionGuideModalView).
 /// Guides users through Microphone, Apple Speech Recognition, and Screen & System Audio Recording upfront (zero Accessibility needed).
 struct MeetingPermissionGuideSheet: View {
     @Bindable var appState: MeetingAppState

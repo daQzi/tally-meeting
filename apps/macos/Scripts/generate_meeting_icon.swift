@@ -11,7 +11,7 @@ private let root = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent()
 
 /// Pure vector "Tally Meeting" (Flight Deck 声波纪要窗) sibling brand mark:
-/// Shares Tally Agent's deep Flight Deck midnight-slate chassis, machined brushed-silver bezel,
+/// Shares Tally Remote's deep Flight Deck midnight-slate chassis, machined brushed-silver bezel,
 /// and luminous signal-red tally lamp — paired with Meeting's dual-track acoustic waveform
 /// and structured notes lines in Flight Deck silver, violet (#8E7CF8), and emerald (#1DB954).
 struct TallyMeetingMark: View {
@@ -28,7 +28,7 @@ struct TallyMeetingMark: View {
                 ? Path(canvasRect)
                 : Path(roundedRect: canvasRect, cornerRadius: 114, style: .continuous)
 
-            // 1. Deep anodized Flight Deck midnight-slate chassis (identical to Tally Agent)
+            // 1. Deep anodized Flight Deck midnight-slate chassis (identical to Tally Remote)
             let bodyGradient = Gradient(colors: [
                 Color(red: 0.176, green: 0.208, blue: 0.290),
                 Color(red: 0.102, green: 0.118, blue: 0.176),
@@ -69,7 +69,7 @@ struct TallyMeetingMark: View {
                 )
             }
 
-            // 2. Machined brushed-silver inner bezel (matching Tally Agent sibling geometry)
+            // 2. Machined brushed-silver inner bezel (matching Tally Remote sibling geometry)
             let bezelInset: CGFloat = fullBleed ? 64 : (compact ? 48 : 54)
             let bezelRadius: CGFloat = fullBleed ? 66 : (compact ? 72 : 70)
             let bezelRect = canvasRect.insetBy(dx: bezelInset, dy: bezelInset)
@@ -136,7 +136,7 @@ struct TallyMeetingMark: View {
             let topBarY = innerRect.minY + innerRect.height * (compact ? 0.36 : 0.315)
             let stripMidY = (innerRect.minY + topBarY) / 2
 
-            // Subtle header sheen matching Tally Agent
+            // Subtle header sheen matching Tally Remote
             innerCtx.fill(
                 Path(CGRect(x: innerRect.minX, y: innerRect.minY, width: innerRect.width, height: topBarY - innerRect.minY)),
                 with: .linearGradient(
@@ -204,7 +204,7 @@ struct TallyMeetingMark: View {
                 with: .color(BrushedReelTokens.dark.stateOk)
             )
 
-            // Row 1: Primary brushed-silver summary bar (matches Tally Agent chevron metal gradient)
+            // Row 1: Primary brushed-silver summary bar (matches Tally Remote chevron metal gradient)
             let line1H: CGFloat = (compact ? 25 : 21) * scale
             let line1Rect = CGRect(
                 x: innerRect.minX + 86 * scale,
@@ -228,7 +228,7 @@ struct TallyMeetingMark: View {
                 )
             )
 
-            // Row 2: Highlighted Flight Deck violet key-point bar (matches Tally Agent `_` cursor gradient)
+            // Row 2: Highlighted Flight Deck violet key-point bar (matches Tally Remote `_` cursor gradient)
             let line2H: CGFloat = (compact ? 22 : 18) * scale
             let line2Rect = CGRect(
                 x: innerRect.minX + 46 * scale,
@@ -275,7 +275,7 @@ struct TallyMeetingMark: View {
                 lineWidth: compact ? 6 : 5
             )
 
-            // 4. Signal-Red Tally Lamp (top-right of header bar — identical to Tally Agent)
+            // 4. Signal-Red Tally Lamp (top-right of header bar — identical to Tally Remote)
             let lampCenter = CGPoint(
                 x: innerRect.maxX - (compact ? 62 : 58) * scale,
                 y: stripMidY

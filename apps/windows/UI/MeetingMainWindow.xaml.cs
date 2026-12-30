@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using DingPin.Windows.Meeting.Models;
 using DingPin.Windows.Meeting.Services;
 using DingPin.Windows.Models;
@@ -31,6 +32,7 @@ public partial class MeetingMainWindow : Window
     private readonly ListenEngine _listenEngine;
 
     private static readonly SolidColorBrush CockpitReadyBrush = CreateFrozenBrush(0x22, 0xC5, 0x5E);
+    private static readonly SolidColorBrush CockpitPausedBrush = CreateFrozenBrush(0xF5, 0x9E, 0x0B);
     private static readonly SolidColorBrush CockpitRecordingBrush = CreateFrozenBrush(0xEF, 0x44, 0x44);
 
     private static SolidColorBrush CreateFrozenBrush(byte r, byte g, byte b)
@@ -222,8 +224,15 @@ public partial class MeetingMainWindow : Window
 
     private void OnNavClicked(object sender, RoutedEventArgs e)
     {
-        if (sender is Button btn && btn.Tag is string tag)
-            SwitchSection(tag);
+        if (sender is not Button { Tag: string tag } btn || FluidAttachedProps.GetIsActive(btn)) return;
+        SwitchSection(tag);
+        if (SystemParameters.ClientAreaAnimation)
+        {
+            MainContent.BeginAnimation(OpacityProperty, new DoubleAnimation(0.84, 1, TimeSpan.FromMilliseconds(140))
+            {
+                FillBehavior = FillBehavior.Stop
+            });
+        }
     }
 
     private void ApplyStealthWindowAttribute()
@@ -234,7 +243,7 @@ public partial class MeetingMainWindow : Window
     private void UpdateHeaderStealthBadge()
     {
         var on = _settings.Current.StealthInScreenShare;
-        HeaderStealthBtn.Content = on ? "隐身开" : "隐身关";
+        HeaderStealthBtn.Content = L10nService.Instance[on ? "nav.stealth_on" : "nav.stealth_off"];
         FluidAttachedProps.SetIsActive(HeaderStealthBtn, on);
     }
 
@@ -369,7 +378,7 @@ public partial class MeetingMainWindow : Window
         AskNowBtn.Visibility = listening ? Visibility.Visible : Visibility.Collapsed;
         AskNowBtn.IsEnabled = !generating && !stopping;
         CockpitStateText.Text = listening ? "RECORDING" : paused ? RecordText("paused") : busy ? RecordText("working") : "FREE · READY";
-        CockpitStateDot.Fill = listening ? CockpitRecordingBrush : CockpitReadyBrush;
+        CockpitStateDot.Fill = listening ? CockpitRecordingBrush : paused || busy ? CockpitPausedBrush : CockpitReadyBrush;
         ListenStatusText.Text = !listening && generating ? RecordText("working") : status.Length > 0 ? status : RecordText("ready");
 
         var transcript = snap.RecentEntries.Count == 0 ? RecordText("captions") : string.Join("\n", snap.RecentEntries.Select(ListenEngine.FormatEntry));
@@ -625,6 +634,7 @@ public partial class MeetingMainWindow : Window
         if (_initializing || LanguageCombo.SelectedItem is not ComboBoxItem item) return;
         _settings.Current.LanguageCode = item.Tag?.ToString() ?? "system";
         L10nService.Instance.SetLanguageCode(_settings.Current.LanguageCode);
+        UpdateHeaderStealthBadge();
         RefreshRecent();
         #if TALLY_OFFICIAL
         RefreshAccountUi();

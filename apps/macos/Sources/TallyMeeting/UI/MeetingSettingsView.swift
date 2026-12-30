@@ -118,7 +118,7 @@ struct MeetingSettingsView: View {
         }
     }
 
-    // MARK: - Flight Deck 14pt Group Shell (mirrors Tally Agent SettingsWindow.settingsGroup)
+    // MARK: - Flight Deck 14pt Group Shell (mirrors Tally Remote SettingsWindow.settingsGroup)
 
     private func settingsGroup<Content: View>(
         _ title: String,
@@ -886,7 +886,7 @@ struct MeetingSettingsView: View {
                                 .background(paper.chipSage, in: Capsule())
                             }
                         }
-                        Text("本机数据独立存放于 Application Support/\(MeetingEdition.storage)，与 Tally Agent 完全隔离。")
+                        Text("本机数据独立存放于 Application Support/\(MeetingEdition.storage)，与 Tally Remote 完全隔离。")
                             .font(.system(size: 11.5))
                             .foregroundStyle(paper.secondary)
                     }

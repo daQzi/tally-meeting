@@ -185,7 +185,7 @@ struct MeetingCheckoutView: View {
             }.labelsHidden().frame(maxWidth: .infinity)
             if let price = store.price {
                 if let quote = price.quote {
-                    let target = quote.upgrade_target_plan == "meeting_pro" ? "Meeting Pro" : "Agent Pro"
+                    let target = quote.upgrade_target_plan == "meeting_pro" ? "Meeting Pro" : "Remote Pro"
                     Text("\(text("upgrade")) · \(target) · \(text("until")) \(quote.ends_at.formatted(date: .abbreviated, time: .shortened))")
                         .font(.callout)
                 } else if price == .ineligible {

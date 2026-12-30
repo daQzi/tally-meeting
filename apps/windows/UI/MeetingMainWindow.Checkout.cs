@@ -117,7 +117,7 @@ public partial class MeetingMainWindow
         _price = price;
         if (price.Upgrade is { } quote)
         {
-            var target = quote.UpgradeTargetPlan == "meeting_pro" ? "Meeting Pro" : "Agent Pro";
+            var target = quote.UpgradeTargetPlan == "meeting_pro" ? "Meeting Pro" : "Remote Pro";
             CheckoutPriceHint.Text = $"{CheckoutText("upgrade")} · {target} · {CheckoutText("until")} {quote.EndsAt.LocalDateTime:g}";
         }
         else if (price.Ineligible) CheckoutPriceHint.Text = CheckoutText("ineligible");
