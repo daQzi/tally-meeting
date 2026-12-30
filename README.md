@@ -6,7 +6,9 @@ Tally Meeting 是独立的桌面会议助手。分别采集麦克风和系统声
 
 **免费与会议会员**：全部本地能力（离线 ONNX / Apple 语音转写、本地双轨音频留存与重转写、纪要模板、AI 术语纠错、隐身实时问答、本地 CLI/MCP 与自带 API Key / Ollama）永久免费且不占用远程电脑名额。官方版的 Meeting Pro 或 Tally Pro 全家桶提供可选托管 AI / 转写额度；仅 Agent Pro 不包含会议云端额度。到期后本机数据和自有服务仍可用。
 
-官网和 Releases 只发布官方版，首次使用请登录 Tally 账号。源码默认编译免登录开源版，直接进入工作台；自有模型、Ollama、语音服务可在设置中配置。以下有关账号、额度、托管服务的说明仅适用官方版。
+官网和 Releases 只发布官方版，首次使用请登录 Tally 账号。源码默认编译免登录开源版，直接进入工作台；自有模型、Ollama、语音服务可在设置中配置。本地开发版的登录、额度与托管服务规则和官方版一致，使用独立的数据和凭据目录，不接收官方更新。
+
+系统录音权限与账号分开管理。macOS 进入工作台时会提示补齐所需权限，也可从菜单或设置重新打开引导。Windows 勾选麦克风时会提示如何授权，设置中可随时打开系统麦克风隐私页。
 
 官方版在账号设置的「会员套餐」中开通或续费 Meeting Pro，也可选包含 Agent 与 Meeting 的 Tally Pro。选择全家桶后，符合条件的同周期付费单品会显示补差金额、补齐的权益和到期时间。若无法获取报价，请刷新后重试。付款后客户端会自动查单，也可点「核验付款」。在线支付未开通时仍可兑换，符合条件的账号还可试用。
 
@@ -67,9 +69,17 @@ iscc apps\windows\installer\TallyMeeting.iss
 
 ## Configuration and releases
 
-The default TALLY_BUILD_FLAVOR=opensource ignores local and injected official endpoints, omits sign-in, subscription controls and hosted clients at compile time, and has no official update feed. Tally Meeting Open Source uses app.tally.meeting.opensource, separate credentials and the TallyMeetingOpenSource data directory. Use its bundled CLI or its own Windows executable to query that library. On Windows, use the publish-meeting-opensource-win-x64 output directory. No existing recordings, settings or credentials are migrated automatically.
+Set `TALLY_BUILD_FLAVOR` before testing, compiling and packaging. Without it, a source build uses `opensource` even if local or injected Cloud settings exist. GitHub Releases only accept `official`.
 
-Build maintainers select TALLY_BUILD_FLAVOR=official and supply a bare HTTPS TALLY_CLOUD_URL before compiling, testing and packaging. Supply TALLY_PINNED_CA_ORIGINS and TALLY_CUSTOM_CA_PEM together when required. Never commit local overrides or credentials. GitHub Releases reject opensource builds.
+| Flavor | App | Sign-in and updates | macOS bundle ID / data folder |
+| --- | --- | --- | --- |
+| `opensource` | Tally Meeting Open Source | Local only. No sign-in, subscription controls, hosted clients or official update feed. | `app.tally.meeting.opensource` / `TallyMeetingOpenSource` |
+| `dev` | Tally Meeting Dev | Same sign-in and Cloud access as official. No official update feed. | `app.tally.meeting.dev` / `TallyMeetingDev` |
+| `official` | Tally Meeting | Sign in with a Tally account, including for free use. | `app.tally.meeting` / `TallyMeeting` |
+
+For Dev or official builds, supply a bare HTTPS `TALLY_CLOUD_URL`. Supply `TALLY_PINNED_CA_ORIGINS` and `TALLY_CUSTOM_CA_PEM` together when required. Never commit local overrides or credentials. For local development, set `export TALLY_BUILD_FLAVOR=dev` (macOS) or `$env:TALLY_BUILD_FLAVOR = 'dev'` (PowerShell), then use the build commands above in the same shell. On Windows the output folders are `publish-meeting-opensource-win-x64`, `publish-meeting-dev-win-x64` and `publish-meeting-win-x64` respectively. Use the matching bundled CLI or Windows executable to query each library. Recordings, settings and credentials are separate and are not migrated between editions.
+
+Check permissions after sign-in (immediately on Open Source) on both fresh installs and upgrades. On macOS, missing permissions for the selected audio inputs open a guide; reopen it from the menu or Settings. On Windows, enabling microphone input shows a dismissible shortcut to microphone privacy settings. Access denied shows it again. The shortcut is also available in Settings. System audio alone does not require the microphone.
 
 Edit shared/i18n/meeting.json and run python3 scripts/sync_i18n.py --generate --check to regenerate both desktop catalogs. Use python3 scripts/sync_shared.py --update /path/to/tally-agent COMMIT only when upgrading the pinned desktop sources. Review the diff and run the checks before committing. Release from main via GitHub Actions with release_tag matching the app version and release notes.
 
