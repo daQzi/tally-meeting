@@ -20,6 +20,14 @@ struct MeetingCheckoutTests {
         }
     }
 
+    @Test func cloudTimestampsIncludeDateAndZone() throws {
+        let whole = try #require(MeetingCloudTimestamp.parse("2099-01-01T00:00:00Z"))
+        let fraction = try #require(MeetingCloudTimestamp.parse("2099-01-01T08:00:00.345678+08:00"))
+        #expect(abs(fraction.timeIntervalSince(whole) - 0.345678) < 0.001)
+        #expect(MeetingCloudTimestamp.parse("00:00:00.345678Z") == nil)
+        #expect(MeetingCloudTimestamp.parse("invalid") == nil)
+    }
+
     @Test func meetingCatalogUpgradeAndVerification() async throws {
         let key = UUID()
         let api = client { path, req in

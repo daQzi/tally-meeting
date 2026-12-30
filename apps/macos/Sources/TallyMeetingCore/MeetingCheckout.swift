@@ -112,7 +112,7 @@ public struct MeetingCheckout: Sendable {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .custom { decoder in
             let text = try decoder.singleValueContainer().decode(String.self)
-            guard let date = (try? Date(text, strategy: .iso8601)) ?? (try? Date(text, strategy: .iso8601.time(includingFractionalSeconds: true))) else {
+            guard let date = MeetingCloudTimestamp.parse(text) else {
                 throw Failure.invalid
             }
             return date

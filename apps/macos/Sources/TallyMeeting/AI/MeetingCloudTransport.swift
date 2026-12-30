@@ -40,8 +40,8 @@ enum MeetingCloudTransport {
         var active: Bool {
             guard status == "active" || status == "trialing" else { return false }
             guard let expires_at else { return true }
-            let expires = (try? Date(expires_at, strategy: .iso8601)) ?? (try? Date(expires_at, strategy: .iso8601.time(includingFractionalSeconds: true)))
-            return (expires ?? .distantPast) > Date()
+            guard let expires = MeetingCloudTimestamp.parse(expires_at) else { return false }
+            return expires > Date()
         }
         var ai: Bool { active && capabilities["meeting_cloud_ai"] == true }
         var stt: Bool { active && capabilities["meeting_cloud_stt"] == true }

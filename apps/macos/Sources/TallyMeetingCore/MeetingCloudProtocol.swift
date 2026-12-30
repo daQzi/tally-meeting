@@ -1,5 +1,13 @@
 import Foundation
 
+public enum MeetingCloudTimestamp {
+    public static func parse(_ text: String) -> Date? {
+        // Cloud timestamps include a full date and timezone, with optional fractional seconds.
+        (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(text))
+            ?? (try? Date.ISO8601FormatStyle().parse(text))
+    }
+}
+
 public struct MeetingUsageHistory: Decodable, Sendable {
     public struct Entry: Decodable, Sendable {
         public let model: String
@@ -19,8 +27,7 @@ public struct MeetingUsageHistory: Decodable, Sendable {
         }
 
         public var localTime: String {
-            let date = (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(created_at))
-                ?? (try? Date.ISO8601FormatStyle().parse(created_at))
+            let date = MeetingCloudTimestamp.parse(created_at)
             return date?.formatted(date: .abbreviated, time: .shortened) ?? created_at
         }
     }
