@@ -7,7 +7,7 @@ $ErrorActionPreference = "Stop"
 $WinDir = Split-Path -Parent $PSScriptRoot
 $RootDir = Split-Path -Parent (Split-Path -Parent $WinDir)
 $Flavor = if ($null -eq $env:TALLY_BUILD_FLAVOR) { "opensource" } else { $env:TALLY_BUILD_FLAVOR }
-if ($Flavor -cnotin @("opensource", "official")) { throw "Invalid TALLY_BUILD_FLAVOR" }
+if ($Flavor -cnotin @("opensource", "dev", "official")) { throw "Invalid TALLY_BUILD_FLAVOR" }
 $env:TALLY_BUILD_FLAVOR = $Flavor
 python "$RootDir\scripts\sync_endpoints.py" --validate-build
 if ($LASTEXITCODE -ne 0) { throw "Meeting build configuration failed" }
@@ -17,7 +17,7 @@ python "$RootDir\scripts\sync_i18n.py" --check
 if ($LASTEXITCODE -ne 0) { throw "sync_i18n.py failed with exit code $LASTEXITCODE" }
 
 Write-Host "==> 2. Publishing Tally Meeting WPF app ($Runtime, zero openuu/Node Pi)..."
-$OutputName = if ($Flavor -eq "official") { "publish-meeting-$Runtime" } else { "publish-meeting-opensource-$Runtime" }
+$OutputName = if ($Flavor -eq "official") { "publish-meeting-$Runtime" } else { "publish-meeting-$Flavor-$Runtime" }
 $PublishDir = Join-Path $WinDir "build\$OutputName"
 dotnet publish (Join-Path $WinDir "TallyMeeting.csproj") -c $Configuration -r $Runtime --self-contained true -o $PublishDir
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish TallyMeeting failed with exit code $LASTEXITCODE" }
@@ -32,7 +32,7 @@ foreach ($required in @("TallyMeeting.exe", "network\cloud_endpoints.json")) {
         throw "Required component missing from Tally Meeting publish output: $path"
     }
 }
-if ($Flavor -eq "official" -and -not [string]::IsNullOrWhiteSpace($env:TALLY_CUSTOM_CA_PEM)) {
+if ($Flavor -ne "opensource" -and -not [string]::IsNullOrWhiteSpace($env:TALLY_CUSTOM_CA_PEM)) {
     $caOut = Join-Path $PublishDir "network\custom-ca.pem"
     if (-not (Test-Path $caOut)) {
         throw "Expected custom CA PEM missing from Tally Meeting publish output: $caOut"

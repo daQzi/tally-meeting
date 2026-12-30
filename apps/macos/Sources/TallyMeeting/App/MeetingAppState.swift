@@ -398,9 +398,9 @@ public final class MeetingAppState {
         let coord = ListenSessionCoordinator(
             pinID: Self.standaloneListenID,
             isStandalone: true,
-            windowTitle: "Tally Meeting",
-            appName: "Tally Meeting",
-            bundleID: "com.dingpin.desktop.full",
+            windowTitle: MeetingEdition.appName,
+            appName: MeetingEdition.appName,
+            bundleID: MeetingEdition.bundleID,
             frameSnapshotProvider: nil,
             ocrService: ocrService,
             knowledgeStore: knowledgeStore,
@@ -433,8 +433,8 @@ public final class MeetingAppState {
         listenHubStore.upsert(
             pinID: Self.standaloneListenID,
             isStandalone: true,
-            appName: "Tally Meeting",
-            title: "Tally Meeting",
+            appName: MeetingEdition.appName,
+            title: MeetingEdition.appName,
             coordinator: coord
         )
         return coord

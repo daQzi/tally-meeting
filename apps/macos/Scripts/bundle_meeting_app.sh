@@ -20,6 +20,9 @@ BUNDLE_ID="app.tally.meeting"
 if [[ "$FLAVOR" == opensource ]]; then
   APP_NAME="Tally Meeting Open Source"
   BUNDLE_ID="app.tally.meeting.opensource"
+elif [[ "$FLAVOR" == dev ]]; then
+  APP_NAME="Tally Meeting Dev"
+  BUNDLE_ID="app.tally.meeting.dev"
 fi
 TARGET_ARCH="$(uname -m)"
 LOCAL_TALLY=0
@@ -134,7 +137,7 @@ cp "$PROJECT_DIR/Resources/Info.plist" "$CONTENTS_DIR/Info.plist"
 if [[ -f "$PROJECT_DIR/Resources/AppIcon.icns" ]]; then
   cp "$PROJECT_DIR/Resources/AppIcon.icns" "$RESOURCES_DIR/AppIcon.icns"
 fi
-# Copy only Localizable.strings (never Agent's InfoPlist.strings) so Finder & TCC always display 'Tally Meeting'.
+# Keep the edition's display name in Finder and the privacy settings.
 for lproj_dir in "$PROJECT_DIR/Resources/"*.lproj; do
   lproj_name="$(basename "$lproj_dir")"
   mkdir -p "$RESOURCES_DIR/$lproj_name"

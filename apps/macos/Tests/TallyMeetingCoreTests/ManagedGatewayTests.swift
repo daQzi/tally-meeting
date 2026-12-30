@@ -6,7 +6,11 @@ struct ManagedGatewayTests {
     @Test("CLI and GUI share only their own edition's storage")
     func editionIsolation() {
         let directory = MeetingCLIAndMCPCore.defaultMeetingDatabaseURL().deletingLastPathComponent().lastPathComponent
-        #if TALLY_OFFICIAL
+        #if TALLY_DEV
+        #expect(directory == "TallyMeetingDev")
+        #expect(MeetingEdition.bundleID == "app.tally.meeting.dev")
+        #expect(MeetingEdition.notesFolder == "Tally Notes Dev")
+        #elseif TALLY_OFFICIAL
         #expect(directory == "TallyMeeting")
         #expect(MeetingEdition.bundleID == "app.tally.meeting")
         #else

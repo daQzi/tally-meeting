@@ -52,7 +52,11 @@ public partial class App : Application
         _cloudAccount = new CloudAccountService(_secrets, enableHostSync: false);
         if (!_cloudAccount.IsFeatureEnabled)
         {
+            #if TALLY_DEV
+            MessageBox.Show("开发版缺少登录服务配置，请检查云端地址后重新构建。", MeetingEdition.Name);
+            #else
             MessageBox.Show("登录服务配置缺失，请重新安装官方版本。");
+            #endif
             Shutdown(1);
             return;
         }

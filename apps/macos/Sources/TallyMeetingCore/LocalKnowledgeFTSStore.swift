@@ -108,7 +108,7 @@ public final class LocalKnowledgeFTSStore: @unchecked Sendable {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support", isDirectory: true)
         return base
-            .appendingPathComponent("Tally", isDirectory: true)
+            .appendingPathComponent(MeetingEdition.storage, isDirectory: true)
             .appendingPathComponent("knowledge.sqlite", isDirectory: false)
     }
 

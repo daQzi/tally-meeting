@@ -287,7 +287,7 @@ struct MeetingSettingsView: View {
 
             settingsGroup(
                 "自带 API Key 与本地模型（永久免费）",
-                subtitle: "用于会议总结与实时解答，API Key 仅保存在本机 TallyMeeting 加密库。"
+                subtitle: "用于会议总结与实时解答，API Key 仅保存在本机 \(MeetingEdition.storage) 加密库。"
             ) {
             SettingsIconRow(symbol: "cpu", title: "主推理通道", palette: palette) {
                 Picker("", selection: Binding(
@@ -695,7 +695,7 @@ struct MeetingSettingsView: View {
                 SettingsIconRow(
                     symbol: "waveform.badge.mic",
                     title: "录音时本地留存双声道音频（.m4a）",
-                    subtitle: "默认开启，仅保存在本机 TallyMeeting 目录，绝不自动上传。",
+                    subtitle: "默认开启，仅保存在本机 \(MeetingEdition.storage) 目录，绝不自动上传。",
                     palette: palette
                 ) {
                     Toggle("", isOn: Binding(
@@ -757,7 +757,7 @@ struct MeetingSettingsView: View {
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(paper.secondary)
                         Text(appState.persisted.listenConfig.obsidianExportDirectory.isEmpty
-                             ? "~/Documents/TallyMeeting/Notes（默认）"
+                             ? "~/Documents/\(MeetingEdition.notesFolder)（默认）"
                              : appState.persisted.listenConfig.obsidianExportDirectory)
                             .font(.system(size: 11.5, design: .monospaced))
                             .foregroundStyle(paper.ink)
@@ -886,7 +886,7 @@ struct MeetingSettingsView: View {
                                 .background(paper.chipSage, in: Capsule())
                             }
                         }
-                        Text("本机数据独立存放于 Application Support/TallyMeeting，与 Tally Agent 完全隔离。")
+                        Text("本机数据独立存放于 Application Support/\(MeetingEdition.storage)，与 Tally Agent 完全隔离。")
                             .font(.system(size: 11.5))
                             .foregroundStyle(paper.secondary)
                     }

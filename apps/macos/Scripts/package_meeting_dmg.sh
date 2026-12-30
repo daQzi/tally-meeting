@@ -54,9 +54,12 @@ ARTIFACT="Tally-Meeting"
 if [[ "${TALLY_BUILD_FLAVOR-opensource}" == opensource ]]; then
   APP_NAME="Tally Meeting Open Source"
   ARTIFACT="Tally-Meeting-OpenSource"
+elif [[ "$TALLY_BUILD_FLAVOR" == dev ]]; then
+  APP_NAME="Tally Meeting Dev"
+  ARTIFACT="Tally-Meeting-Dev"
 fi
 APP_DIR="$PROJECT_DIR/build/$APP_NAME.app"
-STAGE_DIR="$PROJECT_DIR/build/dmg_stage_meeting"
+STAGE_DIR="$PROJECT_DIR/build/dmg_stage_$ARTIFACT"
 DMG_PATH="$PROJECT_DIR/build/$ARTIFACT-v${VERSION}-macOS-${ARCH}.dmg"
 
 rm -rf "$STAGE_DIR" "$DMG_PATH"
@@ -64,7 +67,7 @@ mkdir -p "$STAGE_DIR"
 cp -R "$APP_DIR" "$STAGE_DIR/$APP_NAME.app"
 ln -s /Applications "$STAGE_DIR/Applications"
 
-TMP_DMG="$PROJECT_DIR/build/Tally-Meeting-${VERSION}-rw.dmg"
+TMP_DMG="$PROJECT_DIR/build/$ARTIFACT-${VERSION}-rw.dmg"
 STAGE_MB="$(du -sm "$STAGE_DIR" | awk '{print $1}')"
 VOL_MB=$((STAGE_MB + 48))
 

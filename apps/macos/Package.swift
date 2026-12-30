@@ -5,16 +5,27 @@ import Foundation
 
 let env = ProcessInfo.processInfo.environment
 let flavor = env["TALLY_BUILD_FLAVOR"] ?? "opensource"
-guard ["official", "opensource"].contains(flavor) else { fatalError("Invalid TALLY_BUILD_FLAVOR") }
-let official = flavor == "official"
-if official {
-    guard let url = URLComponents(string: env["TALLY_CLOUD_URL"] ?? ""), url.scheme == "https",
+guard ["official", "dev", "opensource"].contains(flavor) else { fatalError("Invalid TALLY_BUILD_FLAVOR") }
+let cloudEnabled = flavor != "opensource"
+if cloudEnabled {
+    var origin = env["TALLY_CLOUD_URL"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    if flavor == "dev", origin.isEmpty, env["TALLY_IGNORE_LOCAL_ENDPOINTS"] != "1" {
+        let local = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../shared/network/default_endpoints.local.json")
+        if let data = try? Data(contentsOf: local),
+           let config = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            origin = (config["cloud_url"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        }
+    }
+    guard let url = URLComponents(string: origin), url.scheme == "https",
           url.host?.isEmpty == false, url.user == nil, url.password == nil, url.port != 0,
           url.query == nil, url.fragment == nil, url.path.isEmpty || url.path == "/" else {
-        fatalError("Official builds require an explicit TALLY_CLOUD_URL HTTPS origin")
+        fatalError("Official and Dev builds require an explicit HTTPS cloud origin")
     }
 }
-let edition: SwiftSetting = .define(official ? "TALLY_OFFICIAL" : "TALLY_OPENSOURCE")
+// TALLY_OFFICIAL gates the shared Cloud implementation; TALLY_DEV overrides its local identity.
+var edition: [SwiftSetting] = [.define(cloudEnabled ? "TALLY_OFFICIAL" : "TALLY_OPENSOURCE"), .swiftLanguageMode(.v6)]
+if flavor == "dev" { edition.append(.define("TALLY_DEV")) }
 
 let package = Package(
     name: "TallyMeeting",
@@ -37,7 +48,7 @@ let package = Package(
         )
     ],
     dependencies: [
-        .package(name: "tally-shared-apple", path: official ? "../../packages/tally-shared-apple" : "../..")
+        .package(name: "tally-shared-apple", path: cloudEnabled ? "../../packages/tally-shared-apple" : "../..")
     ],
     targets: [
         .target(
@@ -46,10 +57,7 @@ let package = Package(
                 .product(name: "TallySharedCore", package: "tally-shared-apple")
             ],
             path: "Sources/TallyMeetingCore",
-            swiftSettings: [
-                edition,
-                .swiftLanguageMode(.v6)
-            ],
+            swiftSettings: edition,
             linkerSettings: [
                 .linkedFramework("Foundation"),
                 .linkedFramework("CoreGraphics"),
@@ -67,11 +75,8 @@ let package = Package(
                 "TallyMeetingCore"
             ],
             path: "Sources/TallyMeeting",
-            exclude: official ? [] : ["AI/MeetingCloudTransport.swift", "Listen/TallyRealtimeSTTClient.swift", "UI/CreditUsageList.swift"],
-            swiftSettings: [
-                edition,
-                .swiftLanguageMode(.v6)
-            ],
+            exclude: cloudEnabled ? [] : ["AI/MeetingCloudTransport.swift", "Listen/TallyRealtimeSTTClient.swift", "UI/CreditUsageList.swift"],
+            swiftSettings: edition,
             linkerSettings: [
                 .linkedFramework("AppKit"),
                 .linkedFramework("SwiftUI"),
@@ -99,10 +104,7 @@ let package = Package(
                 "TallyMeetingCore"
             ],
             path: "Sources/TallyMeetingCLI",
-            swiftSettings: [
-                edition,
-                .swiftLanguageMode(.v6)
-            ],
+            swiftSettings: edition,
             linkerSettings: [
                 .linkedFramework("Foundation"),
                 .linkedLibrary("sqlite3")
@@ -115,10 +117,7 @@ let package = Package(
                 .product(name: "TallySharedCore", package: "tally-shared-apple")
             ],
             path: "Tests/TallyMeetingCoreTests",
-            swiftSettings: [
-                edition,
-                .swiftLanguageMode(.v6)
-            ]
+            swiftSettings: edition
         )
     ]
 )

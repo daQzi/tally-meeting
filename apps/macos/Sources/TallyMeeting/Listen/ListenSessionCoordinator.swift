@@ -1466,7 +1466,7 @@ public final class ListenSessionCoordinator {
         } else {
             let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
                 ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Documents", isDirectory: true)
-            dirURL = docs.appendingPathComponent("Tally Notes", isDirectory: true)
+            dirURL = docs.appendingPathComponent(MeetingEdition.notesFolder, isDirectory: true)
         }
 
         do {
@@ -2170,7 +2170,7 @@ public final class ListenSessionCoordinator {
                                 }
                                 let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
                                     ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Documents", isDirectory: true)
-                                return docs.appendingPathComponent("Tally Notes", isDirectory: true)
+                                return docs.appendingPathComponent(MeetingEdition.notesFolder, isDirectory: true)
                             }()
                             if let saved = try? AutoArchiveAndHooksService.exportCollisionSafeMarkdown(
                                 session: summaryRecord,

@@ -76,11 +76,12 @@ class SyncEndpointsTests(unittest.TestCase):
                 self.assertFalse(community["cloud_url"])
                 self.assertFalse(any(community["releases"].values()))
                 self.assertIsNone(ca)
-            for url in ("", "http://insecure.example"):
-                with self.assertRaises(ValueError):
-                    sync_endpoints.resolve_endpoints(repo, environ={
-                        "TALLY_BUILD_FLAVOR": "official", "TALLY_IGNORE_LOCAL_ENDPOINTS": "1", "TALLY_CLOUD_URL": url
-                    })
+            for flavor in ("official", "dev"):
+                for url in ("", "http://insecure.example", "https://cloud.example/path"):
+                    with self.subTest(flavor=flavor, url=url), self.assertRaises(ValueError):
+                        sync_endpoints.resolve_endpoints(repo, environ={
+                            "TALLY_BUILD_FLAVOR": flavor, "TALLY_IGNORE_LOCAL_ENDPOINTS": "1", "TALLY_CLOUD_URL": url
+                        })
             with self.assertRaises(ValueError):
                 sync_endpoints.resolve_endpoints(repo, environ={"TALLY_BUILD_FLAVOR": "offical"})
 
@@ -97,6 +98,52 @@ class SyncEndpointsTests(unittest.TestCase):
             self.assertEqual(env_cfg["pinned_ca_origins"], ["https://cloud.example.org:8443"])
             self.assertEqual(env_cfg["direct_domains"], ["example.org"])
             self.assertEqual(env_ca, ca_file.resolve())
+
+    def test_switching_editions_isolates_identity_updates_and_cloud(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            repo = self._make_repo(Path(td))
+            out = repo / "bundle"
+            plist = repo / "Info.plist"
+            feed = "https://updates.example.test/feed.xml"
+            plist.write_bytes(plistlib.dumps({"SUFeedURL": feed}))
+            ca = repo / "test.pem"
+            ca.write_text("-----BEGIN CERTIFICATE-----\nTEST\n-----END CERTIFICATE-----\n", encoding="utf-8")
+            for flavor, label, suffix in (("official", "", ""), ("dev", " Dev", ".dev"),
+                                          ("opensource", " Open Source", ".opensource")):
+                with self.subTest(flavor=flavor):
+                    host = f"{flavor}.example.test"
+                    origin = f"https://{host}"
+                    path = sync_endpoints.emit_meeting_bundle(out, repo, environ={
+                        "TALLY_BUILD_FLAVOR": flavor, "TALLY_CLOUD_URL": origin,
+                        "TALLY_CUSTOM_CA_PEM": str(ca), "TALLY_SU_FEED_URL": feed,
+                    }, macos_info_plist=plist)
+                    info = plistlib.loads(plist.read_bytes())
+                    payload = json.loads(path.read_text(encoding="utf-8"))
+                    cloud = flavor != "opensource"
+                    self.assertEqual(info["TallyBuildFlavor"], flavor)
+                    self.assertEqual(info["CFBundleIdentifier"], "app.tally.meeting" + suffix)
+                    self.assertEqual(info["CFBundleDisplayName"], "Tally Meeting" + label)
+                    self.assertEqual(payload["build_flavor"], flavor)
+                    self.assertEqual(payload["cloud_url"], origin if cloud else "")
+                    self.assertEqual(payload["pinned_ca_origins"], [origin] if cloud else [])
+                    domains = info.get("NSAppTransportSecurity", {}).get("NSExceptionDomains", {})
+                    self.assertEqual(list(domains), [host] if cloud else [])
+                    self.assertEqual((out / "custom-ca.pem").exists(), cloud)
+                    self.assertEqual(info.get("SUFeedURL"), feed if flavor == "official" else None)
+                    self.assertEqual(any(payload["releases"].values()), flavor == "official")
+
+    def test_pins_and_custom_ca_must_match_meeting_cloud(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            repo = self._make_repo(Path(td))
+            ca = repo / "test.pem"
+            ca.write_text("-----BEGIN CERTIFICATE-----\nTEST\n-----END CERTIFICATE-----\n", encoding="utf-8")
+            origin = "https://cloud.example.test"
+            for env in ({"TALLY_PINNED_CA_ORIGINS": origin},
+                        {"TALLY_PINNED_CA_ORIGINS": origin + ":8443", "TALLY_CUSTOM_CA_PEM": str(ca)}):
+                with self.subTest(env=env), self.assertRaises(ValueError):
+                    sync_endpoints.emit_meeting_bundle(repo / "bundle", repo, environ={
+                        "TALLY_BUILD_FLAVOR": "dev", "TALLY_CLOUD_URL": origin, **env,
+                    })
 
     def test_emit_meeting_bundle_strips_agent_fields_and_cleans_stale_ca(self) -> None:
         with tempfile.TemporaryDirectory() as td:

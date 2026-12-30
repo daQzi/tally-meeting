@@ -10,7 +10,7 @@ def local_window(source: str) -> str:
     if any(tag in local for tag in ("<!-- official", "<!-- /official", "CloudLogin", "RedeemPro", "UseCloud")):
         raise ValueError("Unmarked or unbalanced official controls")
     ElementTree.fromstring(local)
-    return local.replace('Title="Tally Meeting"', 'Title="Tally Meeting Open Source"').replace('Content="设置与账号"', 'Content="设置"')
+    return local.replace('Content="设置与账号"', 'Content="设置"').replace('Text="设置与免费账号"', 'Text="设置"')
 
 
 if __name__ == "__main__":

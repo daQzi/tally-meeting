@@ -18,6 +18,11 @@ ROOT_DIR = Path(__file__).resolve().parents[1]
 NETWORK_DIR = ROOT_DIR / "shared" / "network"
 DEFAULT_ENDPOINTS_PATH = NETWORK_DIR / "default_endpoints.json"
 LOCAL_ENDPOINTS_PATH = NETWORK_DIR / "default_endpoints.local.json"
+EDITIONS = {
+    "opensource": ("Tally Meeting Open Source", "app.tally.meeting.opensource"),
+    "dev": ("Tally Meeting Dev", "app.tally.meeting.dev"),
+    "official": ("Tally Meeting", "app.tally.meeting"),
+}
 
 BLOCKED_HOST_HASHES = {
     "416cf8894bdd5626b6f01cba874fa4b43b89dbf6b8008156cb4ddec08d810f1f",
@@ -145,13 +150,14 @@ def resolve_endpoints(
 ) -> tuple[dict[str, Any], Path | None]:
     env = os.environ if environ is None else environ
     flavor = env.get("TALLY_BUILD_FLAVOR", "opensource")
-    if flavor not in ("opensource", "official"):
-        raise ValueError("TALLY_BUILD_FLAVOR must be opensource or official")
+    if flavor not in EDITIONS:
+        raise ValueError("TALLY_BUILD_FLAVOR must be opensource, dev or official")
     default_path = repo_root / "shared" / "network" / "default_endpoints.json"
     local_path = repo_root / "shared" / "network" / "default_endpoints.local.json"
 
     base = _load_json(default_path)
     cfg: dict[str, Any] = {
+        "build_flavor": flavor,
         "cloud_url": str(base.get("cloud_url", "")).strip(),
         "cloud_entitlement_pubkey": str(base.get("cloud_entitlement_pubkey", "")).strip(),
         "coord_url": str(base.get("coord_url", "")).strip(),
@@ -221,7 +227,7 @@ def resolve_endpoints(
 
     cfg["cloud_url"] = normalize_https_origin(cfg["cloud_url"])
     if not cfg["cloud_url"]:
-        raise ValueError("Official Meeting builds require TALLY_CLOUD_URL (HTTPS)")
+        raise ValueError("Official and Dev Meeting builds require TALLY_CLOUD_URL (HTTPS)")
     cfg["coord_url"] = normalize_https_origin(cfg["coord_url"])
     if cfg["relay_url"]:
         relays = [normalize_https_origin(item) for item in split_csv(cfg["relay_url"])]
@@ -236,6 +242,8 @@ def resolve_endpoints(
             seen_domains.append(d)
     cfg["direct_domains"] = seen_domains
 
+    if flavor == "dev":
+        cfg["releases"] = {key: "" for key in cfg["releases"]}
     for rel_key in ("page_url", "list_api_url", "latest_api_url", "sparkle_feed_url"):
         val = str(cfg["releases"].get(rel_key, "")).strip()
         cfg["releases"][rel_key] = normalize_https_url(val) if val else ""
@@ -370,8 +378,12 @@ def emit_meeting_bundle(
     out_dir.mkdir(parents=True, exist_ok=True)
     # Strip Agent-only coord_url, relay_url, and relay_auth_token from Tally Meeting bundles.
     meeting_pinned = [origin for origin in cfg["pinned_ca_origins"] if origin == cfg["cloud_url"]] if cfg["cloud_url"] else []
+    if ca_path is not None and not meeting_pinned:
+        raise ValueError("The custom CA must be scoped to the exact Meeting Cloud origin")
+    if meeting_pinned and ca_path is None:
+        raise ValueError("A pinned Meeting Cloud origin requires a custom CA")
     meeting_payload = {
-        "build_flavor": "official" if cfg["cloud_url"] else "opensource",
+        "build_flavor": cfg["build_flavor"],
         "cloud_url": cfg["cloud_url"],
         "cloud_entitlement_pubkey": cfg["cloud_entitlement_pubkey"],
         "pinned_ca_origins": meeting_pinned,
@@ -395,11 +407,10 @@ def emit_meeting_bundle(
         if not isinstance(plist_data, dict):
             raise ValueError(f"Expected dictionary root in {macos_info_plist}")
 
-        official = meeting_payload["build_flavor"] == "official"
-        name = "Tally Meeting" if official else "Tally Meeting Open Source"
-        plist_data.update(CFBundleIdentifier="app.tally.meeting" if official else "app.tally.meeting.opensource",
+        name, bundle_id = EDITIONS[cfg["build_flavor"]]
+        plist_data.update(CFBundleIdentifier=bundle_id,
                           CFBundleDisplayName=name, CFBundleName=name, TallyBuildFlavor=meeting_payload["build_flavor"])
-        if not official:
+        if cfg["build_flavor"] != "official":
             plist_data.pop("SUFeedURL", None)
 
         # macOS App Transport Security (ATS) rejects delegate-validated custom CAs with
@@ -415,7 +426,8 @@ def emit_meeting_bundle(
 
         if pinned_hosts:
             ats = dict(plist_data.get("NSAppTransportSecurity") or {})
-            exception_domains = dict(ats.get("NSExceptionDomains") or {})
+            # Re-emitting a bundle must not carry over exceptions from another flavor or host.
+            exception_domains = {}
             for host in pinned_hosts:
                 exception_domains[host] = {
                     "NSExceptionAllowsInsecureHTTPLoads": False,

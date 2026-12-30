@@ -112,7 +112,7 @@ public final class LocalONNXModelManager {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support", isDirectory: true)
         return appSupport
-            .appendingPathComponent("Tally", isDirectory: true)
+            .appendingPathComponent(MeetingEdition.modelStorage, isDirectory: true)
             .appendingPathComponent("LocalONNX", isDirectory: true)
     }
 

@@ -16,7 +16,7 @@ internal sealed record LocalSpeechModel(string Id, string Package, long Size, st
     public static readonly LocalSpeechModel SenseVoice = new("sensevoice", "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17",
         163002883, "7d1efa2138a65b0b488df37f8b89e3d91a60676e416f515b952358d83dfd347e", ["model.int8.onnx", "tokens.txt"]);
 
-    internal string Root { get; init; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DingPin", "LocalONNX");
+    internal string Root { get; init; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), MeetingEdition.ModelStorage, "LocalONNX");
     public string Folder => Path.Combine(Root, Package);
     public string DownloadUrl => $"https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/{Package}.tar.bz2";
     public bool Installed => IsComplete(Folder);

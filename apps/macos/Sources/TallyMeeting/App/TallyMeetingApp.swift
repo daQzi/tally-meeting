@@ -80,7 +80,7 @@ final class TallyMeetingAppDelegate: NSObject, NSApplicationDelegate {
             backing: .buffered,
             defer: false
         )
-        win.title = "Tally Meeting"
+        win.title = MeetingEdition.appName
         win.titleVisibility = .hidden
         win.titlebarAppearsTransparent = true
         win.isMovableByWindowBackground = true
@@ -105,7 +105,7 @@ struct TallyMeetingApp: App {
     var body: some Scene {
         MenuBarExtra {
             VStack(alignment: .leading, spacing: 6) {
-                Button("打开 Tally Meeting 主页") {
+                Button("打开 \(MeetingEdition.appName) 主页") {
                     delegate.showMainWindow(section: .meetingAndQA, settingsSection: nil)
                 }
                 Divider()
@@ -119,14 +119,14 @@ struct TallyMeetingApp: App {
                 Button("设置…") {
                     delegate.showMainWindow(section: .settings, settingsSection: .aiModel)
                 }
-                Button("退出 Tally Meeting") {
+                Button("退出 \(MeetingEdition.appName)") {
                     NSApp.terminate(nil)
                 }
             }
             .padding(6)
         } label: {
             Image(systemName: delegate.appState.isListenActive ? "waveform.circle.fill" : "waveform.and.mic")
-                .accessibilityLabel("Tally Meeting")
+                .accessibilityLabel(MeetingEdition.appName)
         }
     }
 }

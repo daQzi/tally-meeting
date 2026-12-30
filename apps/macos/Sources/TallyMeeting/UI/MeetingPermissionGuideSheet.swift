@@ -108,7 +108,8 @@ struct MeetingPermissionGuideSheet: View {
                     .font(.system(size: 17, weight: .bold))
                     .foregroundStyle(paper.ink)
                 if needsSystemAudio {
-                    Text(L10n.tr("record.restartHint", default: "开启系统录音权限后，重启一次 Tally Meeting 即可。"))
+                    Text(L10n.tr("record.restartHint", default: "开启系统录音权限后，重启一次 Tally Meeting 即可。")
+                        .replacingOccurrences(of: "Tally Meeting", with: MeetingEdition.appName))
                         .font(.system(size: 11.5))
                         .foregroundStyle(paper.secondary)
                         .lineSpacing(2.5)
@@ -158,8 +159,8 @@ struct MeetingPermissionGuideSheet: View {
                                 Text(screenGranted
                                      ? "已授权，系统声音回采已就绪"
                                      : (waitingScreenToggle
-                                        ? "请在系统设置中勾选 Tally Meeting，勾完点下方「立即重启」生效"
-                                        : "点击直达「系统设置 → 录屏与系统录音」勾选 Tally Meeting"))
+                                        ? "请在系统设置中勾选 \(MeetingEdition.appName)，勾完点下方「立即重启」生效"
+                                        : "点击直达「系统设置 → 录屏与系统录音」勾选 \(MeetingEdition.appName)"))
                                     .font(.system(size: 10.5))
                                     .foregroundStyle(paper.secondary)
                                     .lineLimit(2)
@@ -335,7 +336,7 @@ struct MeetingPermissionGuideSheet: View {
                     .font(.system(size: 11))
                     .foregroundStyle(paper.secondary)
                     .frame(width: 16)
-                Text("开机自动启动 Tally Meeting")
+                Text("开机自动启动 \(MeetingEdition.appName)")
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(paper.ink)
                 Spacer()
@@ -441,7 +442,7 @@ struct MeetingPermissionGuideSheet: View {
                 // Mock macOS TCC prompt card
                 VStack(spacing: 10) {
                     TallyLogo().frame(width: 34, height: 34)
-                    Text("“Tally Meeting”想要录制此电脑的屏幕与音频内容。")
+                    Text("“\(MeetingEdition.appName)”想要录制此电脑的屏幕与音频内容。")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(paper.ink)
                         .multilineTextAlignment(.center)
@@ -476,7 +477,7 @@ struct MeetingPermissionGuideSheet: View {
                 // Mock System Settings switch row
                 HStack(spacing: 10) {
                     TallyLogo().frame(width: 20, height: 20)
-                    Text("Tally Meeting")
+                    Text(MeetingEdition.appName)
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(paper.ink)
                     Spacer()
@@ -508,7 +509,7 @@ struct MeetingPermissionGuideSheet: View {
                     Button {
                         appState.permissionManager.revealAppInFinder()
                     } label: {
-                        Label("在访达中定位 Tally Meeting", systemImage: "folder")
+                        Label("在访达中定位 \(MeetingEdition.appName)", systemImage: "folder")
                             .font(.system(size: 10.5, weight: .medium))
                             .foregroundStyle(paper.secondary)
                             .padding(.horizontal, 10)
@@ -524,7 +525,7 @@ struct MeetingPermissionGuideSheet: View {
                             waitingScreenToggle = true
                             refreshStatuses()
                             tccResetNotice = ok
-                                ? "已重置旧授权记录，请在系统设置重新勾选并重启 Tally Meeting"
+                                ? "已重置旧授权记录，请在系统设置重新勾选并重启 \(MeetingEdition.appName)"
                                 : "未能自动重置，请在系统设置中先移除旧条目再重新添加"
                         } label: {
                             Label("重置授权记录并重新勾选", systemImage: "arrow.counterclockwise")
@@ -570,7 +571,7 @@ struct MeetingPermissionGuideSheet: View {
 
     private var primaryCTALabel: String {
         if isRelaunching {
-            return "正在重启 Tally Meeting…"
+            return "正在重启 \(MeetingEdition.appName)…"
         }
         if isCoreSatisfied {
             return "核心权限已就绪，开始使用"
@@ -581,7 +582,7 @@ struct MeetingPermissionGuideSheet: View {
         if !screenGranted && !waitingScreenToggle {
             return L10n.tr("record.systemAudio", default: "录屏与系统录音")
         }
-        return "已勾选？立即重启 Tally Meeting 生效"
+        return "已勾选？立即重启 \(MeetingEdition.appName) 生效"
     }
 
     private var primaryCTASymbol: String {

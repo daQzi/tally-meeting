@@ -34,7 +34,7 @@ struct MeetingMainRootView: View {
                 CloudLoginGateView(
                     cloud: appState.cloudAccount,
                     palette: palette,
-                    productName: "Tally Meeting",
+                    productName: MeetingEdition.appName,
                     productSubtitle: "与 Tally Agent 共用同一账号 · 本地与自带 API Key 免费",
                     productEyebrow: "MEETING & LIVE QA",
                     heroStyle: .meetingWaveform,
@@ -130,7 +130,7 @@ struct MeetingMainRootView: View {
                     HStack(spacing: 7) {
                         TallyLogo()
                             .frame(width: 18, height: 18)
-                        Text("Tally Meeting")
+                        Text(MeetingEdition.appName)
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(palette.homeInk)
                     }

@@ -19,7 +19,10 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <TallyBuildFlavor Condition="'$(TallyBuildFlavor)' == ''">$(TALLY_BUILD_FLAVOR)</TallyBuildFlavor>
     <TallyBuildFlavor Condition="'$(TallyBuildFlavor)' == ''">opensource</TallyBuildFlavor>
-    <DefineConstants Condition="'$(TallyBuildFlavor)' == 'official'">$(DefineConstants);TALLY_OFFICIAL</DefineConstants>
+    <MeetingCloud Condition="'$(TallyBuildFlavor)' == 'official' or '$(TallyBuildFlavor)' == 'dev'">true</MeetingCloud>
+    <DefineConstants Condition="'$(MeetingCloud)' == 'true'">$(DefineConstants);TALLY_OFFICIAL</DefineConstants>
+    <DefineConstants Condition="'$(TallyBuildFlavor)' == 'dev'">$(DefineConstants);TALLY_DEV</DefineConstants>
+    <Product Condition="'$(TallyBuildFlavor)' == 'dev'">Tally Meeting Dev</Product>
     <Product Condition="'$(TallyBuildFlavor)' == 'opensource'">Tally Meeting Open Source</Product>
     <DefaultItemExcludes>$(DefaultItemExcludes);Community/**;build/**</DefaultItemExcludes>
     <Python Condition="'$(Python)' == ''">python</Python>
@@ -35,7 +38,7 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
-    <ProjectReference Condition="'$(TallyBuildFlavor)' == 'official'" Include="..\..\packages\tally-shared-windows\Tally.Shared.csproj" />
+    <ProjectReference Condition="'$(MeetingCloud)' == 'true'" Include="..\..\packages\tally-shared-windows\Tally.Shared.csproj" />
     <ProjectReference Condition="'$(TallyBuildFlavor)' == 'opensource'" Include="Community\Tally.Shared.csproj" />
   </ItemGroup>
 
@@ -46,15 +49,15 @@
   </ItemGroup>
 
   <Target Name="MeetingEdition" BeforeTargets="PrepareForBuild">
-    <Error Condition="'$(TallyBuildFlavor)' != 'official' and '$(TallyBuildFlavor)' != 'opensource'" Text="Unknown TALLY_BUILD_FLAVOR." />
-    <Exec Condition="'$(TallyBuildFlavor)' == 'official'" EnvironmentVariables="TALLY_BUILD_FLAVOR=official" Command="&quot;$(Python)&quot; ../../scripts/sync_endpoints.py --validate-build" />
+    <Error Condition="'$(MeetingCloud)' != 'true' and '$(TallyBuildFlavor)' != 'opensource'" Text="Unknown TALLY_BUILD_FLAVOR." />
+    <Exec Condition="'$(MeetingCloud)' == 'true'" EnvironmentVariables="TALLY_BUILD_FLAVOR=$(TallyBuildFlavor)" Command="&quot;$(Python)&quot; ../../scripts/sync_endpoints.py --validate-build" />
     <Exec Condition="'$(TallyBuildFlavor)' == 'opensource'" Command="&quot;$(Python)&quot; ../../scripts/local_xaml.py UI/MeetingMainWindow.xaml &quot;$(IntermediateOutputPath)MeetingLocal.xaml&quot;" />
   </Target>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.11" />
     <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
-    <PackageReference Condition="'$(TallyBuildFlavor)' == 'official'" Include="QRCoder" Version="1.6.0" />
+    <PackageReference Condition="'$(MeetingCloud)' == 'true'" Include="QRCoder" Version="1.6.0" />
     <PackageReference Include="org.k2fsa.sherpa.onnx" Version="2.0.3" />
   </ItemGroup>
 

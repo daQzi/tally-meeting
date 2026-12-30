@@ -777,7 +777,7 @@ extension ListenSessionCoordinator {
         } else {
             let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
                 ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Documents", isDirectory: true)
-            dirURL = docs.appendingPathComponent("Tally Notes", isDirectory: true)
+            dirURL = docs.appendingPathComponent(MeetingEdition.notesFolder, isDirectory: true)
         }
         do {
             try FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)

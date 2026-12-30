@@ -3,6 +3,11 @@
   #define MyAppId "app.tally.meeting"
   #define MyArtifact "Tally-Meeting"
   #define MyPublishDir "publish-meeting-win-x64"
+#elif GetEnv("TALLY_BUILD_FLAVOR") == "dev"
+  #define MyAppName "Tally Meeting Dev"
+  #define MyAppId "app.tally.meeting.dev"
+  #define MyArtifact "Tally-Meeting-Dev"
+  #define MyPublishDir "publish-meeting-dev-win-x64"
 #elif (GetEnv("TALLY_BUILD_FLAVOR") == "opensource") || (GetEnv("TALLY_BUILD_FLAVOR") == "")
   #define MyAppName "Tally Meeting Open Source"
   #define MyAppId "app.tally.meeting.opensource"

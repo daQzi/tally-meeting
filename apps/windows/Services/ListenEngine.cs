@@ -606,7 +606,7 @@ public sealed class ListenEngine : IDisposable
             ? explicitDir
             : (!string.IsNullOrWhiteSpace(_settings.Current.ObsidianExportDirectory)
                 ? _settings.Current.ObsidianExportDirectory
-                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Tally Notes"));
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), MeetingEdition.NotesFolder));
         Directory.CreateDirectory(dir);
         var invalid = Path.GetInvalidFileNameChars();
         var cleanTitle = new string(session.WindowTitle.Select(c => invalid.Contains(c) ? '-' : c).ToArray()).Trim();
