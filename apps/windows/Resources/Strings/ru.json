@@ -394,5 +394,9 @@
   "update.download": "Скачать",
   "update.downloading": "Загрузка и проверка…",
   "update.failed": "Ошибка обновления. Повторите попытку.",
-  "update.install": "Открыть установщик"
+  "update.install": "Открыть установщик",
+  "workspace.both": "Микрофон + звук системы",
+  "workspace.empty": "Здесь появятся ваши записи и заметки.",
+  "workspace.import": "Импорт файла",
+  "workspace.newNote": "Новая заметка"
 }

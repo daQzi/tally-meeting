@@ -8,7 +8,6 @@ struct MeetingMainRootView: View {
     @Bindable var appState: MeetingAppState
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Namespace private var sectionIndicator
     @State private var showCommandPalette: Bool = false
 
     private var effectiveIsDark: Bool {
@@ -50,19 +49,16 @@ struct MeetingMainRootView: View {
                     footnote: "会议功能不占用远控主机名额"
                 )
             } else {
-                unifiedFlightDeckShell
+                workspace
             }
             #else
-            unifiedFlightDeckShell
+            workspace
             #endif
         }
         .background(palette.homeBackground)
         .foregroundStyle(palette.homeInk)
         .preferredColorScheme(ThemeManager.shared.preferredSwiftUIColorScheme)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onChange(of: needsReadingWindow, initial: true) { _, expanded in
-            appState.onExpandWorkspace?(expanded)
-        }
         .onChange(of: appState.requiresLogin, initial: true) { _, requiresLogin in
             if requiresLogin { showCommandPalette = false }
             if !requiresLogin { appState.updater.checkIfDue() }
@@ -105,99 +101,116 @@ struct MeetingMainRootView: View {
         }
     }
 
-    private var needsReadingWindow: Bool {
-        if appState.requiresLogin { return true }
-        switch appState.selectedMainSection {
-        case .knowledgeAndHistory, .followUps, .insights: return true
-        case .meetingAndQA, .library, .settings: return false
-        }
-    }
-
-    private var currentTab: MeetingMainSection {
-        switch appState.selectedMainSection {
-        case .settings: return .settings
-        case .meetingAndQA: return .meetingAndQA
-        default: return .library
-        }
-    }
-
-    private var unifiedFlightDeckShell: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                Spacer().frame(width: 58)
-                ViewThatFits(in: .horizontal) {
-                    sectionPicker(compact: false).fixedSize()
-                    sectionPicker(compact: true).fixedSize()
-                }
-                Spacer(minLength: 4)
-                if currentTab == .library {
-                    Button { showCommandPalette = true } label: { Image(systemName: "magnifyingglass") }
-                        .buttonStyle(.plain).help(L10n.tr("insights.search", default: "Search"))
-                }
-                Button { appState.onMinimizeToCapsule?() } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "pip.enter")
-                        Text(appState.isListenActive ? appState.activeElapsedClockText : L10n.tr("compact.float", default: "Float"))
-                    }
-                    .font(.system(size: 11, weight: .medium).monospacedDigit())
-                    .padding(.horizontal, 9).frame(height: 24)
-                    .background(palette.homeSurface, in: Capsule())
-                    .overlay(Capsule().strokeBorder(palette.homeBorder, lineWidth: 0.6))
-                }.buttonStyle(.plain).help(L10n.tr("compact.float", default: "Float"))
-            }
-            .padding(.horizontal, 12).frame(height: 40).background(palette.homeTopbar)
+    private var workspace: some View {
+        HStack(spacing: 0) {
+            sidebar
             Divider()
-            if currentTab == .library && appState.selectedMainSection != .library {
-                Button { appState.selectedMainSection = .library } label: {
-                    Label(MeetingMainSection.library.title, systemImage: "chevron.left")
-                }.buttonStyle(.plain).frame(maxWidth: .infinity, alignment: .leading).padding(10)
+            VStack(spacing: 0) {
+                HStack(spacing: 10) {
+                    Text(appState.selectedMainSection == .settings
+                         ? appState.selectedSettingsSection.title : appState.selectedMainSection.title)
+                        .font(.system(size: 24, weight: .bold))
+                        .foregroundStyle(paper.ink)
+                    Spacer()
+                    Button { showCommandPalette = true } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "magnifyingglass")
+                            Text(L10n.tr("insights.search", default: "Search"))
+                            Text("⌘ K").font(.caption).foregroundStyle(paper.secondary)
+                        }
+                    }
+                    .help(L10n.tr("palette.search", default: "Search meetings, notes and commands"))
+                    Button { appState.onMinimizeToCapsule?() } label: {
+                        HStack(spacing: 7) {
+                            Image(systemName: "pip.enter")
+                            if appState.isListenActive {
+                                Circle().fill(paper.stateAlert).frame(width: 7, height: 7)
+                                Text(appState.activeElapsedClockText).monospacedDigit()
+                            } else {
+                                Text(L10n.tr("compact.float", default: "Float"))
+                            }
+                        }
+                    }
+                    .help(L10n.tr("compact.float", default: "Float"))
+                }
+                .buttonStyle(MeetingButtonStyle())
+                .padding(.horizontal, 28).padding(.top, 34).padding(.bottom, 21)
+                detailContent.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            detailContent.frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(paper.plateTop)
+        }
+        .ignoresSafeArea(.container, edges: .top)
+    }
+
+    private var sidebar: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Image(systemName: "waveform")
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(BrushedReelTokens.dark.meetingAccent)
+                    .frame(width: 34, height: 34)
+                    .background(paper.stageBg, in: RoundedRectangle(cornerRadius: 10))
+                Text(MeetingEdition.appName).font(.system(size: 16, weight: .bold))
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 22).padding(.top, 34).padding(.bottom, 21)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach([MeetingMainSection.meetingAndQA, .knowledgeAndHistory, .followUps, .insights]) { page in
+                        navigationRow(page.title, page.symbol, active: page == appState.selectedMainSection,
+                                      dot: page == .meetingAndQA && appState.isListenActive) {
+                            appState.selectedMainSection = page
+                        }
+                    }
+                    Divider().padding(.horizontal, 10).padding(.vertical, 13)
+                    Text(MeetingMainSection.settings.title)
+                        .font(.system(size: 12, weight: .semibold)).foregroundStyle(paper.secondary)
+                        .padding(.leading, 14).padding(.bottom, 6)
+                    settingsRow(.voiceAndMeeting)
+                    settingsRow(.aiModel)
+                    #if TALLY_OFFICIAL
+                    settingsRow(.generalAndAccount)
+                    #endif
+                    settingsRow(.reminders)
+                    settingsRow(.general)
+                    settingsRow(.advanced)
+                }
+                .padding(.horizontal, 13)
+            }
+            Divider().padding(.horizontal, 22).padding(.bottom, 10)
+            settingsRow(.updates).padding(.horizontal, 13).padding(.bottom, 14)
+        }
+        .frame(width: 218)
+        .background(paper.surface)
+    }
+
+    private func settingsRow(_ page: MeetingSettingsSection) -> some View {
+        navigationRow(page.title, page.symbol,
+                      active: appState.selectedMainSection == .settings && appState.selectedSettingsSection == page,
+                      dot: page == .updates && appState.updater.hasUpdate,
+                      version: page == .updates && !MeetingUpdater.version.isEmpty ? MeetingUpdater.versionLabel : nil) {
+            appState.selectedSettingsSection = page
+            appState.selectedMainSection = .settings
         }
     }
 
-    private func sectionPicker(compact: Bool) -> some View {
-        HStack(spacing: 2) {
-            ForEach([MeetingMainSection.meetingAndQA, .library, .settings]) { section in
-                let active = currentTab == section
-                Button {
-                    if section == .settings { appState.selectedSettingsSection = .root }
-                    appState.selectedMainSection = section
-                } label: {
-                    HStack(spacing: 4) {
-                        if compact { Image(systemName: section.symbol) }
-                        else { Text(section.title).font(.system(size: 12, weight: active ? .semibold : .medium)) }
-                        if (section == .meetingAndQA && appState.isListenActive) || (section == .settings && appState.updater.hasUpdate) {
-                            Circle()
-                                .fill(appState.isLiveQAActive ? paper.meetingAccent : paper.stateAlert)
-                                .frame(width: 5.5, height: 5.5)
-                        }
-                    }
-                    .foregroundStyle(active ? palette.homeInk : palette.homeMuted)
-                    .padding(.horizontal, 12)
-                    .frame(height: 26)
-                    .background {
-                        if active {
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .fill(palette.homeSurface)
-                                .overlay {
-                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                        .strokeBorder(palette.homeBorder, lineWidth: 0.6)
-                                }
-                                .matchedGeometryEffect(id: compact, in: sectionIndicator)
-                        }
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(section.title)
-                .accessibilityLabel(section.title)
-                .accessibilityAddTraits(active ? .isSelected : [])
+    private func navigationRow(_ title: String, _ icon: String, active: Bool, dot: Bool = false,
+                               version: String? = nil, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 11) {
+                Image(systemName: icon).font(.system(size: 15, weight: .medium)).frame(width: 20)
+                Text(title).font(.system(size: 14, weight: active ? .semibold : .medium))
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                if dot { Circle().fill(paper.stateAlert).frame(width: 7, height: 7) }
+                if let version { Text(version).font(.caption).foregroundStyle(paper.secondary).fixedSize() }
             }
+            .foregroundStyle(active ? paper.meetingAccent : paper.ink)
+            .padding(.horizontal, 13).padding(.vertical, 7).frame(minHeight: 41)
+            .background(active ? paper.meetingAccentSoft : .clear, in: RoundedRectangle(cornerRadius: 10))
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: appState.selectedMainSection)
-        .padding(2)
-        .background(palette.recessedBackground, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .buttonStyle(MeetingButtonStyle(kind: .row))
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 
     @ViewBuilder
@@ -205,8 +218,6 @@ struct MeetingMainRootView: View {
         switch appState.selectedMainSection {
         case .meetingAndQA:
             MeetingAndQAHomeView(appState: appState, palette: palette)
-        case .library:
-            MeetingAndQAHomeView(appState: appState, palette: palette, library: true)
         case .knowledgeAndHistory:
             MeetingKnowledgeHubView(appState: appState, palette: palette)
         case .insights:
@@ -220,7 +231,7 @@ struct MeetingMainRootView: View {
                         appState.requestedHubSection = .pastMeetings
                         appState.selectedMainSection = .knowledgeAndHistory
                     }
-                    .padding(22)
+                    .padding(.horizontal, 28).padding(.bottom, 24)
                 }
                 .background(paper.plateTop)
             }

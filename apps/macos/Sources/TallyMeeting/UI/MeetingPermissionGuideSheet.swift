@@ -4,20 +4,33 @@ import TallySharedCore
 import TallyMeetingCore
 import TallySharedUI
 
+extension MeetingAudioSource {
+    var title: String {
+        switch self {
+        case .microphone: L10n.tr("audio.mic", default: "Microphone")
+        case .system: L10n.tr("audio.system", default: "System audio")
+        case .both: L10n.tr("workspace.both", default: "Mic + system audio")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .microphone: "mic"
+        case .system: "speaker.wave.2"
+        case .both: "waveform.and.mic"
+        }
+    }
+}
+
 struct MeetingAudioSourcePicker: View {
     @Bindable var appState: MeetingAppState
 
     var body: some View {
-        Picker(L10n.tr("audio.source", default: "Audio source"), selection: Binding(
+        MeetingSegments(title: L10n.tr("audio.source", default: "Audio source"),
+                        values: [MeetingAudioSource.microphone, .system, .both], selection: Binding(
             get: { appState.persisted.listenConfig.audioSource },
             set: { appState.selectAudioSource($0) }
-        )) {
-            Text(L10n.tr("audio.mic", default: "Microphone")).tag(MeetingAudioSource.microphone)
-            Text(L10n.tr("audio.system", default: "System audio")).tag(MeetingAudioSource.system)
-            Text(L10n.tr("audio.both", default: "Both")).tag(MeetingAudioSource.both)
-        }
-        .labelsHidden()
-        .pickerStyle(.segmented)
+        ), label: { $0.title }, symbol: { $0.symbol })
     }
 }
 

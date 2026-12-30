@@ -394,5 +394,9 @@
   "update.download": "下載更新",
   "update.downloading": "下載並驗證中…",
   "update.failed": "更新失敗，請重試。",
-  "update.install": "開啟安裝程式"
+  "update.install": "開啟安裝程式",
+  "workspace.both": "麥克風 + 系統聲音",
+  "workspace.empty": "錄音與筆記會儲存在這裡。",
+  "workspace.import": "匯入檔案",
+  "workspace.newNote": "新增筆記"
 }

@@ -81,11 +81,11 @@ spacing:
 ## Project overrides
 
 - **Scope**: Applied across **Tally Meeting** (macOS & Windows), sharing the exact **Flight Deck** visual grammar and tokens (`shared/brand/brushed-reel.tokens.json`) with sibling product **Tally Remote** while keeping all local & BYOK capabilities 100% free and standalone (zero `openuu` / remote control / host quota / intrusive upgrade banners); optional Tally Cloud managed AI/STT reuses the unified Tally Pro entitlement via contextual soft-gating in Settings.
-- **Unified Desktop Shell** — Both desktops open at 420 × 560 with a 390 × 480 minimum. Use the Remote segmented header with 会议, 资料库 and 设置 plus a compact floating control. The library groups notes, follow-ups and insights. Restore the compact layout after the reading workspace or login. All settings pages preserve the user's compact window size and position. Keep the back action visible above vertically scrolling, single-column controls, including model and plan configuration. Show the installed version in settings and expose updates only in official builds.
-- **Cockpit Stage + Hairline Reading Surfaces**: The home workbench opens with a compact dark cockpit stage banner (`#262436` → `#1C1C1E`, 18pt radius, 0.6pt `#3A3A3F` hairline) carrying a subtle dual-track acoustic waveform visual, live recording badge, and tabular timer. Recent meetings, history lists, knowledge base cards, and settings groups use crisp `14–16pt` surfaces (`#FFFFFF` light / `#2A2A2E` dark) with `0.6pt` hairlines (`#E6E6EA` / `#3A3A3F`), zero heavy drop shadows, and zero system grouped `Form` tables.
+- **Desktop workspace** — Both desktops open at 1152 × 768 with a 1000 × 620 minimum, capped by the available screen area. Preserve the main window frame while switching pages or signing in. Keep the floating control available on demand. The sidebar links directly to the studio, meetings, follow-ups, insights and settings pages. Pin About & Updates to the foot of the sidebar. Show the installed version and expose downloads only in official builds.
+- **Recording and recent meetings** — Use a dark graphite recording surface with an 18pt radius, tabular timer, teal waveform and a visible audio source selector. Keep Record and Live Q&A together and give each a 44pt click target. Group New note and Import file with the five latest meetings. Use 14–16pt corners and hairline borders on reading surfaces and settings groups.
 - **Stealth Floating Listening HUD**: The macOS floating listening panel (`ListenDrawerPanel`) and minimized top pill align with Tally Remote's dark cockpit capsule (`#1C1C1E` / `#2A2A2E`, `0.75pt` `#3A3A3F` border, `#1DB954` / `#E5383B` live state indicator, `#8E7CF8` selected filter pill, tabular elapsed clock) so it stays crisp over arbitrary apps while remaining excluded from screen capture when stealth is enabled.
 - **Brand Family Icon**: Tally Meeting uses a Flight Deck sibling icon — sharing Tally Remote's anodized midnight-slate chassis, machined brushed-silver bezel, and signal-red tally lamp — paired with Meeting's signature dual-track audio waveform and structured notes sheet.
-- **Instant Open**: Tally Meeting opens directly into the login gate or compact meeting window without a splash overlay so users can start recording meetings immediately.
+- **Instant Open**: Tally Meeting opens directly into the login gate or desktop workspace without a splash overlay so users can start recording meetings immediately.
 
 # Design System: Flight Deck (Desktop)
 
@@ -93,7 +93,7 @@ spacing:
 
 Flight Deck is a calm, precision instrument. The **dark cockpit stage** (`#1C1C1E` lifting softly toward `#262436`) anchors hero headers, login banners, and floating HUD panels, while main desktop workspaces adapt cleanly to both **Light** (`#F5F5F7` canvas, `#FFFFFF` cards, `#E6E6EA` hairlines) and **Dark** (`#1C1C1E` canvas, `#2A2A2E` cards, `#3A3A3F` hairlines).
 
-Colour is state only: OK `#1DB954`, Caution `#F5A623`, Alert `#E5383B`, Info `#2F7BF6`. Soft violet `#8E7CF8` (dark) / `#6355E8` (light) marks selected filters, active segments, and focused navigation cues. All durations, timestamps, counts, and quotas use `.monospacedDigit()`.
+Colour is state only: OK `#1DB954`, Caution `#F5A623`, Alert `#E5383B`, Info `#2F7BF6`. Acoustic teal marks selected filters, active segments and focused navigation. All durations, timestamps, counts, and quotas use `.monospacedDigit()`.
 
 ## 2. Color Palette & Roles
 
@@ -120,7 +120,7 @@ Colour is state only: OK `#1DB954`, Caution `#F5A623`, Alert `#E5383B`, Info `#2
 
 ## 4. Component & Surface Craft
 
-- **Top Navigation Bar**: 40pt height, `0.5pt` bottom hairline, recessed segmented tab switcher (`9pt` outer / `7pt` active pill), right-aligned status & stealth capsule pills (`24pt` height).
+- **Navigation** — Use a 218pt sidebar with 41pt minimum row height and a soft teal selection fill. Keep the page title and floating control above the content. Put settings in one scrolling column with an 880pt maximum width. Use a recessed segmented selector for model sources, with a separate line for the active source.
 - **Cards & Panels**: `14–16pt` continuous corner radius (`18pt` for dark cockpit stage banners), `0.6pt` hairline border, zero heavy shadows.
 - **Buttons & Inputs**: `10pt` continuous corner radius, primary solid high-contrast fill (`#111114` light / `#FFFFFF` dark) with `0.97` press scale, secondary hairline-bordered surface fill, subtle ghost fill.
 - **Status Pills**: `24pt` capsule height, `6–7pt` live dot + `11–12pt` semibold text.

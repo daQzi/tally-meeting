@@ -394,5 +394,9 @@
   "update.download": "Herunterladen",
   "update.downloading": "Download und Prüfung…",
   "update.failed": "Update fehlgeschlagen. Erneut versuchen.",
-  "update.install": "Installer öffnen"
+  "update.install": "Installer öffnen",
+  "workspace.both": "Mikrofon + Systemton",
+  "workspace.empty": "Hier erscheinen deine Aufnahmen und Notizen.",
+  "workspace.import": "Datei importieren",
+  "workspace.newNote": "Neue Notiz"
 }

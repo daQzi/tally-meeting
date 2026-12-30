@@ -9,32 +9,6 @@ import TallySharedUI
 final class TallyMeetingAppDelegate: NSObject, NSApplicationDelegate {
     let appState = MeetingAppState()
     private var mainWindow: NSWindow?
-    private var compactFrame: NSRect?
-    private var readingSize = NSSize(width: 1000, height: 680)
-
-    private func setWorkspaceExpanded(_ expanded: Bool) {
-        guard let window = mainWindow, expanded != (compactFrame != nil),
-              !window.styleMask.contains(.fullScreen) else { return }
-        let screen = window.screen ?? NSScreen.main
-        let bounds = screen?.visibleFrame ?? window.frame
-        var target = window.frame
-        if expanded {
-            compactFrame = window.frame
-            let size = NSSize(width: min(bounds.width, max(target.width, readingSize.width)),
-                              height: min(bounds.height, max(target.height, readingSize.height)))
-            target = NSRect(x: target.midX - size.width / 2, y: target.midY - size.height / 2,
-                            width: size.width, height: size.height)
-            window.minSize = NSSize(width: min(bounds.width, 820), height: min(bounds.height, 560))
-        } else if let previous = compactFrame {
-            readingSize = window.frame.size
-            target = previous
-            compactFrame = nil
-            window.minSize = NSSize(width: 390, height: 480)
-        }
-        target.origin.x = max(bounds.minX, min(bounds.maxX - target.width, target.minX))
-        target.origin.y = max(bounds.minY, min(bounds.maxY - target.height, target.minY))
-        window.setFrame(target, display: true)
-    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if activateExistingLiveInstanceIfPresent() {
@@ -42,7 +16,6 @@ final class TallyMeetingAppDelegate: NSObject, NSApplicationDelegate {
             Darwin.exit(0)
         }
         NSApp.setActivationPolicy(.regular)
-        appState.onExpandWorkspace = { [weak self] in self?.setWorkspaceExpanded($0) }
         appState.onMinimizeToCapsule = { [weak self] in
             self?.appState.showCapsule()
             self?.mainWindow?.orderOut(nil)
@@ -106,8 +79,10 @@ final class TallyMeetingAppDelegate: NSObject, NSApplicationDelegate {
             existing.makeKeyAndOrderFront(nil)
             return
         }
+        let available = NSScreen.main?.visibleFrame.size ?? NSSize(width: 1152, height: 768)
+        let initial = NSSize(width: min(1152, available.width), height: min(768, available.height))
         let win = NSWindow(
-            contentRect: CGRect(x: 0, y: 0, width: 420, height: 560),
+            contentRect: CGRect(origin: .zero, size: initial),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -117,15 +92,14 @@ final class TallyMeetingAppDelegate: NSObject, NSApplicationDelegate {
         win.titlebarAppearsTransparent = true
         win.isMovableByWindowBackground = true
         win.appearance = ThemeManager.shared.preferredNSAppearance
-        win.minSize = NSSize(width: 390, height: 480)
+        win.minSize = NSSize(width: min(1000, available.width), height: min(620, available.height))
         win.isReleasedWhenClosed = false
         let hosting = NSHostingController(rootView: MeetingMainRootView(appState: appState))
         hosting.sizingOptions = []
         win.contentViewController = hosting
-        win.setContentSize(NSSize(width: 420, height: 560))
+        win.setContentSize(initial)
         win.center()
         mainWindow = win
-        setWorkspaceExpanded(appState.requiresLogin)
         NSApp.activate(ignoringOtherApps: true)
         win.makeKeyAndOrderFront(nil)
     }
@@ -156,7 +130,7 @@ struct TallyMeetingApp: App {
                     }
                 }
                 Button("设置…") {
-                    delegate.showMainWindow(section: .settings, settingsSection: .root)
+                    delegate.showMainWindow(section: .settings, settingsSection: .general)
                 }
                 Button("退出 \(MeetingEdition.appName)") {
                     NSApp.terminate(nil)

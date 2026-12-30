@@ -394,5 +394,9 @@
   "update.download": "更新をダウンロード",
   "update.downloading": "ダウンロード・検証中…",
   "update.failed": "更新に失敗しました。再試行してください。",
-  "update.install": "インストーラを開く"
+  "update.install": "インストーラを開く",
+  "workspace.both": "マイク + システム音声",
+  "workspace.empty": "録音とメモはここに表示されます。",
+  "workspace.import": "ファイルを読み込む",
+  "workspace.newNote": "新規メモ"
 }

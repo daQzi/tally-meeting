@@ -60,18 +60,15 @@ struct MeetingInsightsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 16) {
-                Text(insightText("title")).font(.system(size: 18, weight: .bold)).layoutPriority(1)
-                Spacer(minLength: 12)
-                Picker("", selection: $tab) {
-                    ForEach(Tab.allCases, id: \.self) { value in Text(insightText(value.rawValue)).tag(value) }
-                }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 570)
-            }
+            MeetingSegments(title: insightText("title"), values: Tab.allCases, selection: $tab,
+                            label: { insightText($0.rawValue) })
             filters
+                .buttonStyle(MeetingButtonStyle()).controlSize(.large)
+                .padding(16).background(paper.surface, in: RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(paper.engraveDark, lineWidth: 0.6))
             if invalidRange { Text(insightText("range")).foregroundStyle(paper.stateCaution) }
             if !feedback.isEmpty { Text(feedback).textSelection(.enabled).foregroundStyle(paper.secondary) }
-            Divider()
-            if tab == .ask { questionBar }
+            if tab == .ask { questionBar.buttonStyle(MeetingButtonStyle()).controlSize(.large) }
             if searching { ProgressView().controlSize(.small) }
             if !invalidRange {
                 switch tab {
@@ -82,7 +79,8 @@ struct MeetingInsightsView: View {
             }
             Spacer(minLength: 0)
         }
-        .font(.system(size: 12.5)).foregroundStyle(paper.ink).padding(22)
+        .font(.system(size: 12.5)).foregroundStyle(paper.ink)
+        .padding(.horizontal, 28).padding(.bottom, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(paper.plateTop)
         .onAppear { reload() }
         .onDisappear { cancel(); searchToken = UUID() }
@@ -101,19 +99,20 @@ struct MeetingInsightsView: View {
     }
 
     private var filters: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 16) {
-                Picker(followText("project"), selection: Binding(get: { project }, set: { project = $0; series = "" })) {
-                    Text(followText("all")).tag("")
-                    ForEach(Set(sessions.map(\.folderPath).filter { !$0.isEmpty }).sorted(), id: \.self) { Text($0).tag($0) }
-                }
-                Picker(followText("series"), selection: $series) {
-                    Text(insightText("allSeries")).tag("")
-                    ForEach(seriesLabels) { record in
-                        Text([record.folderPath, record.windowTitle, shortDate(record.startedAt)].filter { !$0.isEmpty }.joined(separator: " · "))
-                            .tag(record.calendarSeriesId)
-                    }
-                }
+        let folders = Set(sessions.map(\.folderPath).filter { !$0.isEmpty }).sorted()
+        let seriesOptions = seriesLabels.map { record in
+            let name = [record.folderPath, record.windowTitle, shortDate(record.startedAt)]
+                .filter { !$0.isEmpty }.joined(separator: " · ")
+            return (record.calendarSeriesId, name)
+        }
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                Text(followText("project")).foregroundStyle(paper.secondary)
+                MeetingChoice(title: followText("project"), selection: Binding(get: { project }, set: { project = $0; series = "" }),
+                              options: [("", followText("all"))] + folders.map { ($0, $0) }, width: nil)
+                Text(followText("series")).foregroundStyle(paper.secondary)
+                MeetingChoice(title: followText("series"), selection: $series,
+                              options: [("", insightText("allSeries"))] + seriesOptions, width: nil)
             }
             if tab == .weekReport {
                 weekPicker
@@ -185,7 +184,7 @@ struct MeetingInsightsView: View {
                     }
                     Divider()
                 }
-                if hits.isEmpty && !searching { Text(insightText("none")).foregroundStyle(paper.secondary) }
+                if hits.isEmpty && !searching { MeetingEmptyState(symbol: "doc.text.magnifyingglass", message: insightText("none")) }
                 ForEach(hits) { hit in
                     HStack(alignment: .top, spacing: 8) {
                         Toggle("", isOn: Binding(get: { selection.contains(hit.id) }, set: { enabled in

@@ -49,7 +49,6 @@ public struct PersistedMeetingState: Codable, Sendable, Equatable {
 
 public enum MeetingMainSection: String, CaseIterable, Identifiable {
     case meetingAndQA
-    case library
     case knowledgeAndHistory
     case followUps
     case insights
@@ -59,8 +58,7 @@ public enum MeetingMainSection: String, CaseIterable, Identifiable {
 
     public var title: String {
         switch self {
-        case .meetingAndQA: return L10n.tr("compact.meeting", default: "Meeting")
-        case .library: return L10n.tr("compact.library", default: "Library")
+        case .meetingAndQA: return L10n.tr("nav.workspace", default: "Studio")
         case .knowledgeAndHistory: return L10n.tr("nav.knowledge", default: "历史与知识")
         case .followUps: return followText("title")
         case .insights: return insightText("title")
@@ -71,10 +69,9 @@ public enum MeetingMainSection: String, CaseIterable, Identifiable {
     public var symbol: String {
         switch self {
         case .meetingAndQA: return "waveform.and.mic"
-        case .library: return "books.vertical"
         case .knowledgeAndHistory: return "books.vertical"
         case .followUps: return "checklist"
-        case .insights: return "chart.bar.doc.horizontal"
+        case .insights: return "chart.bar"
         case .settings: return "gearshape"
         }
     }
@@ -91,13 +88,12 @@ extension ListenSTTEngineKind {
 }
 
 public enum MeetingSettingsSection: String, CaseIterable, Identifiable {
-    case root, aiModel, voiceAndMeeting, generalAndAccount, reminders, general, advanced, updates
+    case aiModel, voiceAndMeeting, generalAndAccount, reminders, general, advanced, updates
 
     public var id: String { rawValue }
 
     public var title: String {
         switch self {
-        case .root: return MeetingMainSection.settings.title
         case .aiModel: return L10n.tr("compact.ai", default: "AI & notes")
         case .voiceAndMeeting: return L10n.tr("compact.audio", default: "Recording & transcription")
         case .generalAndAccount: return L10n.tr("compact.account", default: "Account & plan")
@@ -110,7 +106,6 @@ public enum MeetingSettingsSection: String, CaseIterable, Identifiable {
 
     public var symbol: String {
         switch self {
-        case .root: return "gearshape"
         case .aiModel: return "sparkles"
         case .voiceAndMeeting: return "waveform"
         case .generalAndAccount: return "person.crop.circle"
@@ -145,9 +140,8 @@ public final class MeetingAppState {
     public private(set) var standaloneListenCoordinator: ListenSessionCoordinator?
     public let listenHubStore = ListenHubStore()
     public var selectedMainSection: MeetingMainSection = .meetingAndQA
-    public var selectedSettingsSection: MeetingSettingsSection = .root
+    public var selectedSettingsSection: MeetingSettingsSection = .general
     let updater = MeetingUpdater()
-    var onExpandWorkspace: ((Bool) -> Void)?
     var onMinimizeToCapsule: (() -> Void)?
     public var requestedHubSection: ListenHubSection?
     public var languageRevision: Int = 0
@@ -623,7 +617,7 @@ public final class MeetingAppState {
         panel.orderFrontRegardless()
     }
 
-    public func openSettings(initialSection: MeetingSettingsSection = .root) {
+    public func openSettings(initialSection: MeetingSettingsSection = .general) {
         selectedSettingsSection = initialSection
         onShowMainWindow?(.settings, initialSection)
     }

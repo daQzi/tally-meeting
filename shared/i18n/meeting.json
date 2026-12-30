@@ -11,6 +11,54 @@
     "pt-BR": "Estúdio",
     "ru": "Студия"
   },
+  "workspace.newNote": {
+    "en": "New note",
+    "zh-Hans": "新建笔记",
+    "zh-Hant": "新增筆記",
+    "ja": "新規メモ",
+    "ko": "새 노트",
+    "de": "Neue Notiz",
+    "es": "Nueva nota",
+    "fr": "Nouvelle note",
+    "pt-BR": "Nova nota",
+    "ru": "Новая заметка"
+  },
+  "workspace.import": {
+    "en": "Import file",
+    "zh-Hans": "导入文件",
+    "zh-Hant": "匯入檔案",
+    "ja": "ファイルを読み込む",
+    "ko": "파일 가져오기",
+    "de": "Datei importieren",
+    "es": "Importar archivo",
+    "fr": "Importer un fichier",
+    "pt-BR": "Importar arquivo",
+    "ru": "Импорт файла"
+  },
+  "workspace.empty": {
+    "en": "Your recordings and notes will appear here.",
+    "zh-Hans": "录音和笔记会保存在这里。",
+    "zh-Hant": "錄音與筆記會儲存在這裡。",
+    "ja": "録音とメモはここに表示されます。",
+    "ko": "녹음과 노트가 여기에 표시됩니다.",
+    "de": "Hier erscheinen deine Aufnahmen und Notizen.",
+    "es": "Aquí aparecerán tus grabaciones y notas.",
+    "fr": "Vos enregistrements et notes s’afficheront ici.",
+    "pt-BR": "Suas gravações e notas aparecerão aqui.",
+    "ru": "Здесь появятся ваши записи и заметки."
+  },
+  "workspace.both": {
+    "en": "Mic + system audio",
+    "zh-Hans": "麦克风 + 系统声音",
+    "zh-Hant": "麥克風 + 系統聲音",
+    "ja": "マイク + システム音声",
+    "ko": "마이크 + 시스템 소리",
+    "de": "Mikrofon + Systemton",
+    "es": "Micrófono + sistema",
+    "fr": "Micro + son système",
+    "pt-BR": "Microfone + sistema",
+    "ru": "Микрофон + звук системы"
+  },
   "nav.history": {
     "en": "History & notes",
     "zh-Hans": "会议与笔记",

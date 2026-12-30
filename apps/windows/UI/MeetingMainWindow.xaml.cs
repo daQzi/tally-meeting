@@ -127,9 +127,8 @@ public partial class MeetingMainWindow : Window
 
         PopulateInitialControls();
         RefreshModelInstalledCache();
-        InitializeCompactWindow();
+        InitializeWorkspace();
         SwitchSection("listen");
-        RefreshRecent();
         Closing += (_, e) =>
         {
             if (!_listenEngine.Busy) { StopAudioPlayback(); return; }
@@ -196,7 +195,8 @@ public partial class MeetingMainWindow : Window
         HistoryPanel.Visibility = section == "history" ? Visibility.Visible : Visibility.Collapsed;
         SpeechPanel.Visibility = section == "speech" ? Visibility.Visible : Visibility.Collapsed;
         AiPanel.Visibility = section == "ai" ? Visibility.Visible : Visibility.Collapsed;
-        SetCompactSection(section);
+        SetWorkspaceSection(section);
+        if (section == "listen") RefreshRecent();
         #if TALLY_OFFICIAL
         if (section is "ai" or "speech") _ = RefreshCreditsAsync();
         if (section == "account") BindCheckout();
@@ -262,10 +262,9 @@ public partial class MeetingMainWindow : Window
             if (InsightsPanel.IsVisible) OpenInsights();
         }
         if (showGate) { CloseCapsule(); ResetCallMonitoring(); }
-        ResizeWorkspace();
         if (!showGate) CheckForUpdatesIfDue();
         CloudLoginGate.Visibility = showGate ? Visibility.Visible : Visibility.Collapsed;
-        TopNavigationBar.IsEnabled = !showGate;
+        WorkspaceHeader.IsEnabled = Sidebar.IsEnabled = !showGate;
         MainContent.IsEnabled = !showGate;
         RefreshMicGuide();
 
@@ -412,7 +411,8 @@ public partial class MeetingMainWindow : Window
         var generating = card?.IsStreaming == true;
         if (_closePending && !busy) { Dispatcher.BeginInvoke(Close); return; }
         StartSummaryBtn.IsEnabled = !busy && !installing;
-        StartSummaryBtn.Content = paused ? RecordText("resume") : L10nService.Instance["compact.start"];
+        RecordGlyph.Text = paused ? "\uE768" : "\uE7C8";
+        RecordTitle.Text = paused ? RecordText("resume") : L10nService.Instance["compact.start"];
         StartSummaryBtn.Visibility = !busy ? Visibility.Visible : Visibility.Collapsed;
         StartLiveQaBtn.Visibility = !busy && !paused ? Visibility.Visible : Visibility.Collapsed;
         StartLiveQaBtn.IsEnabled = !busy && !paused && !installing;
@@ -432,11 +432,11 @@ public partial class MeetingMainWindow : Window
         StopListenBtn.IsEnabled = !stopping && (!paused || !busy);
         AskNowBtn.Visibility = listening ? Visibility.Visible : Visibility.Collapsed;
         AskNowBtn.IsEnabled = !generating && !stopping;
-        CockpitStateText.Text = listening ? RecordText("listening") : paused ? RecordText("paused") : busy ? RecordText("working") : "Tally Meeting";
+        CockpitStateText.Text = listening ? RecordText("listening") : paused ? RecordText("paused") : busy ? RecordText("working") : RecordText("new");
         CockpitStateDot.Fill = listening ? CockpitRecordingBrush : paused || busy ? CockpitPausedBrush : CockpitReadyBrush;
         ListenStatusText.Text = !listening && generating ? RecordText("working") : status.Length > 0 ? status : RecordText("ready");
 
-        RefreshCompactControls(listening, paused, busy, snap.RecentEntries.Count > 0 || card != null);
+        RefreshWorkspaceControls(listening, paused, busy, snap.RecentEntries.Count > 0 || card != null);
         var transcript = snap.RecentEntries.Count == 0 ? RecordText("captions") : string.Join("\n", snap.RecentEntries.Select(ListenEngine.FormatEntry));
         if (ListenPreviewText.Text != transcript)
         {
@@ -457,9 +457,8 @@ public partial class MeetingMainWindow : Window
 
     private void RefreshRecent()
     {
-        var sessions = _listenEngine.Store.ListSessions(limit: 3);
+        var sessions = _listenEngine.Store.ListSessions(limit: 5);
         RecentList.ItemsSource = sessions.Select(RecentButton).ToArray();
-        LibraryRecent.ItemsSource = sessions.Select(RecentButton).ToArray();
         RefreshListenUi();
     }
 
@@ -1009,7 +1008,12 @@ public partial class MeetingMainWindow : Window
             TemplateId: _settings.Current.DefaultSummaryTemplateId, UpdatedAtUtc: now));
         _selectedSessionId = id;
         _activeHistorySubtab = "memo";
-        RefreshHistoryList();
+        if (_section == "listen")
+        {
+            HistorySearchBox.Clear();
+            SwitchSection("history");
+        }
+        else RefreshHistoryList();
         LoadSelectedSession(id);
         HistoryStatusText.Text = "已新建空白会议笔记。";
     }
@@ -1026,6 +1030,11 @@ public partial class MeetingMainWindow : Window
             Filter = "字幕或音频|*.srt;*.vtt;*.wav"
         };
         if (dialog.ShowDialog(this) != true) return;
+        if (_section == "listen")
+        {
+            HistorySearchBox.Clear();
+            SwitchSection("history");
+        }
         var ext = Path.GetExtension(dialog.FileName).ToLowerInvariant();
         var id = Guid.NewGuid().ToString();
         var now = DateTimeOffset.UtcNow;

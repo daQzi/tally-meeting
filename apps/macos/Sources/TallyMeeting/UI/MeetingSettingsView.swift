@@ -46,20 +46,19 @@ struct MeetingSettingsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if appState.selectedSettingsSection != .root {
+            if appState.selectedSettingsSection == .generalAndAccount, let origin = planOrigin {
                 Button {
-                    appState.selectedSettingsSection = appState.selectedSettingsSection == .generalAndAccount ? planOrigin ?? .root : .root
+                    appState.selectedSettingsSection = origin
                     planOrigin = nil
                 } label: {
-                    Label(appState.selectedSettingsSection.title, systemImage: "chevron.left")
+                    Label(origin.title, systemImage: "chevron.left")
                         .font(.system(size: 14, weight: .semibold))
-                }.buttonStyle(.plain).frame(maxWidth: .infinity, alignment: .leading).padding(14)
-                Divider()
+                }.buttonStyle(MeetingButtonStyle()).frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 28).padding(.bottom, 12)
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     switch appState.selectedSettingsSection {
-                    case .root: settingsIndex
                     case .general: generalSection
                     case .advanced: advancedSection
                     case .reminders: detectionSettings
@@ -72,8 +71,8 @@ struct MeetingSettingsView: View {
                         generalAndAccountSection
                     }
                 }
-                .padding(14)
-                .frame(maxWidth: 540, alignment: .leading)
+                .frame(maxWidth: 880, alignment: .leading)
+                .padding(.horizontal, 28).padding(.bottom, 28)
                 .frame(maxWidth: .infinity, alignment: .center)
             }
             .id(appState.selectedSettingsSection)
@@ -127,48 +126,6 @@ struct MeetingSettingsView: View {
         }
     }
 
-    // MARK: - Flight Deck 14pt Group Shell (mirrors Tally Remote SettingsWindow.settingsGroup)
-
-    private var settingsIndex: some View {
-        VStack(spacing: 15) {
-            #if TALLY_OFFICIAL
-            indexGroup([.generalAndAccount])
-            #endif
-            indexGroup([.voiceAndMeeting, .aiModel, .reminders])
-            indexGroup([.general, .advanced])
-            indexGroup([.updates])
-        }
-    }
-
-    private func indexGroup(_ sections: [MeetingSettingsSection]) -> some View {
-        VStack(spacing: 0) {
-            ForEach(sections) { section in
-                if section != sections.first { Divider().padding(.leading, 44) }
-                HStack(spacing: 8) {
-                    Button { appState.selectedSettingsSection = section } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: section.symbol).frame(width: 20).foregroundStyle(paper.secondary)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(section.title).font(.system(size: 13, weight: .medium))
-                                if section == .updates { Text(MeetingUpdater.versionLabel).font(.caption).foregroundStyle(paper.secondary) }
-                            }
-                            Spacer(minLength: 0)
-                            Text(indexDetail(section)).font(.caption).foregroundStyle(paper.secondary).lineLimit(1)
-                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(paper.secondary)
-                        }.frame(minHeight: section == .updates ? 62 : 54).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                    if section == .updates && MeetingUpdater.enabled {
-                        Button(appState.updater.actionTitle) {
-                            appState.selectedSettingsSection = .updates
-                            if !appState.updater.hasUpdate { appState.updater.check() }
-                        }.buttonStyle(DingPinButtonStyle(.secondary, size: .compact, palette: palette))
-                    }
-                }.padding(.horizontal, 14)
-            }
-        }.background(paper.surface, in: RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(paper.engraveDark, lineWidth: 0.6))
-    }
-
     private func providerName(_ provider: ReasoningProviderKind) -> String {
         switch provider {
         case .openAICompatible: return "API Key"
@@ -178,39 +135,30 @@ struct MeetingSettingsView: View {
         }
     }
 
-    private func indexDetail(_ section: MeetingSettingsSection) -> String {
-        switch section {
-        case .voiceAndMeeting, .aiModel:
-            let speech = section == .voiceAndMeeting
-            #if TALLY_OFFICIAL
-            if speech ? appState.prefersManagedSpeech : appState.prefersManagedAI {
-                let active = speech ? (appState.validCloudConsent.stt && appState.speechAccess.canEnable) : appState.usesManagedAI
-                return active ? "Tally Cloud" : L10n.tr("cloud.pending", default: "Cloud paused")
-            }
-            #endif
-            return speech ? appState.persisted.listenConfig.sttEngine.settingsTitle : providerName(appState.persisted.listenConfig.preferredProvider)
-        #if TALLY_OFFICIAL
-        case .generalAndAccount: return appState.cloudAccount.user?.displayName ?? ""
-        #endif
-        case .advanced: return "CLI · MCP"
-        default: return ""
+    #if TALLY_OFFICIAL
+    private func currentSource(speech: Bool) -> String {
+        if speech ? appState.prefersManagedSpeech : appState.prefersManagedAI {
+            let active = speech ? (appState.validCloudConsent.stt && appState.speechAccess.canEnable) : appState.usesManagedAI
+            return active ? "Tally Cloud" : L10n.tr("cloud.pending", default: "Cloud paused")
         }
+        return speech ? appState.persisted.listenConfig.sttEngine.settingsTitle : providerName(appState.persisted.listenConfig.preferredProvider)
     }
+    #endif
 
     private func settingsGroup<Content: View>(
         _ title: String,
         subtitle: String? = nil,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 9) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(title)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(paper.secondary)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(paper.ink)
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)
-                        .font(.system(size: 11))
-                        .foregroundStyle(paper.tertiary)
+                        .font(.system(size: 12))
+                        .foregroundStyle(paper.secondary)
                 }
             }
             .padding(.horizontal, 4)
@@ -249,7 +197,7 @@ struct MeetingSettingsView: View {
     private func cloudSource(speech: Bool) -> some View {
         let saved = speech ? appState.prefersManagedSpeech : appState.prefersManagedAI
         let approved = speech ? appState.validCloudConsent.stt : appState.validCloudConsent.ai
-        let current = indexDetail(speech ? .voiceAndMeeting : .aiModel)
+        let current = currentSource(speech: speech)
         return MeetingCloudSourceView(
             palette: palette, speech: speech, option: appState.cloudOption(speech: speech), current: current,
             requested: saved, needsReview: saved && !approved && appState.managedCatalog != nil,
@@ -345,27 +293,21 @@ struct MeetingSettingsView: View {
     private var personalAI: some View {
         settingsGroup(L10n.tr("nav.ai", default: "AI models")) {
             SettingsIconRow(symbol: "cpu", title: L10n.tr("settings.engine", default: "Source"), palette: palette) {
-                Picker("", selection: Binding(
+                MeetingChoice(title: L10n.tr("settings.engine", default: "Source"), selection: Binding(
                     get: { appState.persisted.listenConfig.preferredProvider },
                     set: {
                         appState.persisted.listenConfig.preferredProvider = $0
                         appState.schedulePersist()
                         connectionResult = nil
                     }
-                )) {
-                    ForEach(ReasoningProviderKind.allCases.filter { $0 != .localCLIAgent }) { kind in
-                        Text(providerName(kind)).tag(kind)
-                    }
-                }
-                .labelsHidden()
-                .frame(maxWidth: 205)
+                ), options: ReasoningProviderKind.allCases.filter { $0 != .localCLIAgent }.map { ($0, providerName($0)) })
             }
 
             SettingsRowDivider(palette: palette)
 
             if appState.persisted.listenConfig.preferredProvider == .openAICompatible {
                 SettingsIconRow(symbol: "server.rack", title: L10n.tr("settings.provider", default: "Provider"), palette: palette) {
-                    Picker("", selection: Binding(
+                    MeetingChoice(title: L10n.tr("settings.provider", default: "Provider"), selection: Binding(
                         get: { activePresetID },
                         set: { id in
                             guard id != activePresetID, let preset = AIProviderPreset.catalog.first(where: { $0.id == id }) else { return }
@@ -375,12 +317,10 @@ struct MeetingSettingsView: View {
                             appState.scheduleQuickPersist()
                             connectionResult = nil
                         }
-                    )) {
-                        ForEach(AIProviderPreset.catalog) { preset in
-                            let hasKey = appState.persisted.listenConfig.hasStoredOpenAIAPIKey(for: preset.id)
-                            Text(preset.name + (hasKey ? " ✓" : "")).tag(preset.id)
-                        }
-                    }.labelsHidden().pickerStyle(.menu).frame(maxWidth: 205)
+                    ), options: AIProviderPreset.catalog.map { preset in
+                        let hasKey = appState.persisted.listenConfig.hasStoredOpenAIAPIKey(for: preset.id)
+                        return (preset.id, preset.name + (hasKey ? " ✓" : ""))
+                    })
                 }
                 SettingsRowDivider(palette: palette)
                 VStack(alignment: .leading, spacing: 9) {
@@ -592,15 +532,10 @@ struct MeetingSettingsView: View {
     private var speechPicker: some View {
         let title = L10n.tr("speech.engine", default: "Speech engine")
         return SettingsIconRow(symbol: "waveform.and.mic", title: title, palette: palette) {
-            Picker(title, selection: Binding(
+            MeetingChoice(title: title, selection: Binding(
                 get: { appState.persisted.listenConfig.sttEngine },
                 set: { appState.selectPersonalSpeechEngine($0) }
-            )) {
-                ForEach(ListenSTTEngineKind.allCases) { engine in
-                    Text(engine.settingsTitle).tag(engine)
-                }
-            }
-            .labelsHidden().pickerStyle(.menu).frame(width: 170)
+            ), options: ListenSTTEngineKind.allCases.map { ($0, $0.settingsTitle) })
             .disabled(appState.prefersManagedSpeech)
         }
     }
@@ -752,7 +687,7 @@ struct MeetingSettingsView: View {
                 }
 
                 SettingsIconRow(symbol: "globe", title: L10n.tr("settings.language", default: "Language"), palette: palette) {
-                    Picker("", selection: Binding(
+                    MeetingChoice(title: L10n.tr("settings.language", default: "Language"), selection: Binding(
                         get: { appState.persisted.listenConfig.speechLocaleIdentifier },
                         set: { newValue in
                             appState.persisted.listenConfig.speechLocaleIdentifier = newValue
@@ -761,47 +696,34 @@ struct MeetingSettingsView: View {
                                 modernSTTStatus = await SpeechTranscriptionService.inspectModernAnalyzerStatus(localeIdentifier: newValue)
                             }
                         }
-                    )) {
-                        Text("自动 (中英双语)").tag("auto")
-                        Text("简体中文 (zh-CN)").tag("zh-CN")
-                        Text("英文 (en-US)").tag("en-US")
-                        Text("日语 (ja-JP)").tag("ja-JP")
-                        Text("韩语 (ko-KR)").tag("ko-KR")
-                    }
-                    .labelsHidden()
-                    .frame(width: 170)
+                    ), options: [
+                        ("auto", "自动 (中英双语)"), ("zh-CN", "简体中文 (zh-CN)"), ("en-US", "英文 (en-US)"),
+                        ("ja-JP", "日语 (ja-JP)"), ("ko-KR", "韩语 (ko-KR)")
+                    ])
                 }
 
                 SettingsRowDivider(palette: palette)
 
                 SettingsIconRow(symbol: "mic.fill", title: L10n.tr("audio.mic", default: "Microphone"), palette: palette) {
-                    HStack(spacing: 8) {
-                        Picker("", selection: Binding(
-                            get: { appState.persisted.listenConfig.preferredMicDeviceUID },
-                            set: {
-                                appState.persisted.listenConfig.preferredMicDeviceUID = $0
-                                appState.schedulePersist()
-                            }
-                        )) {
-                            Text(L10n.tr("lang.system", default: "System")).tag("")
-                            ForEach(inputDevices) { dev in
-                                Text(dev.name).tag(dev.uid)
-                            }
+                    MeetingChoice(title: L10n.tr("audio.mic", default: "Microphone"), selection: Binding(
+                        get: { appState.persisted.listenConfig.preferredMicDeviceUID },
+                        set: {
+                            appState.persisted.listenConfig.preferredMicDeviceUID = $0
+                            appState.schedulePersist()
                         }
-                        .labelsHidden()
-                        .frame(width: 170)
-
-                    }
+                    ), options: [("", L10n.tr("lang.system", default: "System"))] + inputDevices.map { ($0.uid, $0.name) })
                 }
                 if showingPersonal && !appState.prefersManagedSpeech { personalSpeechDetails }
             }
 
-            Picker(L10n.tr("compact.qa", default: "Live Q&A"), selection: Binding(
-                get: { appState.persisted.listenConfig.answerLength },
-                set: { appState.persisted.listenConfig.answerLength = $0; appState.schedulePersist() }
-            )) {
-                ForEach(ListenAnswerLength.allCases) { value in Text(value.displayName).tag(value) }
-            }.pickerStyle(.segmented)
+            let answerTitle = L10n.tr("compact.qa", default: "Live Q&A")
+            SettingsIconRow(symbol: "bubble.left.and.bubble.right", title: answerTitle, palette: palette) {
+                MeetingSegments(title: answerTitle, values: ListenAnswerLength.allCases, selection: Binding(
+                    get: { appState.persisted.listenConfig.answerLength },
+                    set: { appState.persisted.listenConfig.answerLength = $0; appState.schedulePersist() }
+                ), label: { $0.displayName }).frame(maxWidth: 450)
+            }
+            .background(paper.surface, in: RoundedRectangle(cornerRadius: 14))
             settingsGroup(
                 "本地录音留存与自动归档",
                 subtitle: "录音默认保存在本机，用于双轨波形回放与事后换模型重转写；可随时关闭或在单场会议中仅删音频。"
@@ -827,20 +749,13 @@ struct MeetingSettingsView: View {
                 if appState.persisted.listenConfig.retainLocalAudioRecording {
                     SettingsRowDivider(palette: palette)
                     SettingsIconRow(symbol: "calendar.badge.clock", title: "本地音频自动保留时长", palette: palette) {
-                        Picker("", selection: Binding(
+                        MeetingChoice(title: "本地音频自动保留时长", selection: Binding(
                             get: { appState.persisted.listenConfig.localAudioRetentionDays },
                             set: {
                                 appState.persisted.listenConfig.localAudioRetentionDays = $0
                                 appState.schedulePersist()
                             }
-                        )) {
-                            Text("7 天").tag(7)
-                            Text("30 天（默认）").tag(30)
-                            Text("90 天").tag(90)
-                            Text("永久保留").tag(0)
-                        }
-                        .labelsHidden()
-                        .frame(width: 148)
+                        ), options: [(7, "7 天"), (30, "30 天（默认）"), (90, "90 天"), (0, "永久保留")])
                     }
                 }
 
@@ -1151,34 +1066,19 @@ struct MeetingSettingsView: View {
                 SettingsRowDivider(palette: palette)
 
                 SettingsIconRow(symbol: "circle.lefthalf.filled", title: "界面外观", palette: palette) {
-                    Picker("", selection: Binding(
+                    MeetingSegments(title: "界面外观", values: AppAppearanceMode.allCases, selection: Binding(
                         get: { appState.persisted.appearanceMode },
                         set: { appState.setAppearanceMode($0) }
-                    )) {
-                        ForEach(AppAppearanceMode.allCases) { mode in
-                            Text(mode.displayName).tag(mode)
-                        }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
-                    .controlSize(.small)
-                    .frame(width: 210)
+                    ), label: { $0.displayName }).frame(maxWidth: 340)
                 }
 
                 SettingsRowDivider(palette: palette)
 
                 SettingsIconRow(symbol: "globe", title: "界面语言", palette: palette) {
-                    Picker("", selection: Binding(
+                    MeetingChoice(title: "界面语言", selection: Binding(
                         get: { appState.persisted.appLanguage },
                         set: { appState.setAppLanguage($0) }
-                    )) {
-                        ForEach(AppLanguage.allCases) { lang in
-                            Text(lang.displayName).tag(lang)
-                        }
-                    }
-                    .labelsHidden()
-                    .controlSize(.small)
-                    .frame(width: 170)
+                    ), options: AppLanguage.allCases.map { ($0, $0.displayName) })
                 }
             }
 

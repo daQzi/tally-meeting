@@ -394,5 +394,9 @@
   "update.download": "Download update",
   "update.downloading": "Downloading and verifying…",
   "update.failed": "Update failed. Please try again.",
-  "update.install": "Open installer"
+  "update.install": "Open installer",
+  "workspace.both": "Mic + system audio",
+  "workspace.empty": "Your recordings and notes will appear here.",
+  "workspace.import": "Import file",
+  "workspace.newNote": "New note"
 }

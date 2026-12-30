@@ -26,13 +26,11 @@ struct MeetingCloudSourceView<Details: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Picker(title, selection: $showingCloud) {
-                Text("Tally Cloud").tag(true)
-                Text(speech ? L10n.tr("cloud.localSpeech", default: "Other engines")
-                            : L10n.tr("cloud.personal", default: "My models")).tag(false)
-            }
-            .labelsHidden().pickerStyle(.segmented)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            MeetingSegments(title: title, values: [true, false], selection: $showingCloud, label: { cloud in
+                if cloud { return "Tally Cloud" }
+                return speech ? L10n.tr("cloud.localSpeech", default: "Other engines")
+                              : L10n.tr("cloud.personal", default: "My models")
+            }, symbol: { $0 ? "cloud" : speech ? "waveform" : "cpu" })
             HStack(spacing: 5) {
                 Text(L10n.tr("cloud.current", default: "Current source"))
                 Text(current).fontWeight(.semibold).foregroundStyle(palette.homeInk)
@@ -41,7 +39,7 @@ struct MeetingCloudSourceView<Details: View>: View {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 8) {
                         Image(systemName: "cloud").foregroundStyle(palette.homeSwitchAccent)
-                        Text(title).font(.system(size: 14, weight: .semibold))
+                        Text(title).font(.system(size: 16, weight: .semibold))
                         Spacer()
                         if checking {
                             ProgressView().controlSize(.small)
@@ -61,7 +59,7 @@ struct MeetingCloudSourceView<Details: View>: View {
                         Text(L10n.tr("speech.needsPro", default: "Requires Meeting Pro or Tally Pro"))
                             .foregroundStyle(palette.homeMuted)
                         Button(L10n.tr("cloud.upgrade", default: "Get Meeting Pro"), action: openPlans)
-                            .buttonStyle(DingPinButtonStyle(.primary, size: .regular, fullWidth: true, palette: palette))
+                            .buttonStyle(DingPinButtonStyle(.primary, size: .regular, palette: palette))
                     } else if option == .exhausted {
                         Text(L10n.tr("managed.exhausted", default: "No credits left")).foregroundStyle(palette.homeMuted)
                     } else if option == .unavailable {
@@ -79,7 +77,7 @@ struct MeetingCloudSourceView<Details: View>: View {
                     }
                     if option == .available || option == .exhausted { details() }
                 }
-                .font(.system(size: 12)).padding(14)
+                .font(.system(size: 13)).padding(20)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(palette.homeSurface, in: RoundedRectangle(cornerRadius: 14))
                 .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(palette.homeBorder, lineWidth: 0.6))

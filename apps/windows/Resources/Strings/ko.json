@@ -394,5 +394,9 @@
   "update.download": "업데이트 다운로드",
   "update.downloading": "다운로드 및 검증 중…",
   "update.failed": "업데이트 실패. 다시 시도하세요.",
-  "update.install": "설치 프로그램 열기"
+  "update.install": "설치 프로그램 열기",
+  "workspace.both": "마이크 + 시스템 소리",
+  "workspace.empty": "녹음과 노트가 여기에 표시됩니다.",
+  "workspace.import": "파일 가져오기",
+  "workspace.newNote": "새 노트"
 }

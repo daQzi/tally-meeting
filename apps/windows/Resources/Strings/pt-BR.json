@@ -394,5 +394,9 @@
   "update.download": "Baixar atualização",
   "update.downloading": "Baixando e verificando…",
   "update.failed": "Falha ao atualizar. Tente novamente.",
-  "update.install": "Abrir instalador"
+  "update.install": "Abrir instalador",
+  "workspace.both": "Microfone + sistema",
+  "workspace.empty": "Suas gravações e notas aparecerão aqui.",
+  "workspace.import": "Importar arquivo",
+  "workspace.newNote": "Nova nota"
 }

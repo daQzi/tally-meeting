@@ -395,3 +395,7 @@
 "update.downloading" = "下载并校验中…";
 "update.failed" = "更新失败，请重试。";
 "update.install" = "打开安装包";
+"workspace.both" = "麦克风 + 系统声音";
+"workspace.empty" = "录音和笔记会保存在这里。";
+"workspace.import" = "导入文件";
+"workspace.newNote" = "新建笔记";

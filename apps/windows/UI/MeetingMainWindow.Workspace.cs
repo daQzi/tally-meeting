@@ -15,7 +15,6 @@ namespace DingPin.Windows.Meeting.UI;
 public partial class MeetingMainWindow
 {
     private string _section = "listen";
-    private Size? _compactBounds;
     private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private Window? _capsule;
     private readonly Button _floatRecord = new(), _floatStop = new();
@@ -23,14 +22,22 @@ public partial class MeetingMainWindow
     private int _pendingAdjustments;
     private static Visibility VisibleWhen(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
 
-    private void InitializeCompactWindow()
+    private void InitializeWorkspace()
     {
-        var peaks = new[] { 4, 9, 14, 7, 13, 24, 15, 9, 18, 40, 30, 16, 33, 52, 29, 18, 34, 43, 28, 11, 19, 12, 7, 4 };
-        var wave = CreateFrozenBrush(0x60, 0xE5, 0xC5);
-        foreach (var grid in new[] { WaveLeft, WaveRight })
+        var area = SystemParameters.WorkArea;
+        MinWidth = Math.Min(MinWidth, area.Width);
+        MinHeight = Math.Min(MinHeight, area.Height);
+        Width = Math.Min(Width, area.Width);
+        Height = Math.Min(Height, area.Height);
+
+        var peaks = new[] { 5, 10, 16, 9, 22, 34, 15, 8, 19, 40, 26, 16, 33, 65, 40, 25, 54, 73, 42, 16, 37, 22, 10, 6 };
+        var wave = CreateFrozenBrush(0x2D, 0xD4, 0xA8);
+        const int count = 84;
+        for (var i = 0; i < count; i++)
         {
-            foreach (var height in grid == WaveLeft ? peaks.AsEnumerable() : peaks.Reverse())
-                grid.Children.Add(new Rectangle { Fill = wave, Width = 2, Height = height, RadiusX = 1, RadiusY = 1, Opacity = .45 + height / 100.0 });
+            var fade = Math.Min(1, Math.Min(i, count - 1 - i) / 14.0);
+            Waveform.Children.Add(new Rectangle { Fill = wave, Width = 3, Height = 3 + peaks[i % peaks.Length] * fade,
+                RadiusX = 1.5, RadiusY = 1.5, Opacity = .2 + fade * .72 });
         }
         _clock.Tick += (_, _) => RefreshClock();
         _floatRecord.Click += (_, _) =>
@@ -43,9 +50,15 @@ public partial class MeetingMainWindow
         InitializeUpdates();
     }
 
-    private void SetCompactSection(string section)
+    private void SetWorkspaceSection(string section)
     {
-        SettingsBack.Tag = section == "account" && _section is "ai" or "speech" ? _section : "settings";
+        var returning = section == "account" && _section is "ai" or "speech";
+        SettingsBack.Visibility = VisibleWhen(returning);
+        if (returning)
+        {
+            SettingsBack.Tag = _section;
+            BindPageTitle(SettingsPageTitle, _section);
+        }
         _section = section;
 #if TALLY_OFFICIAL
         if (section is "ai" or "speech")
@@ -55,34 +68,14 @@ public partial class MeetingMainWindow
             RefreshSourceTabs();
         }
 #endif
-        var library = section is "history" or "tasks" or "insights" or "library";
-        FluidAttachedProps.SetIsActive(NavListenBtn, section == "listen");
-        FluidAttachedProps.SetIsActive(NavLibraryBtn, library);
-        FluidAttachedProps.SetIsActive(NavSettingsBtn, !library && section != "listen");
-        LibraryPanel.Visibility = VisibleWhen(section == "library");
-        SettingsPanel.Visibility = VisibleWhen(section == "settings");
+        foreach (var button in WorkspaceNav.Children.OfType<Button>().Append(UpdatesNav))
+            FluidAttachedProps.SetIsActive(button, (string)button.Tag == section);
+        BindPageTitle(PageTitle, section);
+        UpdatesPanel.Visibility = VisibleWhen(section == "updates");
         AccountPanel.Visibility = VisibleWhen(section is "account" or "general" or "advanced" or "reminders");
         RemindersCard.Visibility = VisibleWhen(section == "reminders");
         MicrophoneSettings.Visibility = GeneralCard.Visibility = VisibleWhen(section == "general");
         AdvancedCard.Visibility = VisibleWhen(section == "advanced");
-        var settingsTitle = section switch
-        {
-            "speech" => "compact.audio",
-            "ai" => "compact.ai",
-            "account" => "compact.account",
-            "reminders" => "compact.reminders",
-            "general" => "compact.general",
-            "advanced" => "compact.advanced",
-            _ => null
-        };
-        SettingsBack.Visibility = VisibleWhen(settingsTitle != null);
-        if (settingsTitle != null)
-        {
-            SettingsPageTitle.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding($"[{settingsTitle}]")
-            {
-                Source = L10nService.Instance
-            });
-        }
         if (section == "speech") SpeechPanel.ScrollToTop();
         if (section == "ai") AiPanel.ScrollToTop();
 #if TALLY_OFFICIAL
@@ -90,47 +83,54 @@ public partial class MeetingMainWindow
 #endif
         AccountPanel.ScrollToTop();
         if (section != "listen") CloseCapsule();
-        ResizeWorkspace();
         RefreshUpdateUi();
     }
 
-    private void ResizeWorkspace()
+    private static void BindPageTitle(TextBlock title, string section)
     {
-        var expand = RequiresLogin || _section is "history" or "tasks" or "insights";
-        if (expand == _compactBounds.HasValue) return;
-        if (expand)
+        var key = section switch
         {
-            _compactBounds = new Size(Width, Height);
-            MinWidth = 780;
-            MinHeight = 540;
-            Width = Math.Max(Width, 980);
-            Height = Math.Max(Height, 660);
-        }
-        else if (_compactBounds is { } previous)
-        {
-            MinWidth = 390;
-            MinHeight = 480;
-            Width = previous.Width;
-            Height = previous.Height;
-            _compactBounds = null;
-        }
-        if (!IsLoaded || WindowState != WindowState.Normal) return;
-        var area = SystemParameters.WorkArea;
-        if (!area.Contains(new Point(Left, Top))) return;
-        Left = Math.Max(area.Left, Math.Min(Left, area.Right - Width));
-        Top = Math.Max(area.Top, Math.Min(Top, area.Bottom - Height));
+            "listen" => "nav.workspace",
+            "history" => "nav.history",
+            "tasks" => "followup.title",
+            "insights" => "insights.title",
+            "speech" => "compact.audio",
+            "ai" => "compact.ai",
+            "account" => "compact.account",
+            "reminders" => "compact.reminders",
+            "general" => "compact.general",
+            "advanced" => "compact.advanced",
+            "updates" => "compact.about",
+            _ => throw new ArgumentOutOfRangeException(nameof(section))
+        };
+        title.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding($"[{key}]") { Source = L10nService.Instance });
     }
 
     private Button RecentButton(StoredMeetingSession session)
     {
         var row = new DockPanel();
+        var glyph = new TextBlock { Text = session.EndedAtUtc == null ? "\uE70B" : "\uE9D9", FontFamily = new FontFamily("Segoe MDL2 Assets"),
+            FontSize = 16, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+        glyph.SetResourceReference(ForegroundProperty, "DpMeetingAccentBrush");
+        var tile = new Border { Child = glyph, Width = 34, Height = 34, CornerRadius = new CornerRadius(10), Margin = new Thickness(0, 0, 12, 0) };
+        tile.SetResourceReference(BackgroundProperty, "DpMeetingAccentSoftBrush");
+        row.Children.Add(tile);
+        if (session.EndedAtUtc is { } end)
+        {
+            var seconds = Math.Max(0, (int)(end - session.StartedAtUtc).TotalSeconds);
+            var duration = new TextBlock { Text = $"{seconds / 60:00}:{seconds % 60:00}", VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(18, 0, 0, 0), MinWidth = 44 };
+            duration.SetResourceReference(ForegroundProperty, "DpMutedBrush");
+            DockPanel.SetDock(duration, Dock.Right);
+            row.Children.Add(duration);
+        }
         var stamp = new TextBlock { Text = session.StartedAtUtc.LocalDateTime.ToString("MM-dd HH:mm"), FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
         stamp.SetResourceReference(ForegroundProperty, "DpMutedBrush");
         DockPanel.SetDock(stamp, Dock.Right);
         row.Children.Add(stamp);
         row.Children.Add(new TextBlock { Text = session.WindowTitle, TextTrimming = TextTrimming.CharacterEllipsis,
-            Margin = new Thickness(0, 0, 8, 0), FontWeight = FontWeights.SemiBold });
-        var button = new Button { Content = row, HorizontalContentAlignment = HorizontalAlignment.Stretch, Height = 56,
+            Margin = new Thickness(0, 0, 8, 0), FontWeight = FontWeights.SemiBold, FontSize = 14, VerticalAlignment = VerticalAlignment.Center });
+        var button = new Button { Content = row, HorizontalContentAlignment = HorizontalAlignment.Stretch, Height = 62, Padding = new Thickness(16, 0, 16, 0),
             Style = (Style)FindResource("MeetingRowButton"), ToolTip = session.WindowTitle };
         System.Windows.Automation.AutomationProperties.SetName(button, session.WindowTitle);
         var resume = new MenuItem { Header = RecordText("append") };
@@ -149,17 +149,19 @@ public partial class MeetingMainWindow
     private void RefreshClock()
     {
         var time = _listenEngine.IsListening || _listenEngine.PausedSessionId != null ? _listenEngine.Elapsed : TimeSpan.Zero;
-        ElapsedClock.Text = _floatClock.Text = $"{(int)time.TotalHours:00}:{time.Minutes:00}:{time.Seconds:00}";
+        HeaderClock.Text = ElapsedClock.Text = _floatClock.Text = $"{(int)time.TotalHours:00}:{time.Minutes:00}:{time.Seconds:00}";
     }
 
-    private void RefreshCompactControls(bool listening, bool paused, bool busy, bool hasContent)
+    private void RefreshWorkspaceControls(bool listening, bool paused, bool busy, bool hasContent)
     {
         RefreshClock();
         _clock.IsEnabled = listening;
-        EngineButton.Content = _listenEngine.UseCloudLive ? "Tally Cloud" : L10nService.Instance["speech.local"];
+        EngineButton.Content = (_listenEngine.UseCloudLive ? "Tally Cloud" : L10nService.Instance["speech.local"]) + "  ›";
         LivePanel.Visibility = VisibleWhen(busy || paused || hasContent || !string.IsNullOrWhiteSpace(_listenEngine.Status));
         TranscriptArea.Visibility = VisibleWhen(listening || paused || hasContent);
-        RecentPanel.Visibility = VisibleWhen(!busy && !paused && RecentList.Items.Count > 0);
+        RecentPanel.Visibility = VisibleWhen(!busy && !paused);
+        EmptyRecent.Visibility = VisibleWhen(!RecentList.HasItems);
+        HeaderClock.Visibility = VisibleWhen(listening || paused);
         _floatRecord.Content = listening ? "Ⅱ" : paused ? "▶" : "●";
         _floatRecord.ToolTip = listening ? RecordText("pause") : paused ? RecordText("resume") : L10nService.Instance["compact.start"];
         System.Windows.Automation.AutomationProperties.SetName(_floatRecord, (string)_floatRecord.ToolTip);

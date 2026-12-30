@@ -5,6 +5,21 @@ import TallySharedCore
 import TallySharedUI
 import UniformTypeIdentifiers
 
+@MainActor
+func selectMeetingFiles() -> [URL]? {
+    let panel = NSOpenPanel()
+    panel.canChooseFiles = true
+    panel.canChooseDirectories = false
+    panel.allowsMultipleSelection = false
+    var types: [UTType] = [.audio, .mpeg4Movie, .wav, .mp3]
+    for ext in ["m4a", "flac", "aac", "srt", "vtt"] {
+        if let t = UTType(filenameExtension: ext) { types.append(t) }
+    }
+    panel.allowedContentTypes = types
+    panel.prompt = "导入并转写"
+    return panel.runModal() == .OK ? panel.urls : nil
+}
+
 public enum ListenHubSection: String, CaseIterable, Identifiable {
     case pastMeetings
     case briefAndDictionary
@@ -81,46 +96,10 @@ struct MeetingKnowledgeHubView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("MEETINGS & KNOWLEDGE")
-                        .font(.system(size: 10, weight: .medium))
-                        .tracking(0.6)
-                        .foregroundStyle(paper.tertiary)
-                    Text("会议与知识")
-                        .font(.system(size: 18, weight: .bold))
-                        .tracking(-0.2)
-                        .foregroundStyle(paper.ink)
-                }
-
-                Spacer(minLength: 8)
-
-                HStack(spacing: 3) {
-                    ForEach(ListenHubSection.visibleTabs) { sec in
-                        let normalizedCurrent: ListenHubSection = (hubSection == .notesAndExport) ? .pastMeetings : hubSection
-                        let selected = normalizedCurrent == sec
-                        Button {
-                            hubSection = sec
-                        } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: sec.symbol)
-                                    .font(.system(size: 11, weight: .medium))
-                                Text(sec.title)
-                                    .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
-                            }
-                            .foregroundStyle(selected ? paper.meetingAccentInk : paper.secondary)
-                            .padding(.horizontal, 10)
-                            .frame(height: 28)
-                            .background(selected ? paper.meetingAccent : Color.clear, in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(3)
-                .background(paper.well, in: Capsule())
-            }
-            .padding(.horizontal, 22)
-            .padding(.vertical, 12)
+            MeetingSegments(title: MeetingMainSection.knowledgeAndHistory.title, values: ListenHubSection.visibleTabs,
+                            selection: $hubSection, label: { $0.title }, symbol: { $0.symbol })
+                .frame(maxWidth: 590).frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 28).padding(.bottom, 16)
 
             Rectangle().fill(paper.engraveDark).frame(height: 0.5)
 
@@ -415,25 +394,15 @@ private struct HubPastMeetingsView: View {
             Button {
                 _ = coordinator.createBlankMeetingSession()
             } label: {
-                Label("新建笔记", systemImage: "square.and.pencil")
+                Label(L10n.tr("workspace.newNote", default: "New note"), systemImage: "square.and.pencil")
             }
             .buttonStyle(DingPinButtonStyle(.primary, size: .compact, palette: palette))
             .keyboardShortcut("n", modifiers: [.command])
             .help("新建空白会议笔记（⌘N），会前可先写议程")
 
             Button {
-                let panel = NSOpenPanel()
-                panel.canChooseFiles = true
-                panel.canChooseDirectories = false
-                panel.allowsMultipleSelection = false
-                var types: [UTType] = [.audio, .mpeg4Movie, .wav, .mp3]
-                for ext in ["m4a", "flac", "aac", "srt", "vtt"] {
-                    if let t = UTType(filenameExtension: ext) { types.append(t) }
-                }
-                panel.allowedContentTypes = types
-                panel.prompt = "导入并转写"
-                if panel.runModal() == .OK {
-                    coordinator.importRecordingOrSubtitleFiles(urls: panel.urls)
+                if let urls = selectMeetingFiles() {
+                    coordinator.importRecordingOrSubtitleFiles(urls: urls)
                 }
             } label: {
                 Label("导入音视频/字幕", systemImage: "waveform.badge.plus")

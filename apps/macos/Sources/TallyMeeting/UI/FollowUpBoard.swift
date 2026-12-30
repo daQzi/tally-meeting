@@ -46,18 +46,26 @@ struct FollowUpBoard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text(followText("title")).font(.system(size: 18, weight: .bold))
-                Spacer()
+            HStack(spacing: 10) {
+                if session != nil {
+                    Text(followText("title")).font(.system(size: 18, weight: .bold))
+                } else if !trash {
+                    projectFilters
+                }
+                Spacer(minLength: 0)
                 if session == nil {
-                    Button { trash.toggle() } label: { Label(followText("trash"), systemImage: "trash") }
-                        .foregroundStyle(trash ? paper.meetingAccent : paper.secondary)
+                    Button { trash.toggle() } label: {
+                        Label(followText("trash"), systemImage: "trash")
+                            .foregroundStyle(trash ? paper.meetingAccent : paper.secondary)
+                    }
+                    .accessibilityAddTraits(trash ? .isSelected : [])
                 }
                 if !trash {
                     Button { newItem(.task) } label: { Label(followText("add"), systemImage: "plus") }
                     if session != nil { Button(followText("decision")) { newItem(.decision) } }
                 }
             }
+            .buttonStyle(MeetingButtonStyle())
             if !message.isEmpty { Text(message).foregroundStyle(paper.stateCaution).textSelection(.enabled) }
             if trash {
                 deletedMeetings
@@ -65,7 +73,11 @@ struct FollowUpBoard: View {
                 if let session { meetingTools(session) }
                 filters
                 if visible.isEmpty {
-                    Text(followText("empty")).font(.body).foregroundStyle(paper.secondary).padding(.vertical, 16)
+                    if session == nil {
+                        MeetingEmptyState(symbol: "checklist", message: followText("empty"))
+                    } else {
+                        Text(followText("empty")).font(.body).foregroundStyle(paper.secondary).padding(.vertical, 16)
+                    }
                 }
                 LazyVStack(spacing: 0) {
                     ForEach(visible) { item in row(item); Divider() }
@@ -99,34 +111,35 @@ struct FollowUpBoard: View {
         }
     }
 
+    private var projectFilters: some View {
+        let all = followText("all")
+        let folders = Set(live.map(\.folderPath).filter { !$0.isEmpty }).sorted()
+        let records = live.filter { project.isEmpty || $0.folderPath == project }
+        return HStack(spacing: 10) {
+            Text(followText("project")).foregroundStyle(paper.secondary)
+            MeetingChoice(title: followText("project"), selection: $project,
+                          options: [("", all)] + folders.map { ($0, $0) }, width: nil)
+                .frame(maxWidth: 160)
+                .onChange(of: project) { _, _ in meetingID = "" }
+            Text(followText("meeting")).foregroundStyle(paper.secondary)
+            MeetingChoice(title: followText("meeting"), selection: $meetingID,
+                          options: [("", all)] + records.map { ($0.id, label($0)) }, width: nil)
+                .frame(maxWidth: 240)
+        }
+    }
+
     private var filters: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if session == nil {
-                HStack {
-                    Picker(followText("project"), selection: $project) {
-                        Text(followText("all")).tag("")
-                        ForEach(Set(live.map(\.folderPath).filter { !$0.isEmpty }).sorted(), id: \.self) { name in
-                            Text(name).tag(name)
-                        }
-                    }.onChange(of: project) { _, _ in meetingID = "" }
-                    Picker(followText("meeting"), selection: $meetingID) {
-                        Text(followText("all")).tag("")
-                        ForEach(live.filter { project.isEmpty || $0.folderPath == project }) { record in
-                            Text(label(record)).tag(record.id)
-                        }
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 4) {
+                ForEach(MeetingFollowUp.Scope.allCases) { filter in
+                    Button { scope = filter } label: {
+                        Text(followText(filter.rawValue)).font(.system(size: 13, weight: .medium))
+                            .padding(.horizontal, 10).frame(minHeight: 32)
+                            .foregroundStyle(filter == scope ? paper.meetingAccent : paper.secondary)
+                            .background(filter == scope ? paper.meetingAccentSoft : Color.clear, in: RoundedRectangle(cornerRadius: 9))
                     }
-                }
-            }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
-                    ForEach(MeetingFollowUp.Scope.allCases) { filter in
-                        Button { scope = filter } label: {
-                            Text(followText(filter.rawValue)).font(.system(size: 12, weight: .medium))
-                                .padding(.horizontal, 10).padding(.vertical, 6)
-                                .foregroundStyle(filter == scope ? paper.meetingAccentInk : paper.secondary)
-                                .background(filter == scope ? paper.meetingAccent : Color.clear, in: Capsule())
-                        }.buttonStyle(.plain)
-                    }
+                    .buttonStyle(MeetingButtonStyle(kind: .row))
+                    .accessibilityAddTraits(filter == scope ? .isSelected : [])
                 }
             }
         }
