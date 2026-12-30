@@ -136,11 +136,12 @@ public sealed class ListenEngine : IDisposable
         bool autoFinish,
         string? resumeSessionId = null)
     {
+        var microphoneOnly = _settings.Current.MicrophoneOnly;
         var capture = new LocalSpeechCapture();
         var sessionId = resumeSessionId ?? Guid.NewGuid().ToString();
         var owner = AccountId;
 #if TALLY_OFFICIAL
-        var managed = CloudApi(c => c.Stt);
+        var managed = CloudApi(c => c.Stt && Credits?.CanUseLive == true);
 #endif
         lock (_lock)
         {
@@ -179,7 +180,7 @@ public sealed class ListenEngine : IDisposable
                 audioPath = Path.Combine(RecordingsDirectory(), name + ".wav");
             }
             var playlist = RecordingSegments.Append(prior?.AudioFilePath ?? "", audioPath);
-            var idle = await Task.Run(() => capture.RunAsync(model, terms, microphone, !isLiveQa, autoFinish, () =>
+            var idle = await Task.Run(() => capture.RunAsync(model, terms, microphone, !isLiveQa, autoFinish, microphoneOnly, () =>
             {
                 var now = DateTimeOffset.UtcNow;
                 var mode = prior?.ModeId ?? (isLiveQa ? "interview" : "meeting");
@@ -655,8 +656,9 @@ public sealed class ListenEngine : IDisposable
 
     #if TALLY_OFFICIAL
     private int _membershipGeneration;
-    private sealed record ScopedMembership(string Owner, MeetingMembership Plan);
+    private sealed record ScopedMembership(string Owner, MeetingMembership Plan, MeetingCredits? Credits);
     private volatile ScopedMembership? _membership;
+    internal MeetingCredits? Credits => _membership is { } entry && entry.Owner == SessionScope ? entry.Credits : null;
     internal MeetingMembership? Membership => _membership is { } value && value.Owner == SessionScope ? value.Plan : null;
 
     internal async Task RefreshMembershipAsync()
@@ -664,39 +666,54 @@ public sealed class ListenEngine : IDisposable
         var generation = Interlocked.Increment(ref _membershipGeneration);
         if (SessionScope is not { } owner) { _membership = null; return; }
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        MeetingMembership? next;
+        MeetingMembership? next = null;
+        MeetingCredits? credits = null;
         try
         {
             next = await MeetingMembership.LoadAsync(PinnedCaCloudTransport.Client,
                 _cloudAccount.Config.NormalizedCloudUrl, _cloudAccount.CurrentAccessToken, timeout.Token);
+            if (generation != _membershipGeneration || owner != SessionScope || _disposed) return;
+            var token = _cloudAccount.CurrentAccessToken;
+            var api = new MeetingCloudApi(PinnedCaCloudTransport.Client, _cloudAccount.Config.NormalizedCloudUrl,
+                token, () => !_disposed && owner == SessionScope && token == _cloudAccount.CurrentAccessToken);
+            credits = await api.GetCreditsAsync(timeout.Token);
+            if (!api.IsCurrent) return;
         }
         catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or OperationCanceledException
             or System.Text.Json.JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
         {
-            next = null;
+            // A catalog outage must not turn a confirmed subscription into a free account.
+            credits = null;
         }
         if (!_disposed && generation == _membershipGeneration && SessionScope == owner)
-            _membership = next == null ? null : new(owner, next);
+            _membership = next == null ? null : new(owner, next, credits);
     }
 
-    private string? SessionScope
+    private string? SessionScope => !_cloudAccount.IsOfflineGrace && _cloudAccount.Entitlement.UserId == _cloudAccount.User?.Id
+        ? PreferenceScope : null;
+
+    internal string? PreferenceScope
     {
         get
         {
             var url = _cloudAccount.Config.NormalizedCloudUrl;
             var id = _cloudAccount.User?.Id;
-            if (!_cloudAccount.IsAuthenticated || _cloudAccount.IsOfflineGrace || string.IsNullOrWhiteSpace(id) ||
-                _cloudAccount.Entitlement.UserId != id ||
+            if (!_cloudAccount.IsAuthenticated || string.IsNullOrWhiteSpace(id) ||
                 !MeetingCloudApi.ValidOrigin(url)) return null;
             return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(url + "|" + id)));
         }
     }
 
+    internal ManagedConsent Preferences => PreferenceScope is { } key &&
+        _settings.Current.ManagedByAccount.TryGetValue(key, out var saved) ? saved : new();
     internal string? ConsentScope => Membership?.Active == true ? SessionScope : null;
 
     internal ManagedConsent Consent => ConsentScope is { } key && Membership is { } plan &&
         _settings.Current.ManagedByAccount.TryGetValue(key, out var saved)
-        ? new(saved.Ai && plan.Ai, saved.Stt && plan.Stt) : new();
+        ? new(saved.Ai && plan.Ai && Credits?.AiProviders.Except(saved.AiProviders ?? []).Any() != true,
+              saved.Stt && plan.Stt && Credits?.SpeechProviders.Except(saved.SttProviders ?? []).Any() != true) : new();
+    internal bool UseCloudLive => Consent.Stt && Credits?.CanUseLive == true;
+    internal bool UseCloudFile => Consent.Stt && Credits?.CanUseFile == true;
 
     internal MeetingCloudApi? CloudApi(Func<ManagedConsent, bool> enabled)
     {
@@ -709,6 +726,7 @@ public sealed class ListenEngine : IDisposable
     }
     #else
     internal ManagedConsent Consent => new();
+    internal bool UseCloudLive => false;
     #endif
 
     private NativeLlmClient CreateLlmClient(bool fast = false)
@@ -716,7 +734,9 @@ public sealed class ListenEngine : IDisposable
         var model = NativeLlmClient.ModelSpec.From(_settings.Current.Ai);
         var key = model.Provider == "ollama" ? string.Empty : _secrets.GetSecret("ai_api_key");
         #if TALLY_OFFICIAL
-        return new NativeLlmClient(model, key, CloudApi(c => c.Ai), fast ? "tally-fast" : "tally-pro");
+        var quick = Credits?.FastPrice > 0 && (fast || Credits?.ProPrice is null or <= 0);
+        return new NativeLlmClient(model, key, CloudApi(c => c.Ai && Credits?.CanUseAi == true),
+            quick ? "tally-fast" : "tally-pro", Preferences.Ai);
         #else
         return new NativeLlmClient(model, key);
         #endif

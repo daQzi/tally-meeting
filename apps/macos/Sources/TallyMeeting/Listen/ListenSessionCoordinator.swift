@@ -60,6 +60,9 @@ public final class ListenSessionCoordinator {
     public var exportFeedback: String?
     public var onAICallCompleted: (@MainActor () -> Void)?
     public var onListeningStateChanged: (@MainActor (Bool) -> Void)?
+    var prefersManagedAI: @MainActor () -> Bool = { false }
+    var prefersManagedSpeech: @MainActor () -> Bool = { false }
+    var fileSpeechPrice: @MainActor () -> Int? = { nil }
     var managedTokenProvider: (@MainActor @Sendable (String) -> String?)?
     #if TALLY_OFFICIAL
     var onManagedUsage: TallyRealtimeSTTClient.Usage?
@@ -347,31 +350,14 @@ public final class ListenSessionCoordinator {
         let effectiveSTTConfig = config
         let sttKey = resolvedSTTAPIKey()
         let managed = managedTokenProvider?("tally-stt-realtime")
-        let localONNXReady = effectiveSTTConfig.sttEngine == .localONNX && LocalONNXModelManager.isModelReady(modelID: effectiveSTTConfig.localONNXModelId)
-        let needsAppleSpeech = effectiveSTTConfig.sttEngine == .appleNative
-            || (effectiveSTTConfig.sttEngine == .openAICompatibleSTT && sttKey.isEmpty)
-            || (effectiveSTTConfig.sttEngine == .localONNX && !localONNXReady)
-        if needsAppleSpeech && managed == nil {
-            let speechGranted = await permissionManager.requestSpeechRecognitionAccess()
-            guard !isClosed, !cancelledStart else { isStarting = false; return }
-            guard speechGranted else {
-                isStarting = false
-                errorBanner = "未获得「语音识别」权限，请在系统设置隐私中允许 Tally 后重试。"
-                statusBanner = "等待授权语音识别权限"
-                return
-            }
-        }
-
-        if isStandalone { micEnabled = config.micDualTrackEnabled }
-        var effectiveMic = micEnabled
-        if effectiveMic {
-            let micGranted = await permissionManager.requestMicrophoneAccess()
-            guard !isClosed, !cancelledStart else { isStarting = false; return }
-            if !micGranted {
-                effectiveMic = false
-                micEnabled = false
-                errorBanner = "麦克风未授权，已自动切换为「仅窗口声音」单轨监听。"
-            }
+        let preferManaged = prefersManagedSpeech()
+        if isStandalone { micEnabled = config.requiresMicrophone }
+        let effectiveMic = micEnabled
+        if (effectiveMic && !permissionManager.hasMicrophoneAccess())
+            || (!preferManaged && config.requiresAppleSpeech && !permissionManager.hasSpeechRecognitionAccess()) {
+            isStarting = false
+            errorBanner = L10n.tr("record.permission", default: "Review recording permissions")
+            return
         }
 
         do {
@@ -433,7 +419,8 @@ public final class ListenSessionCoordinator {
             try await speechService.start(
                 config: effectiveSTTConfig,
                 apiKey: sttKey,
-                managedToken: managedTokenProvider?("tally-stt-realtime"),
+                managedToken: managed == managedTokenProvider?("tally-stt-realtime") ? managed : nil,
+                preferManagedSpeech: preferManaged,
                 enableMicrophone: effectiveMic,
                 contextualStrings: customDictionaryTerms
             )
@@ -461,24 +448,21 @@ public final class ListenSessionCoordinator {
             let targetPID: pid_t? = nil
             let displayID: CGDirectDisplayID? = nil
             guard !isClosed, !cancelledStart else { throw CancellationError() }
-            try await audioCapture.startWindowAudioCapture(bundleID: bundleID, pid: targetPID, displayID: displayID, standalone: isStandalone)
-            guard !isClosed, !cancelledStart else { throw CancellationError() }
-
+            if config.requiresSystemAudio {
+                try await audioCapture.startWindowAudioCapture(bundleID: bundleID, pid: targetPID, displayID: displayID, standalone: isStandalone)
+                guard !isClosed, !cancelledStart else { throw CancellationError() }
+            }
             if effectiveMic {
-                do {
-                    try audioCapture.startMicrophoneCapture(preferredDeviceUID: config.preferredMicDeviceUID)
-                } catch {
-                    effectiveMic = false
-                    micEnabled = false
-                    errorBanner = "麦克风采集未就绪（\(error.localizedDescription)），已保持仅窗口声音监听。"
-                }
+                try audioCapture.startMicrophoneCapture(preferredDeviceUID: config.preferredMicDeviceUID)
             }
 
             pausedAt = nil
             isListening = true
             isStarting = false
             onListeningStateChanged?(true)
-            if activeMode.id == "study" {
+            if config.audioSource == .microphone {
+                statusBanner = L10n.tr("audio.mic", default: "Microphone")
+            } else if activeMode.id == "study" {
                 statusBanner = effectiveMic ? "课程伴学 · 麦克风已开启，按 Esc 收起后继续听" : "课程伴学 · 按 Esc 收起后继续听，结束时点「总结」生成课程笔记"
             } else if isStandalone {
                 statusBanner = effectiveMic
@@ -505,7 +489,6 @@ public final class ListenSessionCoordinator {
                 || desc.contains("捕捉")
                 || desc.localizedCaseInsensitiveContains("declined")
             if isScreenCaptureTCC {
-                _ = permissionManager.requestScreenRecordingAccess()
                 errorBanner = "未获得「录屏与系统录音」权限，请点右侧「去授权」开启 Tally Meeting，重启应用后即可捕获会议声音。"
                 statusBanner = "等待授权录屏与系统录音权限"
             } else {
@@ -853,14 +836,14 @@ public final class ListenSessionCoordinator {
 
     public func disableMicrophoneImmediately() {
         micEnabled = false
-        if isStandalone { updateListenConfig { $0.micDualTrackEnabled = false } }
+        if isStandalone && configProvider().audioSource != .microphone { updateListenConfig { $0.micDualTrackEnabled = false } }
         sessionRecorder.setMicEnabled(false)
         audioCapture.stopMicrophoneCapture()
         Task { @MainActor in
             await speechService.setMicrophoneEnabled(false)
         }
         if isListening {
-            statusBanner = "已关闭麦克风（仅监听对方声音）"
+            statusBanner = configProvider().audioSource == .microphone ? L10n.tr("record.paused", default: "Paused") : "已关闭麦克风（仅监听对方声音）"
         }
     }
 
@@ -886,7 +869,7 @@ public final class ListenSessionCoordinator {
             do {
                 let micUID = configProvider().preferredMicDeviceUID
                 try audioCapture.startMicrophoneCapture(preferredDeviceUID: micUID)
-                statusBanner = isStandalone
+                statusBanner = configProvider().audioSource == .microphone ? L10n.tr("audio.mic", default: "Microphone") : isStandalone
                     ? "正在独立听会（系统声音 + 我）"
                     : "正在双轨听会（对方 + 我）"
             } catch {
@@ -1842,7 +1825,6 @@ public final class ListenSessionCoordinator {
             activeMicPartial: activeMicPartial
         )
         let recent = Array(merged.suffix(30))
-        let ocrCaptureBuffer = persistSummaryOnFinish || !screenEnabled ? nil : frameSnapshotProvider?()?.frame
         let (effectiveCfg, apiKey) = resolvedLLMConfigAndKey()
         let length = answerLength
         let strictMode = seminarStrictMode
@@ -1855,12 +1837,36 @@ public final class ListenSessionCoordinator {
             || effectiveQuestion.contains("报错")
             || effectiveQuestion.contains("解析")
             || effectiveQuestion.contains("解惑")
-        let shouldGrabStandaloneOCR = isStandalone && !persistSummaryOnFinish && ocrCaptureBuffer == nil && (
+        // Screen-recording permission may only have been granted for capturing system audio.
+        // Do not read the screen or attach cached OCR for a managed text-only question.
+        var includeScreen = !effectiveCfg.useTallyCloudManagedAI
+        if effectiveCfg.useTallyCloudManagedAI && !useDeepBrainCLI {
+            guard !apiKey.isEmpty else {
+                errorBanner = L10n.tr("managed.unavailable", default: "Cloud service unavailable")
+                return
+            }
+            if triggerReason == .screenError { return }
+            if triggerReason == .manualAction && !persistSummaryOnFinish
+                && (explicitlyWantsScreen || !capturedScreenImages.isEmpty || !capturedScreenSnippets.isEmpty) {
+                let prompt = NSAlert()
+                prompt.messageText = L10n.tr("managed.vision", default: "Visual Q&A")
+                prompt.informativeText = L10n.tr("managed.screenConsent", default: "Send screen content to Tally Cloud for this question?")
+                prompt.addButton(withTitle: L10n.tr("managed.sendScreen", default: "Send once"))
+                prompt.addButton(withTitle: L10n.tr("common.cancel", default: "Cancel"))
+                prompt.buttons.first?.keyEquivalent = ""
+                prompt.buttons.last?.keyEquivalent = "\r"
+                guard prompt.runModal() == .alertFirstButtonReturn, !isClosed,
+                      managedTokenProvider?(effectiveCfg.openAIModel) == apiKey else { return }
+                includeScreen = true
+            }
+        }
+        let ocrCaptureBuffer = persistSummaryOnFinish || !includeScreen || !screenEnabled ? nil : frameSnapshotProvider?()?.frame
+        let shouldGrabStandaloneOCR = includeScreen && isStandalone && !persistSummaryOnFinish && ocrCaptureBuffer == nil && (
             explicitlyWantsScreen
             || (capturedScreenSnippets.isEmpty && capturedScreenImages.isEmpty && latestScreenOCR.isEmpty && permissionManager.hasScreenRecordingAccess())
         )
         let shouldAttachImage = !capturedScreenImages.isEmpty || explicitlyWantsScreen
-        let initialAttachedJPEG = persistSummaryOnFinish ? nil : capturedScreenImages.last
+        let initialAttachedJPEG = persistSummaryOnFinish || !includeScreen ? nil : capturedScreenImages.last
 
         let cardID = UUID()
         let providerDisplay = useDeepBrainCLI
@@ -1980,6 +1986,7 @@ public final class ListenSessionCoordinator {
                     }
                 } else {
                     let combinedScreenOCR: String = {
+                        guard includeScreen else { return "" }
                         let live = self.latestScreenOCR.trimmingCharacters(in: .whitespacesAndNewlines)
                         if self.capturedScreenSnippets.isEmpty {
                             return live
@@ -2059,6 +2066,12 @@ public final class ListenSessionCoordinator {
                     || effectiveCfg.preferredAgentLane == "fast"
                 )
                 try Task.checkCancellation()
+                if effectiveCfg.useTallyCloudManagedAI && !useDeepBrainCLI {
+                    let model = resolvedImageJPEG == nil ? effectiveCfg.openAIModel : "tally-vision"
+                    guard self.managedTokenProvider?(model) == apiKey else {
+                        throw ReasoningRouterError.providerUnavailable(L10n.tr("managed.unavailable", default: "Cloud service unavailable"))
+                    }
+                }
                 let stream: AsyncThrowingStream<String, Error>
                 if useDeepBrainCLI {
                     stream = self.reasoningRouter.streamDeepBrainCodebase(prompt: fused, config: effectiveCfg)

@@ -52,6 +52,8 @@ public sealed class MeetingSettings
     public string AutoSummaryFormatInstruction { get; set; } = string.Empty;
     public bool RetainLocalAudioRecording { get; set; } = true;
     public bool IncludeMicrophone { get; set; } = true;
+    public bool MicrophoneOnly { get; set; }
+    public bool AudioSetupReviewed { get; set; }
     public bool MicrophoneGuideDismissed { get; set; }
     public int LocalAudioRetentionDays { get; set; } = 30;
     public bool AutoExportMarkdownOnSummary { get; set; } = false;
@@ -63,4 +65,5 @@ public sealed class MeetingSettings
     public HashSet<string> CallDetectionApps { get; set; } = new(DingPin.Windows.Services.MeetingCallState.Apps);
 }
 
-public sealed record ManagedConsent(bool Ai = false, bool Stt = false);
+public sealed record ManagedConsent(bool Ai = false, bool Stt = false,
+    string[]? AiProviders = null, string[]? SttProviders = null);

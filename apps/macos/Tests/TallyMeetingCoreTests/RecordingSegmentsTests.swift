@@ -18,6 +18,25 @@ struct RecordingSegmentsTests {
         #expect(!config.requiresSystemAudio && !config.requiresMicrophone && !config.requiresAppleSpeech)
     }
 
+    @Test("Existing source choices survive migration and microphone-only never requests screen capture")
+    func inputMigration() throws {
+        var cfg = try JSONDecoder().decode(ListenSettingsConfig.self, from: Data(#"{"micDualTrackEnabled":false}"#.utf8))
+        #expect(cfg.audioSource == .system)
+        cfg.audioSource = .microphone
+        cfg.sttEngine = .localONNX
+        var saved = try JSONDecoder().decode(ListenSettingsConfig.self, from: JSONEncoder().encode(cfg))
+        #expect(saved.audioSource == .microphone)
+        #expect(saved.requiresMicrophone && !saved.requiresSystemAudio && !saved.requiresAppleSpeech)
+        saved.sttEngine = .appleNative
+        #expect(saved.requiresAppleSpeech && !saved.requiresSystemAudio)
+        saved.audioSource = .both
+        #expect(saved.requiresMicrophone && saved.requiresSystemAudio)
+        saved.audioSource = .system
+        #expect(!saved.requiresMicrophone && saved.requiresSystemAudio)
+        saved.ambientNoAudioMode = true
+        #expect(!saved.requiresSystemAudio && !saved.requiresAppleSpeech)
+    }
+
     @Test("Legacy anchors recover all parts, seek across boundaries and only delete owned recordings")
     func legacySegments() throws {
         let fm = FileManager.default

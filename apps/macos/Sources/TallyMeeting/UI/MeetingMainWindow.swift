@@ -10,9 +10,6 @@ struct MeetingMainRootView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var sectionIndicator
     @State private var showCommandPalette: Bool = false
-    #if TALLY_OFFICIAL
-    @State private var managedPromptOwner: String?
-    #endif
 
     private var effectiveIsDark: Bool {
         ThemeManager.shared.effectiveIsDark(systemScheme: colorScheme)
@@ -67,32 +64,16 @@ struct MeetingMainRootView: View {
             if requiresLogin { showCommandPalette = false }
             appState.runStartupPermissionCheckIfNeeded()
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            appState.runStartupPermissionCheckIfNeeded()
+        }
         #if TALLY_OFFICIAL
         .task(id: appState.managedAccountID) {
             appState.store.bind(appState.managedAccountID)
-            managedPromptOwner = nil
             await appState.refreshManagedCatalog()
-            guard !Task.isCancelled, let id = appState.managedAccountID,
-                  appState.persisted.managedConsent[id] == nil,
-                  appState.canUseManagedAI,
-                  appState.canUseManagedSTT else { return }
-            managedPromptOwner = id
-        }
-        .alert(L10n.tr("managed.title", default: "Managed AI and transcription"), isPresented: Binding(
-            get: { managedPromptOwner != nil && !appState.isShowingPermissionGuide },
-            set: { if !$0 { managedPromptOwner = nil } }
-        ), presenting: managedPromptOwner) { owner in
-            Button(L10n.tr("managed.enable", default: "Enable both")) {
-                if owner == appState.managedAccountID { appState.setManagedConsent(.init(ai: true, stt: true)) }
-            }
-            Button(L10n.tr("managed.later", default: "Not now"), role: .cancel) {
-                if owner == appState.managedAccountID { appState.setManagedConsent(.init()) }
-            }
-        } message: { _ in
-            Text(L10n.tr("managed.notice", default: "Text, screenshots and audio go to Tally Cloud and providers and consume credits."))
         }
         #endif
-        .sheet(isPresented: $appState.isShowingPermissionGuide) {
+        .sheet(isPresented: $appState.isShowingPermissionGuide, onDismiss: appState.finishPermissionGuide) {
             MeetingPermissionGuideSheet(appState: appState, palette: palette)
         }
         .disabled(showCommandPalette)

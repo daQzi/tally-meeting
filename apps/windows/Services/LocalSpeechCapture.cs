@@ -190,7 +190,38 @@ internal sealed class LocalSpeechCapture
         source.StartRecording();
     }
 
+    // Intentionally separate from RunAsync. A level check never creates a writer, model or network track.
+    internal static async Task TestLevelsAsync(bool system, bool microphone, IProgress<double> meter, CancellationToken token)
+    {
+        using var output = system ? new WasapiLoopbackCapture() : null;
+        using var input = microphone ? new WasapiCapture() : null;
+        var failure = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        void Monitor(WasapiCapture? device)
+        {
+            if (device == null) return;
+            device.WaveFormat = new WaveFormat(SpeechSegmenter.Rate, 16, 1);
+            device.DataAvailable += (_, e) =>
+            {
+                var peak = 0;
+                foreach (var sample in MemoryMarshal.Cast<byte, short>(e.Buffer.AsSpan(0, e.BytesRecorded)))
+                    peak = Math.Max(peak, Math.Abs((int)sample));
+                meter.Report(peak / 32768d);
+            };
+            device.RecordingStopped += (_, e) =>
+            {
+                if (e.Exception != null) failure.TrySetException(e.Exception);
+            };
+            device.StartRecording();
+        }
+
+        Monitor(output);
+        Monitor(input);
+        await await Task.WhenAny(Task.Delay(TimeSpan.FromSeconds(5), token), failure.Task);
+    }
+
     public async Task<bool> RunAsync(LocalSpeechModel model, string terms, bool microphone, bool meeting, bool autoFinish,
+        bool microphoneOnly,
         #if TALLY_OFFICIAL
         Action started, Action stopping, Action<SpeechSegment, string> publish, ulong? window = null, string? recordingOutputPath = null,
         MeetingCloudApi? managed = null, Action<bool>? fallback = null, Action? usageChanged = null)
@@ -201,6 +232,7 @@ internal sealed class LocalSpeechCapture
     {
         using var recognizer = model.Open(terms);
         #endif
+        if (microphoneOnly && (!microphone || window.HasValue)) throw new InvalidOperationException();
         if (_stop.Task.IsCompleted) return false;
         using var watcher = window.HasValue ? null : new WasapiDeviceChangeWatcher(() => Interlocked.Exchange(ref _rebindRequested, 1));
         using var recorder = string.IsNullOrWhiteSpace(recordingOutputPath)
@@ -254,7 +286,7 @@ internal sealed class LocalSpeechCapture
         if (managed != null)
         {
             var meetingId = Guid.NewGuid().ToString();
-            outputTrack = new CloudRealtimeTrack(managed, meetingId, "window", terms, PublishCloud, SwitchToLocal, usageChanged);
+            if (!microphoneOnly) outputTrack = new CloudRealtimeTrack(managed, meetingId, "window", terms, PublishCloud, SwitchToLocal, usageChanged);
             if (microphone) micTrack = new CloudRealtimeTrack(managed, meetingId, "mic", terms, PublishCloud, SwitchToLocal, usageChanged);
         }
         #else
@@ -322,7 +354,7 @@ internal sealed class LocalSpeechCapture
             {
                 try { systemAudio?.StopRecording(); systemAudio?.Dispose(); } catch { }
                 try { microphoneAudio?.StopRecording(); microphoneAudio?.Dispose(); } catch { }
-                systemAudio = window.HasValue ? null : new WasapiLoopbackCapture();
+                systemAudio = microphoneOnly || window.HasValue ? null : new WasapiLoopbackCapture();
                 #if TALLY_OFFICIAL
                 if (systemAudio != null) Start(systemAudio, output, isMic: false, recorder, outputTrack);
                 #else

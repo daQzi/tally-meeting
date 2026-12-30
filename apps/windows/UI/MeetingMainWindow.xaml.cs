@@ -87,10 +87,11 @@ public partial class MeetingMainWindow : Window
         LoginPanel.Attach(_cloudAccount, () =>
         {
             RefreshAccountUi();
-            OfferCloudOnce();
         });
 #endif
 
+        Closed += (_, _) => _audioTest?.Cancel();
+        Deactivated += (_, _) => _audioTest?.Cancel();
         _listenEngine.StateChanged += () => Dispatcher.BeginInvoke(RefreshListenUi);
         _listenEngine.MicrophoneAccessDenied += () => Dispatcher.BeginInvoke(() =>
         {
@@ -107,7 +108,7 @@ public partial class MeetingMainWindow : Window
         });
         _listenEngine.UsageChanged += () => Dispatcher.BeginInvoke(() =>
         {
-            if (AiPanel.IsVisible && RefreshCreditsBtn.IsEnabled) _ = RefreshCreditsAsync();
+            if ((AiPanel.IsVisible || SpeechPanel.IsVisible) && RefreshCreditsBtn.IsEnabled) _ = RefreshCreditsAsync();
         });
         _cloudAccount.StateChanged += () => Dispatcher.BeginInvoke(() => _ = RefreshMembershipAsync());
         Closed += (_, _) => ResetCheckout(null);
@@ -155,7 +156,7 @@ public partial class MeetingMainWindow : Window
             HotwordsBox.Text = _settings.Current.ListenHotwords;
             RetainAudioCheck.IsChecked = _settings.Current.RetainLocalAudioRecording;
             AutoExportMdCheck.IsChecked = _settings.Current.AutoExportMarkdownOnSummary;
-            IncludeMicCheck.IsChecked = _settings.Current.IncludeMicrophone;
+            AudioSourceCombo.SelectedIndex = _settings.Current.MicrophoneOnly ? 1 : _settings.Current.IncludeMicrophone ? 2 : 0;
             PopulateCallControls();
             SelfSpeakerNameBox.Text = _settings.Current.SelfSpeakerDisplayName;
             AiBaseUrlBox.Text = _settings.Current.Ai.BaseUrl;
@@ -197,7 +198,7 @@ public partial class MeetingMainWindow : Window
         AiPanel.Visibility = section == "ai" ? Visibility.Visible : Visibility.Collapsed;
         AccountPanel.Visibility = section == "account" ? Visibility.Visible : Visibility.Collapsed;
         #if TALLY_OFFICIAL
-        if (section == "ai") _ = RefreshCreditsAsync();
+        if (section is "ai" or "speech") _ = RefreshCreditsAsync();
         if (section == "account") BindCheckout();
         #endif
 
@@ -277,15 +278,15 @@ public partial class MeetingMainWindow : Window
     #if TALLY_OFFICIAL
     private async Task RefreshMembershipAsync()
     {
-        RefreshAccountUi();
+        RefreshAccountUi(loading: true);
         await _listenEngine.RefreshMembershipAsync();
         RefreshAccountUi();
     }
 
-    private void RefreshAccountUi()
+    private void RefreshAccountUi(bool loading = false)
     {
         var showGate = _cloudAccount.RequiresLoginGate;
-        if (showGate || _insightOwner != _cloudAccount.User?.Id || _renderedScope != _listenEngine.ConsentScope)
+        if (showGate || _insightOwner != _cloudAccount.User?.Id || _renderedScope != _listenEngine.PreferenceScope)
         {
             _insightOwner = _cloudAccount.User?.Id;
             CancelInsight();
@@ -308,34 +309,83 @@ public partial class MeetingMainWindow : Window
         AccountPlanBadgeText.Text = isPro
             ? (_listenEngine.Membership?.Expires is { } expires
                 ? $"Meeting Pro · 至 {expires.LocalDateTime:yyyy-MM-dd}" : "Meeting Pro · 含云服务")
-            : "FREE · 本地/BYOK 永久免费";
-        var scope = _listenEngine.ConsentScope;
+            : _listenEngine.Membership == null ? (loading ? "…" : T("unavailable")) : "FREE";
+        var scope = _listenEngine.PreferenceScope;
         if (_renderedScope != scope)
         {
+            ++_creditsRevision;
+            RefreshCreditsBtn.IsEnabled = RefreshSpeechBtn.IsEnabled = true;
             _transcribing?.Cancel();
             CreditsText.Text = string.Empty;
             ChargedText.Text = RecentUsageText.Text = string.Empty;
             RecentUsage.IsExpanded = false;
         }
         _renderedScope = scope;
-        var consent = _listenEngine.Consent;
+        var consent = _listenEngine.Preferences;
         UseCloudAiCheck.IsChecked = consent.Ai;
         UseCloudSttCheck.IsChecked = consent.Stt;
-        if (!consent.Stt) _transcribing?.Cancel();
-        RetranscribeBtn.Visibility = consent.Stt && PlayAudioBtn.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
-        UseCloudAiCheck.IsEnabled = scope != null && _listenEngine.Membership?.Ai == true;
-        UseCloudSttCheck.IsEnabled = scope != null && _listenEngine.Membership?.Stt == true;
-        EnableCloudBtn.Visibility = scope != null && (!consent.Ai || !consent.Stt) ? Visibility.Visible : Visibility.Collapsed;
-        CreditsRow.Visibility = scope == null ? Visibility.Collapsed : Visibility.Visible;
+        LocalSpeechChoice.IsChecked = !consent.Stt;
+        CloudSpeechChoice.IsChecked = consent.Stt;
+        LocalModelHeading.Text = SpeechText(consent.Stt ? "fallbackEngine" : "local");
+        LocalModelHint.Text = SpeechText(consent.Stt ? "fallback" : "localHint");
+        if (!_listenEngine.UseCloudFile) _transcribing?.Cancel();
+        RetranscribeBtn.Visibility = _listenEngine.UseCloudFile && PlayAudioBtn.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
+        var credits = _listenEngine.Credits;
+        UseCloudAiCheck.IsEnabled = consent.Ai || (_listenEngine.ConsentScope != null && _listenEngine.Membership?.Ai == true && credits?.CanUseAi == true);
+        CreditsRow.Visibility = _listenEngine.ConsentScope == null ? Visibility.Collapsed : Visibility.Visible;
         RecentUsage.Visibility = ChargedText.Visibility = CreditsRow.Visibility;
-        CloudAiTierHintText.Text = isPro ? T("notice") : "本地和自带 API Key 永久免费；托管 AI 与转写需要 Meeting Pro 或 Tally Pro。";
-        if (AiPanel.Visibility == Visibility.Visible) _ = RefreshCreditsAsync();
+        CloudAiTierHintText.Text = credits?.AiConfigured != true ? (loading ? "…" : T("unavailable"))
+            : _listenEngine.Membership?.Ai == true && isPro ? T("notice") : SpeechText("needsPro");
+        if (isPro && consent.Ai && credits?.CanUseAi == true && !_listenEngine.Consent.Ai)
+            CloudAiTierHintText.Text = T("reviewProvider");
+        RenderSpeechCredits(credits, loading);
+        UseCloudSttCheck.IsEnabled = CloudSpeechChoice.IsEnabled;
+        RenderCredits(credits);
+    }
+
+    private static string SpeechText(string key) => L10nService.Instance["speech." + key];
+
+    private void RenderSpeechCredits(MeetingCredits? credits, bool loading = false)
+    {
+        var plan = _listenEngine.Membership;
+        var eligible = plan is { Active: true, Stt: true } && _listenEngine.ConsentScope != null;
+        var needsPlan = plan != null && !eligible && credits?.SpeechConfigured == true;
+        var available = eligible && credits is { Remaining: > 0 } && (credits.RealtimeRate > 0 || credits.OfflineRate > 0);
+        CloudSpeechChoice.IsEnabled = _listenEngine.Preferences.Stt || available;
+        CloudSpeechChoice.Opacity = CloudSpeechChoice.IsEnabled ? 1 : 0.55;
+        SpeechAccountBtn.Visibility = needsPlan ? Visibility.Visible : Visibility.Collapsed;
+        SpeechRatesPanel.Visibility = eligible && credits != null ? Visibility.Visible : Visibility.Collapsed;
+        if (!eligible || credits == null)
+        {
+            SpeechBalanceText.Text = loading ? "…" : needsPlan ? SpeechText("needsPro") : T("unavailable");
+            return;
+        }
+
+        SpeechBalanceText.Text = $"{T("credits")} {credits.Remaining:N0} / {credits.Limit:N0}";
+        if (credits.SpeechProviders.Length > 0) SpeechBalanceText.Text += " · " + string.Join(" · ", credits.SpeechProviders);
+        if (available && _listenEngine.Preferences.Stt && !_listenEngine.Consent.Stt)
+            SpeechBalanceText.Text += " · " + T("reviewProvider");
+        if (credits.Remaining <= 0) SpeechBalanceText.Text += " · " + T("exhausted");
+        else if (!available) SpeechBalanceText.Text += " · " + T("unavailable");
+        else if (credits.DailyWarning) SpeechBalanceText.Text += " · " + T("warning");
+
+        void RenderRate(TextBlock status, TextBlock details, string label, int rate)
+        {
+            var enabled = rate > 0 && credits.Remaining > 0;
+            status.Text = $"{T(label)} · {SpeechText(enabled ? "available" : "unavailable")}";
+            details.Visibility = rate > 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (rate <= 0) return;
+            var minutes = credits.Remaining > 0 && credits.Remaining < rate ? "< 1" : $"{credits.Remaining / rate:N0}";
+            details.Text = $"{rate:N0} {SpeechText("rates")}  ·  ≈ {minutes} {T("minutes")}";
+        }
+        RenderRate(SpeechLiveStatus, SpeechLiveRate, "live", credits.RealtimeRate);
+        RenderRate(SpeechFileStatus, SpeechFileRate, "offline", credits.OfflineRate);
     }
     #endif
 
     private void RefreshListenUi()
     {
-        var installing = _installing is not null;
+        var installing = _installing is not null || _audioTest != null;
         var ready = _selectedModelInstalled;
         var snap = _listenEngine.PreviewSnapshot(maxRecentEntries: 10);
         SyncCallReminder();
@@ -343,13 +393,16 @@ public partial class MeetingMainWindow : Window
         var listening = snap.IsListening;
         var status = snap.Status;
 
-        HotwordsRow.Visibility = SelectedModel == LocalSpeechModel.Qwen ? Visibility.Visible : Visibility.Collapsed;
+        #if TALLY_OFFICIAL
+        NextSpeechSessionHint.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+        #endif
+        HotwordsRow.Visibility = SelectedModel == LocalSpeechModel.Qwen || _listenEngine.Consent.Stt ? Visibility.Visible : Visibility.Collapsed;
         HotwordsBox.IsEnabled = ListenModelCombo.IsEnabled = !busy && !installing;
         DownloadModelBtn.Visibility = ImportModelBtn.Visibility = ready && !installing ? Visibility.Collapsed : Visibility.Visible;
         DownloadModelBtn.Content = installing ? "取消安装" : "下载模型";
         ModelStatusText.Text = !string.IsNullOrEmpty(_installStatus)
             ? _installStatus
-            : ready ? "模型已就绪，可直接开始听会。" : "尚未下载模型，请先下载或导入本地 ONNX 模型包。";
+            : ready ? "模型已就绪，可直接开始听会。" : L10nService.Instance["speech.installLocalHint"];
 
         var paused = _listenEngine.PausedSessionId is not null;
         var stopping = _listenEngine.Stopping;
@@ -359,8 +412,7 @@ public partial class MeetingMainWindow : Window
         StartSummaryBtn.IsEnabled = !busy && !installing;
         StartSummaryBtn.Content = RecordText(paused ? "resume" : "new");
         StartLiveQaBtn.IsEnabled = !busy && !paused && !installing;
-        IncludeMicCheck.IsEnabled = !busy;
-        IncludeMicCheck.Content = RecordText("mic");
+        AudioSourceCombo.IsEnabled = TestAudioBtn.IsEnabled = !busy && _audioTest == null;
         RefreshMicGuide();
         ResumeRecentBtn.Content = ResumeSelectedBtn.Content = RecordText("append");
         ResumeRecentBtn.Visibility = _recentId != null && !busy && !paused ? Visibility.Visible : Visibility.Collapsed;
@@ -420,7 +472,7 @@ public partial class MeetingMainWindow : Window
 
     private void StartListenMode(bool isLiveQa, string? resumeId = null)
     {
-        if (_listenEngine.Busy || RequiresLogin || _installing is not null) return;
+        if (_listenEngine.Busy || RequiresLogin || _installing is not null || _audioTest != null) return;
         if (resumeId is not null)
             isLiveQa = _listenEngine.Store.ListSessions(limit: 1, id: resumeId).FirstOrDefault()?.ModeId == "interview";
         _settings.Current.ListenMode = isLiveQa ? "interview" : "meeting";
@@ -430,9 +482,9 @@ public partial class MeetingMainWindow : Window
 
         var model = SelectedModel;
         _selectedModelInstalled = model.Installed;
-        if (!_selectedModelInstalled && !_listenEngine.Consent.Stt)
+        if (!_selectedModelInstalled && !_listenEngine.UseCloudLive)
         {
-            ListenStatusText.Text = "尚未安装本地语音转写模型，请先在「本地语音模型」下载或导入模型。";
+            ListenStatusText.Text = L10nService.Instance["speech.installLocalHint"];
             SwitchSection("speech");
             return;
         }
@@ -511,27 +563,41 @@ public partial class MeetingMainWindow : Window
     }
 
     #if TALLY_OFFICIAL
-    private void OnEnableCloudClicked(object sender, RoutedEventArgs e) => UpdateConsent(new(true, true));
+    private void OnSpeechChoiceClicked(object sender, RoutedEventArgs e) =>
+        UpdateConsent(speech: true, enabled: sender == CloudSpeechChoice);
 
     private void OnCloudToggleChanged(object sender, RoutedEventArgs e) =>
-        UpdateConsent(new(UseCloudAiCheck.IsChecked == true, UseCloudSttCheck.IsChecked == true));
+        UpdateConsent(speech: sender == UseCloudSttCheck, enabled: ((CheckBox)sender).IsChecked == true);
 
-    private void OfferCloudOnce()
-    {
-        if (_renderedScope != null && !_settings.Current.ManagedByAccount.ContainsKey(_renderedScope))
-            UpdateConsent(new(true, true));
-    }
-
-    private void UpdateConsent(ManagedConsent selected)
+    private void UpdateConsent(bool speech, bool enabled)
     {
         var scope = _renderedScope;
-        var current = _listenEngine.Consent;
-        var expanding = (selected.Ai && !current.Ai) || (selected.Stt && !current.Stt);
-        if (scope != null && scope == _listenEngine.ConsentScope && expanding &&
-            MessageBox.Show(this, T("notice"), T("title"), MessageBoxButton.OKCancel,
-                MessageBoxImage.Information, MessageBoxResult.Cancel) != MessageBoxResult.OK) selected = current;
-        if (scope != null && scope == _listenEngine.ConsentScope)
+        var current = _listenEngine.Preferences;
+        if (enabled == (speech ? current.Stt : current.Ai)) return;
+        var credits = _listenEngine.Credits;
+        var providers = speech ? credits?.SpeechProviders : credits?.AiProviders;
+        var confirmed = !enabled;
+        if (scope != null && scope == _listenEngine.ConsentScope && enabled && credits != null &&
+            (speech ? credits.CanUseLive || credits.CanUseFile : credits.CanUseAi))
         {
+            var detail = speech ? SpeechText("cloudConsent") : T("aiConsent");
+            if (providers is { Length: > 0 }) detail += "\n" + string.Join(" · ", providers);
+            if (speech)
+            {
+                if (credits.CanUseLive) detail += $"\n{T("live")} · {credits.RealtimeRate} {SpeechText("rates")}";
+                if (credits.CanUseFile) detail += $"\n{T("offline")} · {credits.OfflineRate} {SpeechText("rates")}";
+                detail += "\n" + SpeechText("ratesHint");
+            }
+            else detail += "\n" + CreditsText.Text;
+            confirmed = MessageBox.Show(this, detail, speech ? SpeechText("enableCloud") : T("ai"),
+                MessageBoxButton.OKCancel, MessageBoxImage.Information, MessageBoxResult.Cancel) == MessageBoxResult.OK
+                && credits == _listenEngine.Credits;
+        }
+        if (confirmed && scope != null && scope == _listenEngine.PreferenceScope && (!enabled || scope == _listenEngine.ConsentScope))
+        {
+            var saved = _settings.Current.ManagedByAccount.GetValueOrDefault(scope) ?? new ManagedConsent();
+            var selected = speech ? saved with { Stt = enabled, SttProviders = enabled ? providers : null }
+                                  : saved with { Ai = enabled, AiProviders = enabled ? providers : null };
             _settings.Current.ManagedByAccount = new(_settings.Current.ManagedByAccount) { [scope] = selected };
             _settings.Save();
             _settings.Flush();
@@ -565,32 +631,31 @@ public partial class MeetingMainWindow : Window
 
     private async Task RefreshCreditsAsync()
     {
-        if (_listenEngine.CloudApi(_ => true) is not { } api) return;
         var revision = ++_creditsRevision;
-        RefreshCreditsBtn.IsEnabled = false;
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        RefreshCreditsBtn.IsEnabled = RefreshSpeechBtn.IsEnabled = false;
         try
         {
-            var credits = await api.GetCreditsAsync(timeout.Token);
-            if (!api.IsCurrent || revision != _creditsRevision) return;
-            var parts = new List<string> { $"{T("credits")} {credits.Remaining:N0} / {credits.Limit:N0}" };
-            if (credits.RealtimeRate > 0) parts.Add($"{T("live")} ≈ {credits.Remaining / credits.RealtimeRate} {T("minutes")} ({credits.RealtimeRate}/{T("minutes")})");
-            if (credits.OfflineRate > 0) parts.Add($"{T("offline")} ≈ {credits.Remaining / credits.OfflineRate} {T("minutes")} ({credits.OfflineRate}/{T("minutes")})");
-            if (credits.FastPrice > 0) parts.Add($"tally-fast ≥ {credits.FastPrice}");
-            if (credits.ProPrice > 0) parts.Add($"tally-pro ≥ {credits.ProPrice}");
-            if (credits.DailyWarning) parts.Add(T("warning"));
-            if (credits.Remaining == 0) parts.Add(T("exhausted"));
-            CreditsText.Text = string.Join(" · ", parts);
-            await RefreshUsageAsync();
-        }
-        catch (Exception)
-        {
-            if (api.IsCurrent && revision == _creditsRevision) CreditsText.Text = T("unavailable");
+            await RefreshMembershipAsync();
+            if (revision == _creditsRevision) await RefreshUsageAsync();
         }
         finally
         {
-            if (revision == _creditsRevision) RefreshCreditsBtn.IsEnabled = true;
+            if (revision == _creditsRevision) RefreshCreditsBtn.IsEnabled = RefreshSpeechBtn.IsEnabled = true;
         }
+    }
+
+    private void RenderCredits(MeetingCredits? credits)
+    {
+        if (credits == null) { CreditsText.Text = T("unavailable"); return; }
+        var parts = new List<string> { $"{T("credits")} {credits.Remaining:N0} / {credits.Limit:N0}" };
+        if (credits.RealtimeRate > 0) parts.Add($"{T("live")} ≈ {credits.Remaining / credits.RealtimeRate} {T("minutes")} ({credits.RealtimeRate}/{T("minutes")})");
+        if (credits.OfflineRate > 0) parts.Add($"{T("offline")} ≈ {credits.Remaining / credits.OfflineRate} {T("minutes")} ({credits.OfflineRate}/{T("minutes")})");
+        parts.AddRange(credits.AiProviders);
+        if (credits.FastPrice > 0) parts.Add($"tally-fast ≥ {credits.FastPrice}");
+        if (credits.ProPrice > 0) parts.Add($"tally-pro ≥ {credits.ProPrice}");
+        if (credits.DailyWarning) parts.Add(T("warning"));
+        if (credits.Remaining == 0) parts.Add(T("exhausted"));
+        CreditsText.Text = string.Join(" · ", parts);
     }
     #endif
 
@@ -657,20 +722,70 @@ public partial class MeetingMainWindow : Window
         if (_initializing) return;
         _settings.Current.RetainLocalAudioRecording = RetainAudioCheck.IsChecked == true;
         _settings.Current.AutoExportMarkdownOnSummary = AutoExportMdCheck.IsChecked == true;
-        _settings.Current.IncludeMicrophone = IncludeMicCheck.IsChecked == true;
-        RefreshMicGuide();
         _settings.Save();
+    }
+
+    private CancellationTokenSource? _audioTest;
+
+    private async void OnTestAudioClicked(object sender, RoutedEventArgs e)
+    {
+        if (_listenEngine.Busy || RequiresLogin || _audioTest != null) return;
+        using var test = _audioTest = new CancellationTokenSource();
+        var system = !_settings.Current.MicrophoneOnly;
+        var microphone = _settings.Current.IncludeMicrophone;
+        AudioLevel.Value = 0;
+        AudioLevel.Visibility = Visibility.Visible;
+        RefreshListenUi();
+        var meter = new Progress<double>(peak =>
+        {
+            if (_audioTest == test) AudioLevel.Value = Math.Max(peak, AudioLevel.Value * 0.7);
+        });
+        string? failure = null;
+        try { await Task.Run(() => LocalSpeechCapture.TestLevelsAsync(system, microphone, meter, test.Token)); }
+        catch (OperationCanceledException) when (test.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            if (microphone && ex.HResult == unchecked((int)0x80070005))
+            {
+                _settings.Current.MicrophoneGuideDismissed = false;
+                _settings.Save();
+                failure = RecordText("micHint");
+            }
+            else failure = RecordText("failed");
+        }
+        finally
+        {
+            _audioTest = null;
+            AudioLevel.Visibility = Visibility.Collapsed;
+            RefreshListenUi();
+            if (failure != null) ListenStatusText.Text = failure;
+        }
+    }
+
+    private void OnAudioSourceChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_initializing || AudioSourceCombo.SelectedIndex < 0) return;
+        var settings = _settings.Current;
+        var microphone = AudioSourceCombo.SelectedIndex != 0;
+        if (!settings.IncludeMicrophone && microphone) settings.MicrophoneGuideDismissed = false;
+        settings.IncludeMicrophone = microphone;
+        settings.MicrophoneOnly = AudioSourceCombo.SelectedIndex == 1;
+        _settings.Save();
+        RefreshMicGuide();
     }
 
     private void RefreshMicGuide()
     {
         var settings = _settings.Current;
-        MicGuide.Visibility = !RequiresLogin && settings.IncludeMicrophone && !settings.MicrophoneGuideDismissed
+        var needsMic = settings.IncludeMicrophone && !settings.MicrophoneGuideDismissed;
+        MicHint.Visibility = MicSettingsButton.Visibility = needsMic ? Visibility.Visible : Visibility.Collapsed;
+        MicGuide.Visibility = !RequiresLogin && !_listenEngine.Busy && (!settings.AudioSetupReviewed || needsMic)
             ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void OnDismissMicGuide(object sender, RoutedEventArgs e)
     {
+        _settings.Current.AudioSetupReviewed = true;
         _settings.Current.MicrophoneGuideDismissed = true;
         _settings.Save();
         RefreshMicGuide();
@@ -738,7 +853,6 @@ public partial class MeetingMainWindow : Window
             RedeemCodeBox.Clear();
             RedeemStatusText.Text = resp.RewardLabel;
             await RefreshMembershipAsync();
-            OfferCloudOnce();
         }
         catch (Exception ex)
         {
@@ -835,7 +949,7 @@ public partial class MeetingMainWindow : Window
         var hasAudio = !string.IsNullOrWhiteSpace(session.AudioFilePath);
         PlayAudioBtn.Visibility = DeleteAudioBtn.Visibility = hasAudio ? Visibility.Visible : Visibility.Collapsed;
         #if TALLY_OFFICIAL
-        RetranscribeBtn.Visibility = hasAudio && _listenEngine.Consent.Stt ? Visibility.Visible : Visibility.Collapsed;
+        RetranscribeBtn.Visibility = hasAudio && _listenEngine.UseCloudFile ? Visibility.Visible : Visibility.Collapsed;
         #endif
 
         _initializing = true;
@@ -935,7 +1049,7 @@ public partial class MeetingMainWindow : Window
             HistoryStatusText.Text = $"已导入本地音频「{title}」，可在转写页播放回听。";
             SwitchHistorySubtab("transcript");
             #if TALLY_OFFICIAL
-            if (_listenEngine.Consent.Stt && _transcribing == null) await RetranscribeAsync(id);
+            if (_listenEngine.UseCloudFile && _transcribing == null) await RetranscribeAsync(id);
             #endif
         }
     }
@@ -949,10 +1063,24 @@ public partial class MeetingMainWindow : Window
 
     private async Task RetranscribeAsync(string id)
     {
-        if (_listenEngine.CloudApi(c => c.Stt) is not { } api) return;
+        if (_listenEngine.Credits is not { CanUseFile: true } catalog ||
+            _listenEngine.CloudApi(c => c.Stt && _listenEngine.Credits?.CanUseFile == true &&
+                _listenEngine.Credits.OfflineRate == catalog.OfflineRate) is not { } api) return;
         var session = _listenEngine.Store.ListSessions(limit: 1, id: id).FirstOrDefault();
         if (session == null || id == _listenEngine.PausedSessionId || (_listenEngine.Busy && id == _listenEngine.CurrentSessionId)) return;
-        if (MessageBox.Show(this, T("retranscribeConfirm"), T("retranscribe"), MessageBoxButton.OKCancel,
+        long estimate;
+        try
+        {
+            estimate = CloudWavTranscriber.EstimatedCredits(RecordingSegments.Read(session.AudioFilePath),
+                session.AppBundleId == "TallyMeeting.Windows", catalog.OfflineRate);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            HistoryStatusText.Text = T("wav");
+            return;
+        }
+        var detail = $"{T("retranscribeConfirm")}\n\n≈ {estimate:N0} {T("creditsUnit")} · {catalog.OfflineRate} {SpeechText("rates")}";
+        if (MessageBox.Show(this, detail, T("retranscribe"), MessageBoxButton.OKCancel,
                 MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK || !api.IsCurrent) return;
 
         using var cancel = _transcribing = new CancellationTokenSource();

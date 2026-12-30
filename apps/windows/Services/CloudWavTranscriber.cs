@@ -71,6 +71,19 @@ internal static class CloudWavTranscriber
     }
 
     #if TALLY_OFFICIAL
+    internal static long EstimatedCredits(IReadOnlyList<string> paths, bool dualTrack, int rate)
+    {
+        long total = 0;
+        for (var i = 0; i < paths.Count; i++)
+        {
+            using var input = File.OpenRead(paths[i]);
+            var (channels, bytes) = ReadHeader(input);
+            var tracks = dualTrack || i > 0 ? channels : 1;
+            total += (long)Math.Ceiling((double)bytes / (2 * channels * Rate * 60) * rate) * tracks;
+        }
+        return total;
+    }
+
     private sealed class SegmentProgress(IProgress<int> overall, int index, int count) : IProgress<int>
     {
         public void Report(int value) => overall.Report((index * 100 + value) / count);

@@ -44,6 +44,23 @@ internal static class CloudTests
         var charged = new List<int>();
         var api = new MeetingCloudApi(http, "https://example.test:9443", "fixture", () => enabled, (_, amount) => charged.Add(amount));
         var usage = await api.GetCreditsAsync(default);
+        using var catalog = JsonDocument.Parse("""
+            {"credits":{"can_ai":true,"can_stt":true,"monthly_remaining":45,"monthly_limit":300},"data":[
+              {"id":"tally-fast","enabled":true,"service_enabled":true,"provider_label":"Text","base_credits":3},
+              {"id":"tally-stt-offline","enabled":true,"service_enabled":false,"provider_label":"Disabled","credits_per_minute":9},
+              {"id":"tally-stt-realtime","enabled":true,"service_enabled":true,"provider_label":"Voice","credits_per_minute":4}]}
+            """);
+        var live = MeetingCredits.Parse(catalog.RootElement);
+        Check(live is { CanUseLive: true, CanUseFile: false, CanUseAi: true } &&
+              live.SpeechProviders.SequenceEqual(["Voice"]) && live.AiProviders.SequenceEqual(["Text"]), "Provider or product switch ignored");
+        Check(!(live with { Remaining = 0 }).CanUseLive && !(live with { RealtimeRate = 0 }).CanUseLive, "Missing quota or rate allowed");
+        Check(!new MeetingMembership(true, true, DateTimeOffset.UtcNow.AddMinutes(-1), false).Active, "Expired membership accepted");
+        using var free = JsonDocument.Parse("""
+            {"credits":{"can_ai":false,"can_stt":false,"monthly_remaining":0,"monthly_limit":0},"data":[
+              {"id":"tally-stt-offline","enabled":false,"service_enabled":true,"credits_per_minute":9}]}
+            """);
+        Check(MeetingCredits.Parse(free.RootElement) is { SpeechConfigured: true, CanUseFile: false, AiConfigured: false },
+              "No subscription and no provider are distinct states");
         var recent = await api.GetUsageAsync(default);
         Check(recent.Select(r => r.Status).SequenceEqual(["settled", "reserved", "released"]) && recent.Sum(x => x.Credits) == 13, "Wrong recent usage");
         Check(usage is { FastPrice: 3, RealtimeRate: 0, Remaining: 600, DailyWarning: true }, "Capability/credit display");
@@ -65,6 +82,7 @@ internal static class CloudTests
             var parts = new[] { Path.Combine(directory.FullName, "a.wav"), Path.Combine(directory.FullName, "b.wav") };
             File.WriteAllBytes(parts[0], CloudWavTranscriber.MonoWav(Enumerable.Repeat((short)900, 32000).ToArray()));
             File.WriteAllBytes(parts[1], CloudWavTranscriber.MonoWav(speech));
+            Check(CloudWavTranscriber.EstimatedCredits(parts, true, 9) == 2, "Cost must round up per clip");
             var lines = await CloudWavTranscriber.RunPlaylistAsync(parts, true, api, new Progress<int>(), default);
             Check(lines.Count == 2 && Math.Abs(lines[1].Seconds - 2.05) < .0001, "Resume timestamps crossed recording segments");
             File.WriteAllBytes(parts[1], []);

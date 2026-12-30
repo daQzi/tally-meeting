@@ -17,7 +17,9 @@ extension ListenSessionCoordinator {
         let apiKey: String
         cfg.useTallyCloudManagedAI = false
         #if TALLY_OFFICIAL
-        if let token = managedTokenProvider?("tally-pro") ?? managedTokenProvider?("tally-fast") {
+        if prefersManagedAI() {
+            // No service, quota or grant must never silently redirect meeting text to a personal provider.
+            let token = managedTokenProvider?("tally-pro") ?? managedTokenProvider?("tally-fast") ?? ""
             cfg.preferredProvider = .openAICompatible
             cfg.openAIBaseURL = MeetingCloudTransport.cloud + "/v1/products/tally/ai/v1"
             cfg.openAIModel = managedTokenProvider?("tally-pro") == nil ? "tally-fast" : "tally-pro"
@@ -794,6 +796,40 @@ extension ListenSessionCoordinator {
 
     // MARK: - Phase 2: Import Audio/Video/Subtitles, Re-transcribe, Resume & Delete-Audio-Only
 
+    #if TALLY_OFFICIAL
+    private func confirmFileTranscription(_ files: [URL], token: String, replacing: Bool) async throws -> Bool {
+        guard let rate = fileSpeechPrice(), rate > 0 else { return false }
+        var estimate = 0
+        for file in files {
+            let asset = AVURLAsset(url: file)
+            guard let track = try await asset.loadTracks(withMediaType: .audio).first else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            let formats = try await track.load(.formatDescriptions)
+            let channels = formats.first.flatMap { CMAudioFormatDescriptionGetStreamBasicDescription($0)?.pointee.mChannelsPerFrame }
+            let seconds = try await asset.load(.duration).seconds
+            guard seconds.isFinite && seconds > 0, seconds < 86400 * 365 else { throw CocoaError(.fileReadCorruptFile) }
+            estimate += Int(ceil(seconds / 60 * Double(rate))) * (channels == 1 ? 1 : 2)
+        }
+        try Task.checkCancellation()
+        guard managedTokenProvider?("tally-stt-offline") == token, fileSpeechPrice() == rate else { return false }
+        let prompt = NSAlert()
+        prompt.messageText = replacing ? L10n.tr("managed.retranscribe", default: "Cloud transcription")
+                                       : L10n.tr("managed.offline", default: "File transcription")
+        prompt.informativeText = (replacing
+            ? L10n.tr("managed.retranscribeConfirm", default: "Upload and replace this transcript?")
+            : L10n.tr("speech.cloudConsent", default: "Upload audio for transcription?"))
+            + "\n\n≈ \(estimate) " + L10n.tr("managed.creditsUnit", default: "credits")
+            + " · \(rate) " + L10n.tr("speech.rates", default: "credits/min")
+        prompt.addButton(withTitle: prompt.messageText)
+        prompt.addButton(withTitle: L10n.tr("managed.later", default: "Not now"))
+        prompt.buttons.first?.keyEquivalent = ""
+        prompt.buttons.last?.keyEquivalent = "\r"
+        return prompt.runModal() == .alertFirstButtonReturn && !Task.isCancelled
+            && managedTokenProvider?("tally-stt-offline") == token && fileSpeechPrice() == rate
+    }
+    #endif
+
     /// 导入本地音视频（`.m4a`/`.mp3`/`.wav`/`.mp4`/`.flac`/`.aac`）或字幕（`.srt`/`.vtt`）并创建新会议笔记
     public func importRecordingOrSubtitleFiles(urls: [URL]) {
         guard let url = urls.first else { return }
@@ -849,7 +885,7 @@ extension ListenSessionCoordinator {
         }
 
         // 音视频导入：先复制到本地 recordings/ 并异步离线转写
-        let sttKey = cfg.sttEngine == .openAICompatibleSTT ? resolvedSTTAPIKey() : ""
+        let sttKey = !prefersManagedSpeech() && cfg.sttEngine == .openAICompatibleSTT ? resolvedSTTAPIKey() : ""
         sessionTransformTask?.cancel()
         isTransformingSession = true
         errorBanner = nil
@@ -892,6 +928,12 @@ extension ListenSessionCoordinator {
                 let managed = self.managedTokenProvider?("tally-stt-offline")
                 self.managedImport = managed != nil
                 defer { if managed != nil { self.managedImport = false; self.onAICallCompleted?() } }
+                #if TALLY_OFFICIAL
+                if let managed, try await self.confirmFileTranscription([localCopyURL], token: managed, replacing: false) == false {
+                    self.exportFeedback = L10n.tr("managed.later", default: "Not now")
+                    return
+                }
+                #endif
                 let entries = try await RecordingImportService.transcribeAudioFile(
                     url: localCopyURL,
                     config: cfg,
@@ -909,7 +951,7 @@ extension ListenSessionCoordinator {
                     guard let self else { return }
                     self.requestedNoteSubtab = "transcript"
                     self.loadLines(id: newSessionID)
-                    self.exportFeedback = "离线转写完成（\(entries.count) 条），可切换模板生成纪要"
+                    self.exportFeedback = "转写完成（\(entries.count) 条），可切换模板生成纪要"
                 }
             } catch {
                 guard !Task.isCancelled else { return }
@@ -928,21 +970,12 @@ extension ListenSessionCoordinator {
         }
         #if TALLY_OFFICIAL
         let managed = overrideONNXModelID == nil ? managedTokenProvider?("tally-stt-offline") : nil
-        if managed != nil {
-            let prompt = NSAlert()
-            prompt.messageText = L10n.tr("managed.retranscribe", default: "Transcribe again in the cloud")
-            prompt.informativeText = L10n.tr("managed.retranscribeConfirm", default: "Send audio to the cloud and replace this transcript?")
-            prompt.addButton(withTitle: prompt.messageText)
-            prompt.addButton(withTitle: L10n.tr("managed.later", default: "Not now"))
-            guard prompt.runModal() == .alertFirstButtonReturn,
-                  selectedRecord?.id == record.id, canModifyRecording(id: record.id) else { return }
-        }
         #else
         let managed: String? = nil
         #endif
         let sessionId = record.id
         let cfg = configProvider()
-        let sttKey = cfg.sttEngine == .openAICompatibleSTT ? resolvedSTTAPIKey() : ""
+        let sttKey = !prefersManagedSpeech() && cfg.sttEngine == .openAICompatibleSTT ? resolvedSTTAPIKey() : ""
 
         sessionTransformTask?.cancel()
         isTransformingSession = true
@@ -956,6 +989,15 @@ extension ListenSessionCoordinator {
                 let files = try RecordingSegments.files(path: path, directory: SessionAudioRecorder.recordingsDirectoryURL())
                 self.managedImport = managed != nil
                 defer { if managed != nil { self.managedImport = false; self.onAICallCompleted?() } }
+                #if TALLY_OFFICIAL
+                if let managed {
+                    guard try await self.confirmFileTranscription(files, token: managed, replacing: true),
+                          self.selectedRecord?.id == record.id else {
+                        self.exportFeedback = L10n.tr("managed.later", default: "Not now")
+                        return
+                    }
+                }
+                #endif
                 var combined: [TranscriptEntry] = []
                 var offset: TimeInterval = 0
                 for file in files {

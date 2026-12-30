@@ -36,6 +36,7 @@ public sealed class NativeLlmClient
     #if TALLY_OFFICIAL
     private readonly MeetingCloudApi? _managed;
     private readonly string _tier = "tally-pro";
+    private readonly bool _requestedCloud;
     #else
     private static readonly HttpClient Providers = new(new HttpClientHandler { AllowAutoRedirect = false })
     { Timeout = TimeSpan.FromSeconds(90) };
@@ -48,9 +49,10 @@ public sealed class NativeLlmClient
     }
 
     #if TALLY_OFFICIAL
-    internal NativeLlmClient(ModelSpec fallback, string fallbackKey, MeetingCloudApi? managed, string tier) : this(fallback, fallbackKey)
+    internal NativeLlmClient(ModelSpec fallback, string fallbackKey, MeetingCloudApi? managed, string tier, bool requestedCloud = false) : this(fallback, fallbackKey)
     {
         _managed = managed;
+        _requestedCloud = requestedCloud;
         _tier = tier;
     }
     #endif
@@ -59,6 +61,8 @@ public sealed class NativeLlmClient
         Action<string>? update = null, bool allowFallback = true)
     {
         #if TALLY_OFFICIAL
+        if (_requestedCloud && _managed == null)
+            throw new InvalidOperationException(L10nService.Instance["managed.unavailable"]);
         if (_managed != null)
         {
             var emitted = false;
@@ -74,9 +78,10 @@ public sealed class NativeLlmClient
             {
                 var canRetry = ex is HttpRequestException { StatusCode: System.Net.HttpStatusCode.Forbidden
                     or System.Net.HttpStatusCode.TooManyRequests or System.Net.HttpStatusCode.ServiceUnavailable };
-                if (!allowFallback || !canRetry || emitted || !_managed.IsCurrent || (_model.Provider != "ollama" && string.IsNullOrEmpty(_apiKey)))
+                if (!allowFallback || !canRetry || emitted || !_managed.IsCurrent || _model.Provider != "ollama" ||
+                    !Uri.TryCreate(_model.BaseUrl, UriKind.Absolute, out var local) || !local.IsLoopback)
                     throw new InvalidOperationException(L10nService.Instance["managed.unavailable"], ex);
-                // Only definitive rejections can go to the user's configured fallback provider.
+                // Only a configured local Ollama instance may receive a rejected cloud request.
             }
         }
         #endif

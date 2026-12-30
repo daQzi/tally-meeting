@@ -49,6 +49,54 @@ struct ManagedGatewayTests {
         if status == 200 { #expect(account.user?.identifier == "updated") }
     }
 
+    @Test("Cloud transcription requires membership, explicit speech consent, quota and a matching route")
+    func speechAccess() throws {
+        let json = #"{"credits":{"can_ai":true,"can_stt":true,"monthly_remaining":99,"monthly_limit":300},"data":[{"id":"tally-stt-realtime","enabled":false},{"id":"tally-stt-offline","enabled":true,"credits_per_minute":3}]}"#
+        var catalog = try JSONDecoder().decode(MeetingCloudCatalog.self, from: Data(json.utf8))
+        let speechOnly = MeetingCloudConsent(stt: true)
+        let access = MeetingSpeechAccess(entitled: true, catalog: catalog)
+        #expect(access.canEnable)
+        #expect(!access.permits(.realtime, consent: speechOnly))
+        #expect(!access.permits(.file, consent: .init(ai: true)))
+        #expect(access.permits(.file, consent: speechOnly))
+        #expect(access.creditsPerMinute(.file) == 3)
+        #expect(access.creditsPerMinute(.realtime) == nil)
+        #expect(!MeetingSpeechAccess(entitled: false, catalog: catalog).canEnable)
+        #expect(!MeetingSpeechAccess(entitled: nil, catalog: catalog).canEnable)
+        #expect(!MeetingSpeechAccess(entitled: true, catalog: nil).canEnable)
+        catalog.credits.monthly_remaining = 0
+        #expect(!MeetingSpeechAccess(entitled: true, catalog: catalog).permits(.file, consent: speechOnly))
+    }
+
+    @Test("Product switches, free plans and provider changes affect only their own feature")
+    func providerConsent() throws {
+        let json = """
+        {"credits":{"can_ai":true,"can_stt":true,"monthly_remaining":45,"monthly_limit":300},"data":[
+          {"id":"tally-fast","enabled":true,"service_enabled":true,"provider_label":"Text","base_credits":3},
+          {"id":"tally-stt-offline","enabled":true,"service_enabled":false,"provider_label":"Disabled","credits_per_minute":9},
+          {"id":"tally-stt-realtime","enabled":true,"service_enabled":true,"provider_label":"Voice","credits_per_minute":4}]}
+        """
+        let decode: (String) throws -> MeetingCloudCatalog = { try JSONDecoder().decode(MeetingCloudCatalog.self, from: Data($0.utf8)) }
+        let catalog = try decode(json)
+        #expect(catalog.providers(speech: true) == ["Voice"])
+        #expect(catalog.providers(speech: false) == ["Text"])
+        let live = MeetingSpeechAccess(entitled: true, catalog: catalog)
+        #expect(live.available(.realtime) && !live.available(.file))
+        var saved = try JSONDecoder().decode(MeetingCloudConsent.self, from: Data(#"{"ai":true,"stt":true}"#.utf8))
+        #expect(saved.validated(for: catalog).stt == false)
+        saved.aiProviders = ["Text"]
+        saved.sttProviders = ["Voice"]
+        #expect(saved.validated(for: catalog) == saved)
+        let changed = try decode(json.replacingOccurrences(of: "Voice", with: "Another"))
+        #expect(!saved.validated(for: changed).stt && saved.validated(for: changed).ai)
+        let noRate = try decode(json.replacingOccurrences(of: "minute\":4", with: "minute\":0"))
+        #expect(!MeetingSpeechAccess(entitled: true, catalog: noRate).canEnable)
+        let free = try decode(json.replacingOccurrences(of: "enabled\":true,\"service", with: "enabled\":false,\"service"))
+        #expect(free.configured(speech: true) && !free.available("tally-stt-realtime"))
+        let disabled = try decode(json.replacingOccurrences(of: "service_enabled\":true", with: "service_enabled\":false"))
+        #expect(!disabled.configured(speech: true) && !disabled.configured(speech: false))
+    }
+
     @Test("Managed endpoints require an exact TLS origin, path and protocol")
     func exactOrigin() throws {
         let cloud = "https://cloud.example.test"

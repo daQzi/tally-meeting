@@ -17,7 +17,9 @@ public final class MeetingPermissionManager {
     private var pendingSpeechRequest: Task<Bool, Never>?
     private var pendingCalendarRequest: Task<Bool, Never>?
     private var isRelaunching: Bool = false
-    public private(set) var hasPromptedScreenRecording: Bool = false
+    private let screenPromptedKey = "meeting.screenPrompted"
+    var hasPromptedScreenRecording: Bool { UserDefaults.standard.bool(forKey: screenPromptedKey) }
+    private var pendingScreenRequest = false
 
     public init() {}
 
@@ -32,62 +34,31 @@ public final class MeetingPermissionManager {
         if hasScreenRecordingAccess() {
             return true
         }
-        let alreadyPrompted = hasPromptedScreenRecording
-        hasPromptedScreenRecording = true
-        let granted = CGRequestScreenCaptureAccess()
-        DiagnosticLogger.app.info("Meeting Screen Recording request returned granted=\(granted)")
-        if !granted && alreadyPrompted {
+        guard !pendingScreenRequest else { return false }
+        // One user action opens exactly one system surface. Returning to the app only rechecks.
+        pendingScreenRequest = true
+        defer { pendingScreenRequest = false }
+        if hasPromptedScreenRecording {
             openScreenRecordingPreferences()
+            return false
         }
-        return granted
+        UserDefaults.standard.set(true, forKey: screenPromptedKey)
+        return CGRequestScreenCaptureAccess()
+    }
+
+    func guideMicrophoneAccess() async {
+        if isMicrophoneDenied() { openMicrophonePreferences() }
+        else { _ = await requestMicrophoneAccess() }
+    }
+
+    func guideSpeechAccess() async {
+        if isSpeechRecognitionDenied() { openSpeechRecognitionPreferences() }
+        else { _ = await requestSpeechRecognitionAccess() }
     }
 
     public func openScreenRecordingPreferences() {
         guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") else { return }
         NSWorkspace.shared.open(url)
-    }
-
-    public func resetScreenCaptureTCC(openPreferencesAfter: Bool = true) -> Bool {
-        let bundleID = Bundle.main.bundleIdentifier ?? ""
-        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-")
-        guard !bundleID.isEmpty,
-              bundleID.contains("."),
-              bundleID.unicodeScalars.allSatisfy(allowed.contains) else {
-            return false
-        }
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
-        proc.arguments = ["reset", "ScreenCapture", bundleID]
-        proc.standardOutput = Pipe()
-        proc.standardError = Pipe()
-        var ok = false
-        do {
-            try proc.run()
-            proc.waitUntilExit()
-            ok = (proc.terminationStatus == 0)
-        } catch {
-            ok = false
-        }
-        hasPromptedScreenRecording = false
-        if openPreferencesAfter {
-            _ = requestScreenRecordingAccess()
-            openScreenRecordingPreferences()
-        }
-        return ok
-    }
-
-    public func requestPromptablePermissions(microphone: Bool, speech: Bool) async -> String? {
-        var deniedHints: [String] = []
-        let micOK = microphone ? await requestMicrophoneAccess() : true
-        if !micOK && isMicrophoneDenied() {
-            deniedHints.append("麦克风")
-        }
-        let speechOK = speech ? await requestSpeechRecognitionAccess() : true
-        if !speechOK && isSpeechRecognitionDenied() {
-            deniedHints.append("语音识别")
-        }
-        if deniedHints.isEmpty { return nil }
-        return "「\(deniedHints.joined(separator: "、"))」此前被拒绝，请点击对应胶囊前往系统设置开启。"
     }
 
     public static func buildRelaunchShellCommand(appPath: String, pid: Int32) -> String {

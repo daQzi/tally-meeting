@@ -36,12 +36,9 @@ struct MeetingAndQAHomeView: View {
     }
 
     private var sttEngineDisplayName: String {
-        if appState.usesManagedSTT { return "Tally Cloud" }
-        switch appState.persisted.listenConfig.sttEngine {
-        case .appleNative: return "Apple 原生"
-        case .localONNX: return "本机离线 ONNX"
-        case .openAICompatibleSTT: return "云端 Whisper"
-        }
+        if let coordinator = activeCoordinator, coordinator.isListening { return coordinator.activeEngineBadge }
+        if appState.usesManagedSTT { return L10n.tr("speech.cloud", default: "Tally Cloud") }
+        return appState.persisted.listenConfig.sttEngine.settingsTitle
     }
 
     private var aiProviderDisplayName: String {
@@ -93,7 +90,7 @@ struct MeetingAndQAHomeView: View {
         let micOK = appState.permissionManager.hasMicrophoneAccess()
         let speechOK = appState.permissionManager.hasSpeechRecognitionAccess()
         let config = appState.persisted.listenConfig
-        let needsSpeech = !appState.usesManagedSTT && config.requiresAppleSpeech
+        let needsSpeech = !appState.prefersManagedSpeech && config.requiresAppleSpeech
 
         var missing: [String] = []
         if config.requiresSystemAudio && !screenOK { missing.append("录屏与系统录音") }
@@ -108,12 +105,12 @@ struct MeetingAndQAHomeView: View {
                 Text("尚有 \(missing.count) 项听会所需权限未开启：\(missing.joined(separator: " · "))")
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(paper.ink)
-                Text("完成一次性授权后即可捕获系统会议声音与双轨分人转写，无需辅助功能权限。")
+                Text(L10n.tr("audio.guide", default: "Select the audio inputs you need. You can also continue without recording."))
                     .font(.system(size: 11))
                     .foregroundStyle(paper.secondary)
             }
             Spacer(minLength: 8)
-            Button("一键引导授权") {
+            Button(L10n.tr("record.permission", default: "Review recording permissions")) {
                 appState.openPermissionGuide()
             }
             .buttonStyle(DingPinButtonStyle(.primary, size: .compact, palette: palette))
@@ -327,7 +324,7 @@ struct MeetingAndQAHomeView: View {
                 )
             }
 
-            Text("后台安静采集系统声音与麦克风，结束自动产出结构化纪要、待办清单与 Obsidian Markdown。")
+            Text(L10n.tr("audio.guide", default: "Choose the audio inputs to record."))
                 .font(.system(size: 12.5))
                 .foregroundStyle(paper.secondary)
                 .lineSpacing(2)
@@ -336,23 +333,9 @@ struct MeetingAndQAHomeView: View {
             Rectangle().fill(paper.engraveDark).frame(height: 0.5)
 
             HStack {
-                Toggle(
-                    L10n.tr("record.mic", default: "同时采集麦克风"),
-                    isOn: Binding(
-                        get: { appState.persisted.listenConfig.micDualTrackEnabled },
-                        set: {
-                            appState.persisted.listenConfig.micDualTrackEnabled = $0
-                            activeCoordinator?.micEnabled = $0
-                            appState.schedulePersist()
-                        }
-                    )
-                )
-                .toggleStyle(.switch)
-                .disabled(activeCoordinator?.canStartRecording == false || appState.persisted.listenConfig.ambientNoAudioMode)
-                .controlSize(.small)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(paper.ink)
-                .tint(palette.homeSwitchAccent)
+                MeetingAudioSourcePicker(appState: appState)
+                    .controlSize(.small)
+                    .disabled(activeCoordinator?.canStartRecording == false || appState.persisted.listenConfig.ambientNoAudioMode)
                 Spacer()
             }
 

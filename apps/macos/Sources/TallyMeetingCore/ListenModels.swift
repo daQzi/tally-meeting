@@ -764,6 +764,7 @@ public struct ListenSettingsConfig: Codable, Sendable, Equatable {
     public var preferredProvider: ReasoningProviderKind
     public var speechLocaleIdentifier: String
     public var micDualTrackEnabled: Bool
+    private var microphoneOnly = false
     public var autoAnswerEnabled: Bool
     public var silenceTailMs: Int
     public var autoAnswerCooldownSeconds: Double
@@ -948,6 +949,8 @@ public struct ListenSettingsConfig: Codable, Sendable, Equatable {
         preferredProvider = try c.decodeIfPresent(ReasoningProviderKind.self, forKey: .preferredProvider) ?? .openAICompatible
         speechLocaleIdentifier = try c.decodeIfPresent(String.self, forKey: .speechLocaleIdentifier) ?? "zh-CN"
         micDualTrackEnabled = try c.decodeIfPresent(Bool.self, forKey: .micDualTrackEnabled) ?? false
+        microphoneOnly = try c.decodeIfPresent(Bool.self, forKey: .microphoneOnly) ?? false
+        if microphoneOnly { micDualTrackEnabled = true }
         autoAnswerEnabled = try c.decodeIfPresent(Bool.self, forKey: .autoAnswerEnabled) ?? false
         silenceTailMs = max(1000, min(8000, try c.decodeIfPresent(Int.self, forKey: .silenceTailMs) ?? 2500))
         autoAnswerCooldownSeconds = max(5.0, min(60.0, try c.decodeIfPresent(Double.self, forKey: .autoAnswerCooldownSeconds) ?? 15.0))
@@ -1091,13 +1094,24 @@ public enum TranscriptSpeaker: String, Codable, Sendable {
     }
 }
 
-/// 单条实时转写记录
-public extension ListenSettingsConfig {
-    var requiresSystemAudio: Bool { !ambientNoAudioMode }
-    var requiresMicrophone: Bool { requiresSystemAudio && micDualTrackEnabled }
-    var requiresAppleSpeech: Bool { requiresSystemAudio && sttEngine == .appleNative }
+public enum MeetingAudioSource: String, CaseIterable, Sendable {
+    case microphone, system, both
 }
 
+public extension ListenSettingsConfig {
+    var audioSource: MeetingAudioSource {
+        get { microphoneOnly ? .microphone : micDualTrackEnabled ? .both : .system }
+        set {
+            microphoneOnly = newValue == .microphone
+            micDualTrackEnabled = newValue != .system
+        }
+    }
+    var requiresSystemAudio: Bool { !ambientNoAudioMode && audioSource != .microphone }
+    var requiresMicrophone: Bool { !ambientNoAudioMode && audioSource != .system }
+    var requiresAppleSpeech: Bool { !ambientNoAudioMode && sttEngine == .appleNative }
+}
+
+/// 单条实时转写记录
 public struct TranscriptEntry: Codable, Sendable, Equatable, Identifiable {
     public let id: UUID
     public let timestamp: Date

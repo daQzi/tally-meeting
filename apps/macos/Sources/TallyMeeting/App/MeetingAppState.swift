@@ -22,6 +22,7 @@ public struct PersistedMeetingState: Codable, Sendable, Equatable {
     public var calendarSyncEnabled: Bool = false
     public var selectedCalendarIDs: [String] = []
     public var launchAtLogin: Bool = false
+    public var audioSetupReviewed = false
 
     public init() {}
 
@@ -41,6 +42,7 @@ public struct PersistedMeetingState: Codable, Sendable, Equatable {
         detectionShortcut = try c.decodeIfPresent(Bool.self, forKey: .detectionShortcut) ?? false
         calendarSyncEnabled = try c.decodeIfPresent(Bool.self, forKey: .calendarSyncEnabled) ?? false
         selectedCalendarIDs = try c.decodeIfPresent([String].self, forKey: .selectedCalendarIDs) ?? []
+        audioSetupReviewed = try c.decodeIfPresent(Bool.self, forKey: .audioSetupReviewed) ?? false
         launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? false
     }
 }
@@ -71,6 +73,16 @@ public enum MeetingMainSection: String, CaseIterable, Identifiable {
         case .followUps: return "checklist"
         case .insights: return "chart.bar.doc.horizontal"
         case .settings: return "gearshape"
+        }
+    }
+}
+
+extension ListenSTTEngineKind {
+    var settingsTitle: String {
+        switch self {
+        case .appleNative: L10n.tr("speech.apple", default: "Apple Speech")
+        case .localONNX: L10n.tr("speech.local", default: "On device")
+        case .openAICompatibleSTT: L10n.tr("speech.whisper", default: "Whisper · Your API key")
         }
     }
 }
@@ -171,32 +183,63 @@ public final class MeetingAppState {
     var meetingExpires: String { String(activeMembership?.expires_at?.prefix(10) ?? "") }
     public var hasMeetingCloudProAccess: Bool { activeMembership?.ai == true || activeMembership?.stt == true }
 
-    var managedAccountID: String? {
-        guard !requiresLogin, !cloudAccount.isOfflineGraceMode,
+    // Keep the signed-in user's preference revocable offline, without permitting cloud access.
+    private var managedPreferenceID: String? {
+        guard !requiresLogin,
               let id = cloudAccount.user?.id, !id.isEmpty, cloudAccount.config.cloudURL == MeetingCloudTransport.cloud,
               MeetingCloudEndpoint.origin(cloudAccount.config.cloudURL) != nil else { return nil }
         return cloudAccount.config.cloudURL + "#" + id
     }
+    var managedAccountID: String? { cloudAccount.isOfflineGraceMode ? nil : managedPreferenceID }
     private var catalogOwner: String?
     private(set) var lastManagedCharge: Int?
     private var catalogSnapshot: MeetingCloudCatalog?
     private var catalogGeneration = 0
     var managedCatalog: MeetingCloudCatalog? { catalogOwner == managedAccountID ? catalogSnapshot : nil }
     var managedConsent: MeetingCloudConsent {
-        guard let id = managedAccountID else { return .init() }
+        guard let id = managedPreferenceID else { return .init() }
         return persisted.managedConsent[id] ?? .init()
     }
-    var canUseManagedSTT: Bool { activeMembership?.stt == true && managedCatalog?.available("tally-stt-realtime") == true }
-    var usesManagedSTT: Bool { managedConsent.stt && canUseManagedSTT }
+    // A changed service provider suspends delivery until the user reviews the recipient.
+    // Keep the preference so a stale grant cannot activate an unrelated personal endpoint.
+    var validCloudConsent: MeetingCloudConsent {
+        guard let catalog = managedCatalog else { return .init() }
+        return managedConsent.validated(for: catalog)
+    }
+    var speechAccess: MeetingSpeechAccess {
+        MeetingSpeechAccess(entitled: activeMembership?.stt, catalog: managedCatalog)
+    }
+    var prefersManagedAI: Bool {
+        guard let owner = managedPreferenceID else { return false }
+        return persisted.managedConsent[owner]?.ai == true
+    }
+
+    var prefersManagedSpeech: Bool {
+        guard let owner = managedPreferenceID else { return false }
+        return persisted.managedConsent[owner]?.stt == true
+    }
+    var canUseManagedSTT: Bool { speechAccess.available(.realtime) }
+    var usesManagedSTT: Bool { speechAccess.permits(.realtime, consent: validCloudConsent) }
+
+    func enableManagedSpeech(for owner: String) {
+        guard owner == managedAccountID, speechAccess.canEnable else { return }
+        setManagedConsent(.init(ai: managedConsent.ai, stt: true))
+    }
+
     var canUseManagedAI: Bool {
         activeMembership?.ai == true && (managedCatalog?.available("tally-fast") == true || managedCatalog?.available("tally-pro") == true)
     }
-    var usesManagedAI: Bool { managedConsent.ai && canUseManagedAI }
+    var usesManagedAI: Bool { validCloudConsent.ai && canUseManagedAI }
 
     func setManagedConsent(_ value: MeetingCloudConsent) {
-        guard let id = managedAccountID else { return }
+        guard let id = managedPreferenceID else { return }
         let previous = managedConsent
-        persisted.managedConsent[id] = value
+        guard !value.stt || previous.stt || speechAccess.canEnable,
+              !value.ai || previous.ai || canUseManagedAI else { return }
+        var grant = value
+        if value.ai { grant.aiProviders = previous.ai ? previous.aiProviders : managedCatalog?.providers(speech: false) }
+        if value.stt { grant.sttProviders = previous.stt ? previous.sttProviders : managedCatalog?.providers(speech: true) }
+        persisted.managedConsent[id] = grant
         if previous.ai && !value.ai { standaloneListenCoordinator?.revokeManagedAI() }
         if previous.stt && !value.stt { standaloneListenCoordinator?.revokeManagedSpeech() }
         persistNow()
@@ -223,27 +266,49 @@ public final class MeetingAppState {
             if membership?.ai == true && !plan.ai { standaloneListenCoordinator?.revokeManagedAI() }
             if membership?.stt == true && !plan.stt { standaloneListenCoordinator?.revokeManagedSpeech() }
             membership = plan
-            guard plan.ai || plan.stt else { catalogSnapshot = nil; return }
             let catalog = try await MeetingCloudTransport.fetchCatalog(token: token)
             guard generation == catalogGeneration, owner == managedAccountID else { return }
+            let old = managedConsent
+            let current = old.validated(for: catalog)
             catalogSnapshot = catalog
+            if old.ai && (!current.ai || !canUseManagedAI) { standaloneListenCoordinator?.revokeManagedAI() }
+            if old.stt && !usesManagedSTT { standaloneListenCoordinator?.revokeManagedSpeech() }
         } catch {
             guard generation == catalogGeneration, !Task.isCancelled else { return }
             catalogSnapshot = nil
+            if managedConsent.ai { standaloneListenCoordinator?.revokeManagedAI() }
+            if managedConsent.stt { standaloneListenCoordinator?.revokeManagedSpeech() }
         }
     }
 
     private func managedToken(for model: String) -> String? {
-        let granted = model.hasPrefix("tally-stt-") ? (activeMembership?.stt == true && managedConsent.stt)
-                                                     : (activeMembership?.ai == true && managedConsent.ai)
-        guard granted, managedCatalog?.available(model) == true else { return nil }
+        if model.hasPrefix("tally-stt-") {
+            guard let route = MeetingSpeechAccess.Route(rawValue: model),
+                  speechAccess.permits(route, consent: validCloudConsent) else { return nil }
+        } else {
+            guard activeMembership?.ai == true, validCloudConsent.ai, managedCatalog?.available(model) == true else { return nil }
+        }
         let token = cloudAccount.currentAccessTokenSnapshot()
         return token.isEmpty ? nil : token
     }
     #else
+    var prefersManagedSpeech: Bool { false }
     var usesManagedSTT: Bool { false }
     var usesManagedAI: Bool { false }
     #endif
+
+    func selectPersonalSpeechEngine(_ engine: ListenSTTEngineKind) {
+        persisted.listenConfig.sttEngine = engine
+        #if TALLY_OFFICIAL
+        if let owner = managedPreferenceID, prefersManagedSpeech {
+            persisted.managedConsent[owner]?.stt = false
+            standaloneListenCoordinator?.revokeManagedSpeech()
+            persistNow()
+            return
+        }
+        #endif
+        schedulePersist()
+    }
 
     public var isMeetingSummaryActive: Bool {
         isListenActive && standaloneListenCoordinator?.activeMode.id != "interview"
@@ -360,7 +425,7 @@ public final class MeetingAppState {
         let config = persisted.listenConfig
         if config.requiresSystemAudio && !permissionManager.hasScreenRecordingAccess() { return true }
         if config.requiresMicrophone && !permissionManager.hasMicrophoneAccess() { return true }
-        if !usesManagedSTT && config.requiresAppleSpeech && !permissionManager.hasSpeechRecognitionAccess() { return true }
+        if !prefersManagedSpeech && config.requiresAppleSpeech && !permissionManager.hasSpeechRecognitionAccess() { return true }
         return false
     }
 
@@ -370,9 +435,24 @@ public final class MeetingAppState {
             hasCheckedStartupPermissions = false
             return
         }
-        guard !hasCheckedStartupPermissions else { return }
+        guard NSApp.isActive, !hasCheckedStartupPermissions else { return }
         hasCheckedStartupPermissions = true
+        guard !persisted.audioSetupReviewed, !persisted.listenConfig.ambientNoAudioMode, !isListenActive else { return }
         if hasMissingCorePermissions { openPermissionGuide() }
+        else { finishPermissionGuide() }
+    }
+
+    func finishPermissionGuide() {
+        guard !requiresLogin else { return }
+        persisted.audioSetupReviewed = true
+        schedulePersist()
+    }
+
+    func selectAudioSource(_ source: MeetingAudioSource) {
+        guard standaloneListenCoordinator?.canStartRecording != false else { return }
+        persisted.listenConfig.audioSource = source
+        standaloneListenCoordinator?.micEnabled = persisted.listenConfig.requiresMicrophone
+        schedulePersist()
     }
 
     public func openPermissionGuide() {
@@ -381,6 +461,9 @@ public final class MeetingAppState {
     }
 
     public func relaunchApplication() throws {
+        guard standaloneListenCoordinator?.canStartRecording != false else { return }
+        finishPermissionGuide()
+        persistNow()
         try permissionManager.relaunchApp()
         isShowingPermissionGuide = false
         shutdown()
@@ -412,6 +495,9 @@ public final class MeetingAppState {
             }
         )
         #if TALLY_OFFICIAL
+        coord.prefersManagedAI = { [weak self] in self?.prefersManagedAI == true }
+        coord.prefersManagedSpeech = { [weak self] in self?.prefersManagedSpeech == true }
+        coord.fileSpeechPrice = { [weak self] in self?.speechAccess.creditsPerMinute(.file) }
         coord.managedTokenProvider = { [weak self] model in self?.managedToken(for: model) }
         coord.onManagedUsage = { [weak self] remaining, warning in
             guard let self, let owner = self.managedAccountID, self.catalogOwner == owner else { return }
@@ -429,7 +515,7 @@ public final class MeetingAppState {
                 self.onShowMainWindow?(.meetingAndQA, nil)
                 return false
             }
-            if self.persisted.listenConfig.requiresSystemAudio && !self.permissionManager.hasScreenRecordingAccess() {
+            if self.hasMissingCorePermissions {
                 self.onShowMainWindow?(.meetingAndQA, nil)
                 self.openPermissionGuide()
                 return false
@@ -571,10 +657,13 @@ public final class MeetingAppState {
             managed.preferredProvider = .openAICompatible
             managed.openAIBaseURL = cloudAccount.managedAIBaseURL
             managed.openAIModel = model
+            managed.useTallyCloudManagedAI = true
+            managed.fallbackProviderEnabled = false
             let result = await reasoningRouter.testConnection(config: managed, apiKey: token)
             await refreshManagedCatalog()
             return result
         }
+        if prefersManagedAI { return (false, L10n.tr("managed.unavailable", default: "Cloud service unavailable")) }
         #endif
         let key = cfg.resolvedOpenAIAPIKey(for: cfg.aiProviderPresetID)
         return await reasoningRouter.testConnection(config: cfg, apiKey: key)

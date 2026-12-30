@@ -8,25 +8,41 @@ using System.Text.Json;
 namespace DingPin.Windows.Meeting.Services;
 
 internal sealed record MeetingCredits(long Remaining, long Limit, bool DailyWarning,
-    int RealtimeRate, int OfflineRate, int FastPrice, int ProPrice)
+    int RealtimeRate, int OfflineRate, int FastPrice, int ProPrice,
+    bool SpeechConfigured, bool AiConfigured, string[] SpeechProviders, string[] AiProviders)
 {
+    internal bool CanUseLive => Remaining > 0 && RealtimeRate > 0;
+    internal bool CanUseFile => Remaining > 0 && OfflineRate > 0;
+    internal bool CanUseAi => Remaining > 0 && (FastPrice > 0 || ProPrice > 0);
+
     public static MeetingCredits Parse(JsonElement root)
     {
         var credits = root.GetProperty("credits");
         var rates = new Dictionary<string, int>();
+        var speechProviders = new SortedSet<string>(StringComparer.Ordinal);
+        var aiProviders = new SortedSet<string>(StringComparer.Ordinal);
+        bool speechConfigured = false, aiConfigured = false;
         foreach (var model in root.GetProperty("data").EnumerateArray())
         {
             var id = model.GetProperty("id").GetString();
-            if (id == null || !model.GetProperty("enabled").GetBoolean()) continue;
+            if (id == null) continue;
+            var enabled = model.GetProperty("enabled").GetBoolean();
+            var service = model.TryGetProperty("service_enabled", out var flag) ? flag.GetBoolean() : enabled;
+            if (!service) continue;
             var stt = id.StartsWith("tally-stt-", StringComparison.Ordinal);
-            if (!credits.GetProperty(stt ? "can_stt" : "can_ai").GetBoolean()) continue;
+            if (stt) speechConfigured = true;
+            else aiConfigured = true;
+            if (!enabled || !credits.GetProperty(stt ? "can_stt" : "can_ai").GetBoolean()) continue;
+            if (model.TryGetProperty("provider_label", out var provider) && provider.GetString() is { Length: > 0 } label)
+                (stt ? speechProviders : aiProviders).Add(label);
             if (model.TryGetProperty(stt ? "credits_per_minute" : "base_credits", out var rate))
                 rates[id] = rate.GetInt32();
         }
         return new(credits.GetProperty("monthly_remaining").GetInt64(), credits.GetProperty("monthly_limit").GetInt64(),
             credits.TryGetProperty("daily_warning", out var warning) && warning.ValueKind == JsonValueKind.True,
             rates.GetValueOrDefault("tally-stt-realtime"), rates.GetValueOrDefault("tally-stt-offline"),
-            rates.GetValueOrDefault("tally-fast"), rates.GetValueOrDefault("tally-pro"));
+            rates.GetValueOrDefault("tally-fast"), rates.GetValueOrDefault("tally-pro"),
+            speechConfigured, aiConfigured, speechProviders.ToArray(), aiProviders.ToArray());
     }
 }
 

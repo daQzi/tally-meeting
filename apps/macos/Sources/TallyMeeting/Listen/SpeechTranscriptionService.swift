@@ -211,6 +211,7 @@ public final class SpeechTranscriptionService: @unchecked Sendable {
         config: ListenSettingsConfig,
         apiKey: String,
         managedToken: String? = nil,
+        preferManagedSpeech: Bool = false,
         enableMicrophone: Bool,
         contextualStrings: [String]
     ) async throws {
@@ -271,6 +272,11 @@ public final class SpeechTranscriptionService: @unchecked Sendable {
             emitStatus("Tally Cloud")
             return
         }
+        if preferManagedSpeech {
+            // No usable live route. Never send audio to a previously configured personal endpoint.
+            await switchToLocal(config: config)
+            return
+        }
         #endif
 
         // 1. 本地 ONNX 语音大模型（按需下载的 sherpa-onnx 离线热进程，永久免 Key）
@@ -291,10 +297,10 @@ public final class SpeechTranscriptionService: @unchecked Sendable {
                     emitStatus("本地 ONNX（\(bundle.preset.shortName)）")
                     return
                 } catch {
-                    emitError("本地 ONNX 启动失败（\(error.localizedDescription)），已自动切回 Apple 原生识别。")
+                    throw error
                 }
             } else {
-                emitError("尚未安装本地 ONNX 模型「\(selectedPreset.name)」，已自动切回 Apple 原生识别，请在「设置 → 语音与会议」一键下载安装。")
+                throw ReasoningRouterError.providerUnavailable(L10n.tr("speech.installLocalHint", default: "Install a local model first."))
             }
         }
 
@@ -324,7 +330,7 @@ public final class SpeechTranscriptionService: @unchecked Sendable {
                 emitStatus("云端高精度识别（\(config.sttModel)）")
                 return
             } else {
-                emitError("未填写云端语音接口 Key，已自动切回 Apple 原生语音识别。")
+                throw ReasoningRouterError.providerUnavailable(L10n.tr("speech.engineHint", default: "Configure a personal speech endpoint and key."))
             }
         }
 

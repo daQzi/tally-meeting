@@ -142,132 +142,68 @@ public final class AudioLevelTestMonitor {
     public private(set) var systemAudioLevel: Float = 0.0
     public private(set) var statusMessage: String?
 
-    private var engine: AVAudioEngine?
-    private var pulseTask: Task<Void, Never>?
-    private var pendingAuthTask: Task<Void, Never>?
+    private var test: Task<Void, Never>?
+    private var generation = 0
 
     public init() {}
 
-    public func toggleTest(preferredMicUID: String) {
-        if isTesting || pendingAuthTask != nil {
-            stop()
-        } else {
-            start(preferredMicUID: preferredMicUID)
-        }
-    }
-
-    public func start(preferredMicUID: String) {
+    /// This short-lived tap has no recorder, transcriber or network destination.
+    func start(config: ListenSettingsConfig, permissions: MeetingPermissionManager) {
         stop()
-        statusMessage = nil
-
-        let authStatus = AVCaptureDevice.authorizationStatus(for: .audio)
-        switch authStatus {
-        case .authorized:
-            startCaptureEngine(preferredMicUID: preferredMicUID)
-        case .notDetermined:
-            statusMessage = "正在请求麦克风权限…"
-            pendingAuthTask = Task { @MainActor [weak self] in
-                let granted = await Self.requestMicrophoneAccessNonisolated()
-                guard let self, self.pendingAuthTask != nil else { return }
-                self.pendingAuthTask = nil
-                if granted {
-                    self.statusMessage = nil
-                    self.startCaptureEngine(preferredMicUID: preferredMicUID)
-                } else {
-                    self.statusMessage = "未授予麦克风权限，请在系统设置 → 隐私与安全性 → 麦克风中开启 Tally"
-                }
-            }
-        case .denied, .restricted:
-            statusMessage = "未授予麦克风权限，请在系统设置 → 隐私与安全性 → 麦克风中开启 Tally"
-        @unknown default:
-            statusMessage = "麦克风权限状态不可用"
-        }
-    }
-
-    private func startCaptureEngine(preferredMicUID: String) {
-        let engine = AVAudioEngine()
-        let inputNode = engine.inputNode
-        if let customID = AudioDeviceCatalog.deviceID(forUID: preferredMicUID),
-           let audioUnit = inputNode.audioUnit {
-            var mutableID = customID
-            _ = AudioUnitSetProperty(
-                audioUnit,
-                kAudioOutputUnitProperty_CurrentDevice,
-                kAudioUnitScope_Global,
-                0,
-                &mutableID,
-                UInt32(MemoryLayout<AudioDeviceID>.size)
-            )
-        }
-
-        let format = inputNode.outputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else {
-            statusMessage = "未检测到可用麦克风输入"
+        guard !config.ambientNoAudioMode else { return }
+        guard (!config.requiresMicrophone || permissions.hasMicrophoneAccess()),
+              (!config.requiresSystemAudio || permissions.hasScreenRecordingAccess()) else {
+            statusMessage = L10n.tr("record.permission", default: "Check audio permissions")
             return
         }
-
-        Self.installLevelTap(on: inputNode, format: format, monitor: self)
-
-        do {
-            engine.prepare()
-            try engine.start()
-            self.engine = engine
-            self.isTesting = true
-            NSSound.beep()
-            pulseTask = Task { @MainActor [weak self] in
-                var phase: Float = 0
-                while let self, !Task.isCancelled, self.isTesting {
-                    phase += 0.35
-                    let pulse = max(0.08, 0.28 + 0.22 * sin(phase))
-                    self.systemAudioLevel = pulse
-                    try? await Task.sleep(for: .milliseconds(90))
-                }
+        let capture = ListenAudioCaptureService()
+        let id = generation
+        capture.onMicPCM = { [weak self] chunk in
+            let level = min(1, chunk.rms * 11)
+            Task { @MainActor [weak self] in
+                guard self?.generation == id else { return }
+                self?.inputLevel = level
             }
-        } catch {
-            inputNode.removeTap(onBus: 0)
-            statusMessage = "测试启动失败：\(error.localizedDescription)"
         }
-    }
-
-    private nonisolated static func requestMicrophoneAccessNonisolated() async -> Bool {
-        await AVCaptureDevice.requestAccess(for: .audio)
-    }
-
-    private nonisolated static func installLevelTap(
-        on inputNode: AVAudioInputNode,
-        format: AVAudioFormat,
-        monitor: AudioLevelTestMonitor
-    ) {
-        inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak monitor] buffer, _ in
-            guard let ptr = buffer.floatChannelData?[0] else { return }
-            let count = Int(buffer.frameLength)
-            guard count > 0 else { return }
-            var sum: Float = 0
-            for i in 0..<count {
-                let s = ptr[i]
-                sum += s * s
+        capture.onWindowPCM = { [weak self] chunk in
+            let level = min(1, chunk.rms * 11)
+            Task { @MainActor [weak self] in
+                guard self?.generation == id else { return }
+                self?.systemAudioLevel = level
             }
-            let rms = sqrt(sum / Float(count))
-            let scaled = min(1.0, max(0.0, rms * 11.0))
-            Task { @MainActor [weak monitor] in
-                guard let monitor, monitor.isTesting else { return }
-                monitor.inputLevel = scaled
+        }
+        isTesting = true
+        test = Task { @MainActor [weak self] in
+            var failure: String?
+            do {
+                try Task.checkCancellation()
+                if config.requiresSystemAudio {
+                    try await capture.startWindowAudioCapture(bundleID: "", pid: nil, displayID: nil, standalone: true)
+                }
+                try Task.checkCancellation()
+                if config.requiresMicrophone {
+                    try capture.startMicrophoneCapture(preferredDeviceUID: config.preferredMicDeviceUID)
+                }
+                try await Task.sleep(for: .seconds(5))
+            } catch is CancellationError {
+                // Leaving the pane or switching sources stops the test without starting a recording.
+            } catch {
+                failure = error.localizedDescription
             }
+            await capture.stopAll()
+            guard let self, self.generation == id else { return }
+            self.stop()
+            self.statusMessage = failure
         }
     }
 
     public func stop() {
-        pendingAuthTask?.cancel()
-        pendingAuthTask = nil
-        pulseTask?.cancel()
-        pulseTask = nil
-        if let engine {
-            engine.inputNode.removeTap(onBus: 0)
-            engine.stop()
-        }
-        engine = nil
+        generation &+= 1
+        test?.cancel()
+        test = nil
         isTesting = false
-        inputLevel = 0.0
-        systemAudioLevel = 0.0
+        inputLevel = 0
+        systemAudioLevel = 0
+        statusMessage = nil
     }
 }

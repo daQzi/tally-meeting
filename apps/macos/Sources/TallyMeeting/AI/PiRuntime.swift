@@ -41,6 +41,9 @@ enum PiRuntime {
         native: @Sendable (FusedCopilotPrompt) async throws -> String,
         emit: Emit
     ) async throws {
+        if config.useTallyCloudManagedAI && apiKey.isEmpty {
+            throw ReasoningRouterError.providerUnavailable(L10n.tr("managed.unavailable", default: "Cloud service unavailable"))
+        }
         let provider: String
         let model: String
         let base: String
