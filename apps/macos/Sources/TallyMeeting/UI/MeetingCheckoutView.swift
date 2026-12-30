@@ -191,11 +191,10 @@ struct MeetingCheckoutView: View {
                 } else if price == .ineligible {
                     Text(text("ineligible")).font(.callout).foregroundStyle(.secondary)
                 }
-                HStack {
+                VStack(alignment: .leading, spacing: 10) {
                     Picker(text("method"), selection: Binding(get: { store.method }, set: { store.changeMethod($0) })) {
                         ForEach(offer.methods, id: \.self) { Text(text($0)).tag($0) }
-                    }.labelsHidden().frame(maxWidth: 170)
-                    Spacer(minLength: 8)
+                    }.frame(maxWidth: .infinity)
                     let action = price.quote != nil ? "upgrade" : (app.hasMeetingCloudProAccess ? "renew" : "buy")
                     Button("\(text(action)) · \(money(price.quote?.amount_minor ?? offer.amount_minor))") {
                         Task { await store.submit(app) }
@@ -206,11 +205,11 @@ struct MeetingCheckoutView: View {
     }
 
     private func pending(_ order: MeetingCheckout.Order) -> some View {
-        HStack(spacing: 14) {
+        VStack(spacing: 12) {
             let qr = order.qrPayload.flatMap(qrImage)
             if let qr {
                 Image(nsImage: qr).interpolation(.none).resizable().frame(width: 150, height: 150)
-                    .padding(10).background(Color.white)
+                    .padding(10).background(Color.white).frame(maxWidth: .infinity)
             }
             VStack(alignment: .leading, spacing: 8) {
                 Text("\(order.plan_id == "meeting_pro" ? "Meeting Pro" : "Tally Pro") · \(text(order.payment_method ?? "method")) · \(money(order.amount_minor))")
@@ -219,14 +218,20 @@ struct MeetingCheckoutView: View {
                 if let url = order.checkoutURL {
                     Link(text("open"), destination: url)
                 } else if qr == nil { Text(text("invalid")) }
-                HStack {
-                    Button(text("verify")) { Task { await store.check(app) } }
-                        .buttonStyle(DingPinButtonStyle(.primary, size: .compact, palette: palette))
-                    Button(text("back")) { store.reset(); Task { await store.load(app) } }
-                        .buttonStyle(DingPinButtonStyle(.secondary, size: .compact, palette: palette))
+                ViewThatFits(in: .horizontal) {
+                    HStack { paymentActions }.fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .leading) { paymentActions }
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private var paymentActions: some View {
+        Button(text("verify")) { Task { await store.check(app) } }
+            .buttonStyle(DingPinButtonStyle(.primary, size: .compact, palette: palette))
+        Button(text("back")) { store.reset(); Task { await store.load(app) } }
+            .buttonStyle(DingPinButtonStyle(.secondary, size: .compact, palette: palette))
     }
 
     private func qrImage(_ payload: String) -> NSImage? {

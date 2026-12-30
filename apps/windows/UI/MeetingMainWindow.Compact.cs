@@ -45,7 +45,16 @@ public partial class MeetingMainWindow
 
     private void SetCompactSection(string section)
     {
+        SettingsBack.Tag = section == "account" && _section is "ai" or "speech" ? _section : "settings";
         _section = section;
+#if TALLY_OFFICIAL
+        if (section is "ai" or "speech")
+        {
+            if (section == "ai") CloudAiChoice.IsChecked = true;
+            else CloudSpeechChoice.IsChecked = true;
+            RefreshSourceTabs();
+        }
+#endif
         var library = section is "history" or "tasks" or "insights" or "library";
         FluidAttachedProps.SetIsActive(NavListenBtn, section == "listen");
         FluidAttachedProps.SetIsActive(NavLibraryBtn, library);
@@ -56,6 +65,26 @@ public partial class MeetingMainWindow
         RemindersCard.Visibility = VisibleWhen(section == "reminders");
         MicrophoneSettings.Visibility = GeneralCard.Visibility = VisibleWhen(section == "general");
         AdvancedCard.Visibility = VisibleWhen(section == "advanced");
+        var settingsTitle = section switch
+        {
+            "speech" => "compact.audio",
+            "ai" => "compact.ai",
+            "account" => "compact.account",
+            "reminders" => "compact.reminders",
+            "general" => "compact.general",
+            "advanced" => "compact.advanced",
+            _ => null
+        };
+        SettingsBack.Visibility = VisibleWhen(settingsTitle != null);
+        if (settingsTitle != null)
+        {
+            SettingsPageTitle.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding($"[{settingsTitle}]")
+            {
+                Source = L10nService.Instance
+            });
+        }
+        if (section == "speech") SpeechPanel.ScrollToTop();
+        if (section == "ai") AiPanel.ScrollToTop();
 #if TALLY_OFFICIAL
         AccountCard.Visibility = VisibleWhen(section == "account");
 #endif
@@ -67,7 +96,7 @@ public partial class MeetingMainWindow
 
     private void ResizeWorkspace()
     {
-        var expand = RequiresLogin || _section is "history" or "tasks" or "insights" or "account" or "speech" or "ai";
+        var expand = RequiresLogin || _section is "history" or "tasks" or "insights";
         if (expand == _compactBounds.HasValue) return;
         if (expand)
         {

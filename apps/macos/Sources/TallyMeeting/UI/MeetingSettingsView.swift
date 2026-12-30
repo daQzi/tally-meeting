@@ -9,13 +9,15 @@ struct MeetingSettingsView: View {
     let palette: PrismPalette
     @Environment(\.colorScheme) private var colorScheme
 
+    @State private var planOrigin: MeetingSettingsSection?
+    @State private var showingCloud = true
     @State private var isTestingAI = false
     @State private var usageExpanded = false
     #if TALLY_OFFICIAL
     @State private var speechConfirmationOwner: String?
     @State private var aiConfirmationOwner: String?
     @State private var requestedProviders: [String] = []
-    @State private var isCheckingSpeech = false
+    @State private var checkingCloud = false
     #endif
     @State private var connectionResult: (ok: Bool, message: String)?
     @State private var inputDevices: [AudioDeviceInfo] = []
@@ -45,7 +47,10 @@ struct MeetingSettingsView: View {
     var body: some View {
         VStack(spacing: 0) {
             if appState.selectedSettingsSection != .root {
-                Button { appState.selectedSettingsSection = .root } label: {
+                Button {
+                    appState.selectedSettingsSection = appState.selectedSettingsSection == .generalAndAccount ? planOrigin ?? .root : .root
+                    planOrigin = nil
+                } label: {
                     Label(appState.selectedSettingsSection.title, systemImage: "chevron.left")
                         .font(.system(size: 14, weight: .semibold))
                 }.buttonStyle(.plain).frame(maxWidth: .infinity, alignment: .leading).padding(14)
@@ -68,13 +73,17 @@ struct MeetingSettingsView: View {
                     }
                 }
                 .padding(14)
-                .frame(maxWidth: 860, alignment: .leading)
+                .frame(maxWidth: 540, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .center)
             }
             .id(appState.selectedSettingsSection)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(paper.plateTop)
+        .onChange(of: appState.selectedSettingsSection) { _, page in
+            showingCloud = true
+            if page != .generalAndAccount { planOrigin = nil }
+        }
         #if TALLY_OFFICIAL
         .alert(L10n.tr("speech.enableCloud", default: "Enable Tally Cloud"), isPresented: Binding(
             get: { speechConfirmationOwner != nil },
@@ -160,17 +169,26 @@ struct MeetingSettingsView: View {
             .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(paper.engraveDark, lineWidth: 0.6))
     }
 
+    private func providerName(_ provider: ReasoningProviderKind) -> String {
+        switch provider {
+        case .openAICompatible: return "API Key"
+        case .appleIntelligence: return "Apple Intelligence"
+        case .ollama: return "Ollama"
+        case .localCLIAgent: return "CLI Agent"
+        }
+    }
+
     private func indexDetail(_ section: MeetingSettingsSection) -> String {
         switch section {
-        case .voiceAndMeeting: return appState.usesManagedSTT ? "Tally Cloud" : appState.persisted.listenConfig.sttEngine.settingsTitle
-        case .aiModel:
-            if appState.usesManagedAI { return "Tally Cloud" }
-            switch appState.persisted.listenConfig.preferredProvider {
-            case .openAICompatible: return "API Key"
-            case .appleIntelligence: return "Apple Intelligence"
-            case .ollama: return "Ollama"
-            case .localCLIAgent: return "CLI Agent"
+        case .voiceAndMeeting, .aiModel:
+            let speech = section == .voiceAndMeeting
+            #if TALLY_OFFICIAL
+            if speech ? appState.prefersManagedSpeech : appState.prefersManagedAI {
+                let active = speech ? (appState.validCloudConsent.stt && appState.speechAccess.canEnable) : appState.usesManagedAI
+                return active ? "Tally Cloud" : L10n.tr("cloud.pending", default: "Cloud paused")
             }
+            #endif
+            return speech ? appState.persisted.listenConfig.sttEngine.settingsTitle : providerName(appState.persisted.listenConfig.preferredProvider)
         #if TALLY_OFFICIAL
         case .generalAndAccount: return appState.cloudAccount.user?.displayName ?? ""
         #endif
@@ -200,6 +218,7 @@ struct MeetingSettingsView: View {
             VStack(alignment: .leading, spacing: 0) {
                 content()
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .background(paper.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -227,37 +246,41 @@ struct MeetingSettingsView: View {
     // MARK: - 1. AI 模型
 
     #if TALLY_OFFICIAL
+    private func cloudSource(speech: Bool) -> some View {
+        let saved = speech ? appState.prefersManagedSpeech : appState.prefersManagedAI
+        let approved = speech ? appState.validCloudConsent.stt : appState.validCloudConsent.ai
+        let current = indexDetail(speech ? .voiceAndMeeting : .aiModel)
+        return MeetingCloudSourceView(
+            palette: palette, speech: speech, option: appState.cloudOption(speech: speech), current: current,
+            requested: saved, needsReview: saved && !approved && appState.managedCatalog != nil,
+            checking: checkingCloud, showingCloud: $showingCloud,
+            setEnabled: { chooseCloud(speech: speech, enabled: $0) },
+            openPlans: {
+                planOrigin = appState.selectedSettingsSection
+                appState.selectedSettingsSection = .generalAndAccount
+            },
+            refresh: { Task { await refreshCloud() } }
+        ) {
+            if speech { speechCloudDetails } else { managedControls }
+        }
+        .task(id: appState.managedAccountID) { await refreshCloud() }
+    }
+
+    private func chooseCloud(speech: Bool, enabled: Bool) {
+        if !speech { connectionResult = nil }
+        guard enabled else {
+            if speech { appState.setManagedConsent(.init(ai: appState.managedConsent.ai)) }
+            else { appState.setManagedConsent(.init(stt: appState.managedConsent.stt)) }
+            return
+        }
+        guard appState.cloudOption(speech: speech) == .available, let owner = appState.managedAccountID else { return }
+        requestedProviders = appState.managedCatalog?.providers(speech: speech) ?? []
+        if speech { speechConfirmationOwner = owner } else { aiConfirmationOwner = owner }
+    }
+
     private var managedControls: some View {
         let catalog = appState.managedCatalog
-        let ai = appState.canUseManagedAI
-        let stt = appState.speechAccess.canEnable
         return VStack(alignment: .leading, spacing: 10) {
-            Text(L10n.tr("managed.notice", default: "Cloud use sends meeting data to Tally and its providers and costs credits."))
-                .font(.system(size: 12)).foregroundStyle(paper.secondary)
-            if let catalog, appState.managedConsent.validated(for: catalog) != appState.managedConsent {
-                Text(L10n.tr("managed.reviewProvider", default: "Provider changed. Turn this feature off and back on to review."))
-                    .foregroundStyle(paper.stateCaution)
-            }
-            HStack {
-                Toggle(L10n.tr("managed.ai", default: "Managed AI"), isOn: Binding(
-                    get: { appState.managedConsent.ai },
-                    set: { enabled in
-                        connectionResult = nil
-                        if enabled {
-                            requestedProviders = catalog?.providers(speech: false) ?? []
-                            aiConfirmationOwner = appState.managedAccountID
-                        } else { appState.setManagedConsent(.init(stt: appState.managedConsent.stt)) }
-                    }
-                )).disabled(!ai && !appState.managedConsent.ai)
-                Toggle(L10n.tr("managed.stt", default: "Managed transcription"), isOn: Binding(
-                    get: { appState.managedConsent.stt },
-                    set: { enabled in
-                        if enabled { chooseSpeech(.managed) }
-                        else { appState.setManagedConsent(.init(ai: appState.managedConsent.ai)) }
-                    }
-                )).disabled(!stt && !appState.managedConsent.stt)
-                Spacer()
-            }.toggleStyle(.switch).tint(palette.homeSwitchAccent)
             HStack {
                 if let balance = catalog?.credits {
                     Text("\(L10n.tr("managed.credits", default: "Credits left"))  \(balance.monthly_remaining) / \(balance.monthly_limit)")
@@ -265,20 +288,16 @@ struct MeetingSettingsView: View {
                         Text(L10n.tr("managed.warning", default: "High credit usage today")).foregroundStyle(paper.stateCaution)
                     }
                 } else { Text(L10n.tr("managed.unavailable", default: "Cloud service unavailable")) }
-                Spacer()
-                Button { Task { await appState.refreshManagedCatalog() } } label: { Image(systemName: "arrow.clockwise") }
-                    .buttonStyle(.plain).help(L10n.tr("managed.refresh", default: "Refresh"))
             }
             if let catalog {
                 ProgressView(value: Double(catalog.credits.monthly_remaining), total: Double(max(1, catalog.credits.monthly_limit)))
                     .tint(palette.homeSwitchAccent)
-                HStack {
-                    ForEach(catalog.data.filter { $0.enabled }) { route in
-                        if let rate = route.credits_per_minute, rate > 0, catalog.credits.can_stt {
-                            let label = route.id == "tally-stt-realtime" ? "managed.live" : "managed.offline"
-                            Text("\(L10n.tr(label, default: route.id)) ≈ \(catalog.credits.monthly_remaining / rate) \(L10n.tr("managed.minutes", default: "min"))")
-                        } else if let price = route.base_credits, price > 0, catalog.credits.can_ai {
-                            Text("\(route.id) ≥ \(price)")
+                VStack(alignment: .leading, spacing: 5) {
+                    ForEach(catalog.data.filter { $0.enabled && $0.service_enabled != false && !$0.id.hasPrefix("tally-stt-") }) { route in
+                        if let price = route.base_credits, price > 0, catalog.credits.can_ai {
+                            let name = ["tally-fast": "managed.fast", "tally-pro": "managed.pro", "tally-vision": "managed.vision"][route.id]
+                            let title = name.map { L10n.tr($0, default: route.id) } ?? route.id
+                            Text("\(title) ≥ \(price) \(L10n.tr("managed.creditsUnit", default: "credits"))")
                         }
                     }
                 }.font(.system(size: 11)).foregroundStyle(paper.secondary)
@@ -296,67 +315,36 @@ struct MeetingSettingsView: View {
                 }
             }
         }
-        .font(.system(size: 12, weight: .medium)).monospacedDigit().padding(14)
-        .task { await appState.refreshManagedCatalog() }
+        .font(.system(size: 12, weight: .medium)).monospacedDigit()
     }
     #endif
 
+    private var showingPersonal: Bool {
+        #if TALLY_OFFICIAL
+        !showingCloud
+        #else
+        true
+        #endif
+    }
+
     private var aiModelSection: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 14) {
             #if TALLY_OFFICIAL
-            settingsGroup(
-                "Tally Cloud 托管 AI（可选 · Meeting Pro / Tally Pro）",
-                subtitle: "本地离线模型与自带 API Key 永久免费；开通 Meeting Pro 或 Tally Pro 后额外享免配 Key 的月度云端托管 AI 与转写额度。"
-            ) {
-                if appState.hasMeetingCloudProAccess || appState.prefersManagedAI || appState.prefersManagedSpeech {
-                    managedControls
-                    SettingsRowDivider(palette: palette)
-                }
-
-                HStack(spacing: 10) {
-                    Circle()
-                        .fill(appState.hasMeetingCloudProAccess ? paper.stateOk : paper.meetingAccent)
-                        .frame(width: 6.5, height: 6.5)
-                    if appState.hasMeetingCloudProAccess {
-                        Text(appState.meetingExpires.isEmpty
-                            ? "Meeting Pro 已生效"
-                            : "Meeting Pro 已生效（有效期至 \(appState.meetingExpires)）")
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(paper.stateOk)
-                    } else if !appState.cloudAccount.isFeatureEnabled {
-                        Text("开源本地构建 · 全量免费使用自带 API Key、Ollama 或 Apple 端侧模型")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(paper.secondary)
-                    } else {
-                        Text("FREE · 本地录音、离线转写、模板与自带 Key 永久免费")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(paper.secondary)
-                    }
-                    Spacer()
-                    if appState.cloudAccount.isFeatureEnabled && appState.cloudAccount.isAuthenticated && !appState.hasMeetingCloudProAccess && appState.managedCatalog?.configured(speech: false) == true {
-                        if appState.meetingTrialAvailable {
-                            Button("领取 7 天 Pro 试用") {
-                                claimProTrial()
-                            }
-                            .buttonStyle(DingPinButtonStyle(.secondary, size: .compact, palette: palette))
-                            .disabled(isRedeemingCode)
-                        }
-                        Button("兑换 Pro 卡密") {
-                            appState.selectedSettingsSection = .generalAndAccount
-                        }
-                        .buttonStyle(DingPinButtonStyle(.subtle, size: .compact, palette: palette))
-                    }
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-            }
+            cloudSource(speech: false)
             #endif
+            if showingPersonal {
+                #if TALLY_OFFICIAL
+                personalAI.disabled(appState.prefersManagedAI)
+                #else
+                personalAI
+                #endif
+            }
+        }
+    }
 
-            settingsGroup(
-                "自带 API Key 与本地模型（永久免费）",
-                subtitle: "用于会议总结与实时解答，API Key 仅保存在本机 \(MeetingEdition.storage) 加密库。"
-            ) {
-            SettingsIconRow(symbol: "cpu", title: "主推理通道", palette: palette) {
+    private var personalAI: some View {
+        settingsGroup(L10n.tr("nav.ai", default: "AI models")) {
+            SettingsIconRow(symbol: "cpu", title: L10n.tr("settings.engine", default: "Source"), palette: palette) {
                 Picker("", selection: Binding(
                     get: { appState.persisted.listenConfig.preferredProvider },
                     set: {
@@ -366,72 +354,40 @@ struct MeetingSettingsView: View {
                     }
                 )) {
                     ForEach(ReasoningProviderKind.allCases.filter { $0 != .localCLIAgent }) { kind in
-                        Text(kind.displayName).tag(kind)
+                        Text(providerName(kind)).tag(kind)
                     }
                 }
                 .labelsHidden()
-                .frame(width: 220)
+                .frame(maxWidth: 205)
             }
 
             SettingsRowDivider(palette: palette)
 
             if appState.persisted.listenConfig.preferredProvider == .openAICompatible {
-                VStack(alignment: .leading, spacing: 12) {
-                    LazyVGrid(
-                        columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)],
-                        spacing: 10
-                    ) {
-                        ForEach(AIProviderPreset.catalog) { preset in
-                            let selected = activePresetID == preset.id
-                            let hasStored = appState.persisted.listenConfig.hasStoredOpenAIAPIKey(for: preset.id)
-                            Button {
-                                appState.persisted.listenConfig.aiProviderPresetID = preset.id
-                                appState.persisted.listenConfig.openAIBaseURL = preset.baseURL
-                                appState.persisted.listenConfig.openAIModel = preset.defaultModel
-                                appState.scheduleQuickPersist()
-                                connectionResult = nil
-                            } label: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    HStack {
-                                        Text(preset.name)
-                                            .font(.system(size: 12.5, weight: .semibold))
-                                            .foregroundStyle(paper.ink)
-                                        Spacer()
-                                        Text(hasStored ? "已存 Key" : preset.badge)
-                                            .font(.system(size: 9.5, weight: .semibold))
-                                            .foregroundStyle(selected ? paper.meetingAccentInk : (hasStored ? paper.stateOk : paper.meetingAccent))
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 2)
-                                            .background(
-                                                selected ? paper.meetingAccent : (hasStored ? paper.stateOk.opacity(0.14) : paper.meetingAccentSoft),
-                                                in: Capsule()
-                                            )
-                                    }
-                                    Text(preset.defaultModel)
-                                        .font(.system(size: 10.5, design: .monospaced))
-                                        .foregroundStyle(paper.secondary)
-                                        .lineLimit(1)
-                                }
-                                .padding(11)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(
-                                    selected ? paper.meetingAccentSoft : paper.plateTop,
-                                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                )
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .strokeBorder(selected ? paper.meetingAccent : paper.engraveDark, lineWidth: selected ? 1.2 : 0.7)
-                                )
-                            }
-                            .buttonStyle(TactilePressButtonStyle())
+                SettingsIconRow(symbol: "server.rack", title: L10n.tr("settings.provider", default: "Provider"), palette: palette) {
+                    Picker("", selection: Binding(
+                        get: { activePresetID },
+                        set: { id in
+                            guard id != activePresetID, let preset = AIProviderPreset.catalog.first(where: { $0.id == id }) else { return }
+                            appState.persisted.listenConfig.aiProviderPresetID = id
+                            appState.persisted.listenConfig.openAIBaseURL = preset.baseURL
+                            appState.persisted.listenConfig.openAIModel = preset.defaultModel
+                            appState.scheduleQuickPersist()
+                            connectionResult = nil
                         }
-                    }
-
-                    HStack(spacing: 10) {
+                    )) {
+                        ForEach(AIProviderPreset.catalog) { preset in
+                            let hasKey = appState.persisted.listenConfig.hasStoredOpenAIAPIKey(for: preset.id)
+                            Text(preset.name + (hasKey ? " ✓" : "")).tag(preset.id)
+                        }
+                    }.labelsHidden().pickerStyle(.menu).frame(maxWidth: 205)
+                }
+                SettingsRowDivider(palette: palette)
+                VStack(alignment: .leading, spacing: 9) {
+                    VStack(alignment: .leading, spacing: 4) {
                         Text("Base URL")
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(paper.secondary)
-                            .frame(width: 78, alignment: .leading)
                         flightTextField(
                             "https://api.openai.com/v1",
                             text: Binding(
@@ -445,11 +401,10 @@ struct MeetingSettingsView: View {
                         )
                     }
 
-                    HStack(spacing: 10) {
-                        Text("模型名称")
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(L10n.tr("settings.model", default: "Model"))
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(paper.secondary)
-                            .frame(width: 78, alignment: .leading)
                         flightTextField(
                             "gpt-4o-mini / deepseek-chat",
                             text: Binding(
@@ -463,11 +418,10 @@ struct MeetingSettingsView: View {
                         )
                     }
 
-                    HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 5) {
                         Text("API Key")
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(paper.secondary)
-                            .frame(width: 78, alignment: .leading)
                         RevealableAPIKeyField(
                             placeholder: "sk-...",
                             text: Binding(
@@ -482,7 +436,7 @@ struct MeetingSettingsView: View {
                         )
                     }
 
-                    HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 8) {
                         Button {
                             isTestingAI = true
                             Task { @MainActor in
@@ -494,10 +448,10 @@ struct MeetingSettingsView: View {
                             if isTestingAI {
                                 ProgressView().controlSize(.small)
                             } else {
-                                Text("测试当前模型连通性")
+                                Text(L10n.tr("settings.test", default: "Test connection"))
                             }
                         }
-                        .buttonStyle(DingPinButtonStyle(.primary, size: .regular, palette: palette))
+                        .buttonStyle(DingPinButtonStyle(.primary, size: .compact, fullWidth: true, palette: palette))
                         .disabled(isTestingAI)
 
                         if let res = connectionResult {
@@ -526,11 +480,10 @@ struct MeetingSettingsView: View {
                 .padding(14)
             } else {
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 5) {
                         Text("Ollama 地址")
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(paper.secondary)
-                            .frame(width: 84, alignment: .leading)
                         flightTextField(
                             "http://127.0.0.1:11434",
                             text: Binding(
@@ -543,11 +496,10 @@ struct MeetingSettingsView: View {
                             monospaced: true
                         )
                     }
-                    HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 5) {
                         Text("Ollama 模型")
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(paper.secondary)
-                            .frame(width: 84, alignment: .leading)
                         flightTextField(
                             "qwen2.5:7b",
                             text: Binding(
@@ -563,8 +515,7 @@ struct MeetingSettingsView: View {
                 }
                 .padding(14)
             }
-        }
-        }
+    }
     }
 
     // MARK: - 2. 语音转写与会议
@@ -638,60 +589,20 @@ struct MeetingSettingsView: View {
         }
     }
 
-    // Tally Cloud is a per-account preference. Keep the user's personal engine and keys intact.
-    private enum SpeechChoice: Hashable {
-        case personal(ListenSTTEngineKind)
-        #if TALLY_OFFICIAL
-        case managed
-        #endif
-    }
-
-    private var speechChoice: SpeechChoice {
-        #if TALLY_OFFICIAL
-        if appState.prefersManagedSpeech { return .managed }
-        #endif
-        return .personal(appState.persisted.listenConfig.sttEngine)
-    }
-
-    private func chooseSpeech(_ choice: SpeechChoice) {
-        switch choice {
-        case .personal(let engine):
-            appState.selectPersonalSpeechEngine(engine)
-        #if TALLY_OFFICIAL
-        case .managed:
-            guard appState.speechAccess.canEnable, !appState.prefersManagedSpeech else { return }
-            requestedProviders = appState.managedCatalog?.providers(speech: true) ?? []
-            speechConfirmationOwner = appState.managedAccountID
-        #endif
-        }
-    }
-
     private var speechPicker: some View {
         let title = L10n.tr("speech.engine", default: "Speech engine")
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Label(title, systemImage: "waveform.and.mic")
-                    .font(.system(size: 13, weight: .medium))
-                Spacer()
-                Text(L10n.tr("speech.nextSession", default: "Changes apply to the next transcription."))
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(paper.secondary)
-            }
-            Picker(title, selection: Binding(get: { speechChoice }, set: { chooseSpeech($0) })) {
+        return SettingsIconRow(symbol: "waveform.and.mic", title: title, palette: palette) {
+            Picker(title, selection: Binding(
+                get: { appState.persisted.listenConfig.sttEngine },
+                set: { appState.selectPersonalSpeechEngine($0) }
+            )) {
                 ForEach(ListenSTTEngineKind.allCases) { engine in
-                    Text(engine.settingsTitle).tag(SpeechChoice.personal(engine))
+                    Text(engine.settingsTitle).tag(engine)
                 }
-                #if TALLY_OFFICIAL
-                Text(L10n.tr("speech.cloud", default: "Tally Cloud"))
-                    .tag(SpeechChoice.managed)
-                    .disabled(!appState.speechAccess.canEnable && !appState.prefersManagedSpeech)
-                #endif
             }
-            .labelsHidden()
-            .pickerStyle(.segmented)
-            .controlSize(.regular)
+            .labelsHidden().pickerStyle(.menu).frame(width: 170)
+            .disabled(appState.prefersManagedSpeech)
         }
-        .padding(14)
     }
 
     #if TALLY_OFFICIAL
@@ -713,10 +624,10 @@ struct MeetingSettingsView: View {
             + appState.persisted.listenConfig.sttEngine.settingsTitle
     }
 
-    private func refreshSpeech() async {
-        guard !isCheckingSpeech else { return }
-        isCheckingSpeech = true
-        defer { isCheckingSpeech = false }
+    private func refreshCloud() async {
+        guard !checkingCloud else { return }
+        checkingCloud = true
+        defer { checkingCloud = false }
         await appState.refreshManagedCatalog()
     }
 
@@ -750,51 +661,15 @@ struct MeetingSettingsView: View {
     private var speechCloudDetails: some View {
         let access = appState.speechAccess
         return VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Label(L10n.tr("speech.cloud", default: "Tally Cloud"), systemImage: "cloud")
-                    .font(.system(size: 13, weight: .semibold))
-                Spacer()
-                if let balance = access.catalog?.credits {
-                    Text("\(L10n.tr("managed.credits", default: "Credits left"))  \(balance.monthly_remaining) / \(balance.monthly_limit)")
-                        .monospacedDigit()
-                }
-                if isCheckingSpeech {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Button { Task { await refreshSpeech() } } label: {
-                        Image(systemName: "arrow.clockwise").frame(width: 24, height: 22)
-                    }
-                    .buttonStyle(.plain)
-                    .help(L10n.tr("managed.refresh", default: "Refresh"))
-                    .accessibilityLabel(L10n.tr("managed.refresh", default: "Refresh"))
-                }
-            }
-            if appState.managedConsent.stt && access.catalog != nil && !appState.validCloudConsent.stt {
-                Text(L10n.tr("managed.reviewProvider", default: "Provider changed. Turn this feature off and back on to review."))
-                    .foregroundStyle(paper.stateCaution)
-            } else if access.catalog?.configured(speech: true) != true {
-                Text(L10n.tr("managed.unavailable", default: "Cloud service unavailable"))
-            } else if access.entitled == false {
-                HStack {
-                    Text(L10n.tr("speech.needsPro", default: "Requires Meeting Pro or Tally Pro"))
-                    Spacer()
-                    Button(L10n.tr("nav.account", default: "Settings & account")) {
-                        appState.selectedSettingsSection = .generalAndAccount
-                    }
-                    .buttonStyle(DingPinButtonStyle(.secondary, size: .compact, palette: palette))
-                }
-            } else if let balance = access.catalog?.credits, balance.monthly_remaining <= 0 {
-                Text(L10n.tr("managed.exhausted", default: "No cloud credits left")).foregroundStyle(paper.stateCaution)
-            } else if !access.canEnable && !isCheckingSpeech {
-                Text(L10n.tr("managed.unavailable", default: "Cloud service unavailable"))
-            } else if access.canEnable {
-                Text(L10n.tr("speech.cloudHint", default: "Transcribe meetings or files without an API key."))
-                if access.catalog?.credits.daily_warning == true {
+            if let balance = access.catalog?.credits {
+                Text("\(L10n.tr("managed.credits", default: "Credits left"))  \(balance.monthly_remaining) / \(balance.monthly_limit)")
+                    .monospacedDigit()
+                if balance.daily_warning == true {
                     Text(L10n.tr("managed.warning", default: "High credit usage today")).foregroundStyle(paper.stateCaution)
                 }
             }
             if access.catalog != nil {
-                HStack(alignment: .top, spacing: 14) {
+                VStack(alignment: .leading, spacing: 10) {
                     speechRoute(.realtime, access: access)
                     Divider()
                     speechRoute(.file, access: access)
@@ -813,8 +688,6 @@ struct MeetingSettingsView: View {
             }
         }
         .font(.system(size: 12))
-        .padding(14)
-        .task(id: appState.managedAccountID) { await refreshSpeech() }
     }
     #endif
 
@@ -858,22 +731,27 @@ struct MeetingSettingsView: View {
 
     private var voiceAndMeetingSection: some View {
         VStack(alignment: .leading, spacing: 16) {
-            settingsGroup(
-                "语音转写与麦克风",
-                subtitle: L10n.tr("speech.engineHint", default: "Use an on-device engine or your own API key.")
-            ) {
-                speechPicker
-                #if TALLY_OFFICIAL
-                SettingsRowDivider(palette: palette)
-                speechCloudDetails
-                #endif
-                if case .personal = speechChoice {
-                    personalSpeechDetails
+            #if TALLY_OFFICIAL
+            cloudSource(speech: true)
+            #endif
+            if !appState.persisted.listenConfig.ambientNoAudioMode {
+                settingsGroup(L10n.tr("audio.source", default: "Audio source")) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        MeetingAudioSourcePicker(appState: appState)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .disabled(appState.standaloneListenCoordinator?.canStartRecording == false || appState.standaloneListenCoordinator?.isPaused == true)
+                        MeetingAudioTestView(appState: appState, palette: palette)
+                    }.padding(14)
+                }
+            }
+            settingsGroup(L10n.tr("nav.speech", default: "Speech"),
+                          subtitle: L10n.tr("speech.nextSession", default: "Changes apply to the next transcription.")) {
+                if showingPersonal {
+                    speechPicker
+                    SettingsRowDivider(palette: palette)
                 }
 
-                SettingsRowDivider(palette: palette)
-
-                SettingsIconRow(symbol: "globe", title: "主识别语种", palette: palette) {
+                SettingsIconRow(symbol: "globe", title: L10n.tr("settings.language", default: "Language"), palette: palette) {
                     Picker("", selection: Binding(
                         get: { appState.persisted.listenConfig.speechLocaleIdentifier },
                         set: { newValue in
@@ -896,7 +774,7 @@ struct MeetingSettingsView: View {
 
                 SettingsRowDivider(palette: palette)
 
-                SettingsIconRow(symbol: "mic.fill", title: "输入麦克风", palette: palette) {
+                SettingsIconRow(symbol: "mic.fill", title: L10n.tr("audio.mic", default: "Microphone"), palette: palette) {
                     HStack(spacing: 8) {
                         Picker("", selection: Binding(
                             get: { appState.persisted.listenConfig.preferredMicDeviceUID },
@@ -905,7 +783,7 @@ struct MeetingSettingsView: View {
                                 appState.schedulePersist()
                             }
                         )) {
-                            Text("系统默认").tag("")
+                            Text(L10n.tr("lang.system", default: "System")).tag("")
                             ForEach(inputDevices) { dev in
                                 Text(dev.name).tag(dev.uid)
                             }
@@ -915,14 +793,7 @@ struct MeetingSettingsView: View {
 
                     }
                 }
-                if !appState.persisted.listenConfig.ambientNoAudioMode {
-                    SettingsRowDivider(palette: palette)
-                    HStack {
-                        MeetingAudioSourcePicker(appState: appState)
-                            .disabled(appState.standaloneListenCoordinator?.canStartRecording == false)
-                        MeetingAudioTestView(appState: appState, palette: palette)
-                    }.padding(12)
-                }
+                if showingPersonal && !appState.prefersManagedSpeech { personalSpeechDetails }
             }
 
             Picker(L10n.tr("compact.qa", default: "Live Q&A"), selection: Binding(
@@ -1085,10 +956,7 @@ struct MeetingSettingsView: View {
 
         return VStack(alignment: .leading, spacing: 16) {
             #if TALLY_OFFICIAL
-            settingsGroup(
-                "Tally 账号与会议会员",
-                subtitle: "本地录音、离线转写、纪要模板、CLI/MCP 与自带 Key 永久免费；Meeting Pro 或 Tally Pro 额外解锁官方托管云端 AI/STT 额度，不占用远程电脑名额。"
-            ) {
+            settingsGroup("Tally Cloud") {
                 HStack(spacing: 12) {
                     Circle()
                         .fill(paper.meetingAccentSoft)
@@ -1099,8 +967,9 @@ struct MeetingSettingsView: View {
                                 .foregroundStyle(paper.meetingAccent)
                         }
                     VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 5) {
                             Text(userName)
+                                .lineLimit(1).truncationMode(.middle).help(userName)
                                 .font(.system(size: 14, weight: .semibold))
                                 .foregroundStyle(paper.ink)
                             if appState.hasMeetingCloudProAccess {
@@ -1127,9 +996,6 @@ struct MeetingSettingsView: View {
                                 .background(paper.chipSage, in: Capsule())
                             }
                         }
-                        Text("本机数据独立存放于 Application Support/\(MeetingEdition.storage)，与 Tally Remote 完全隔离。")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(paper.secondary)
                     }
                     Spacer()
                     if appState.cloudAccount.isAuthenticated {
@@ -1146,11 +1012,14 @@ struct MeetingSettingsView: View {
                         SettingsRowDivider(palette: palette)
                         MeetingCheckoutView(app: appState, palette: palette)
                     }
-                    SettingsRowDivider(palette: palette)
-                    VStack(alignment: .leading, spacing: 8) {
+                }
+            }
+            if appState.cloudAccount.isFeatureEnabled && appState.cloudAccount.isAuthenticated {
+                settingsGroup(L10n.tr("settings.redeem", default: "Redeem a code")) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        flightTextField("TALLY-PRO-…", text: $redeemCodeInput, monospaced: true)
+                            .onSubmit { redeemProCode() }
                         HStack(spacing: 8) {
-                            flightTextField("输入 Tally Pro 兑换卡密（TALLY-PRO-...）", text: $redeemCodeInput, monospaced: true)
-                                .onSubmit { redeemProCode() }
                             Button(isRedeemingCode ? "兑换中…" : "兑换 Pro") {
                                 redeemProCode()
                             }

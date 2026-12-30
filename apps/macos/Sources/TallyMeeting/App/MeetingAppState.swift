@@ -236,6 +236,11 @@ public final class MeetingAppState {
         setManagedConsent(.init(ai: managedConsent.ai, stt: true))
     }
 
+    func cloudOption(speech: Bool) -> MeetingCloudOption {
+        let entitled = speech ? activeMembership?.stt : activeMembership?.ai
+        return MeetingCloudOption(speech: speech, entitled: entitled, catalog: managedCatalog)
+    }
+
     var canUseManagedAI: Bool {
         activeMembership?.ai == true && (managedCatalog?.available("tally-fast") == true || managedCatalog?.available("tally-pro") == true)
     }

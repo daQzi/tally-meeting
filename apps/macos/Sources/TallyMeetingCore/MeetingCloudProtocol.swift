@@ -91,6 +91,20 @@ public struct MeetingCloudConsent: Codable, Sendable, Equatable {
 }
 
 #if TALLY_OFFICIAL
+/// Display only. Selecting the Cloud tab never grants access to a service.
+public enum MeetingCloudOption: Sendable, Equatable {
+    case unavailable, upgrade, exhausted, available
+
+    public init(speech: Bool, entitled: Bool?, catalog: MeetingCloudCatalog?) {
+        guard let entitled, let catalog, catalog.configured(speech: speech) else { self = .unavailable; return }
+        guard entitled else { self = .upgrade; return }
+        guard catalog.credits.monthly_remaining > 0 else { self = .exhausted; return }
+        let usable = speech ? MeetingSpeechAccess(entitled: entitled, catalog: catalog).canEnable
+            : catalog.available("tally-fast") || catalog.available("tally-pro")
+        self = usable ? .available : .unavailable
+    }
+}
+
 /// Capability and route availability are distinct from the user's account-scoped consent.
 public struct MeetingSpeechAccess: Sendable {
     public enum Route: String, CaseIterable, Sendable {

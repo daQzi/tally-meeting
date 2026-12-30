@@ -295,40 +295,71 @@ public partial class MeetingMainWindow : Window
         var consent = _listenEngine.Preferences;
         UseCloudAiCheck.IsChecked = consent.Ai;
         UseCloudSttCheck.IsChecked = consent.Stt;
-        LocalSpeechChoice.IsChecked = !consent.Stt;
-        CloudSpeechChoice.IsChecked = consent.Stt;
+        RefreshSourceTabs();
         LocalModelHeading.Text = SpeechText(consent.Stt ? "fallbackEngine" : "local");
         LocalModelHint.Text = SpeechText(consent.Stt ? "fallback" : "localHint");
         if (!_listenEngine.UseCloudFile) _transcribing?.Cancel();
         RetranscribeBtn.Visibility = _listenEngine.UseCloudFile && PlayAudioBtn.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
         var credits = _listenEngine.Credits;
-        UseCloudAiCheck.IsEnabled = consent.Ai || (_listenEngine.ConsentScope != null && _listenEngine.Membership?.Ai == true && credits?.CanUseAi == true);
-        CreditsRow.Visibility = _listenEngine.ConsentScope == null ? Visibility.Collapsed : Visibility.Visible;
-        RecentUsage.Visibility = ChargedText.Visibility = CreditsRow.Visibility;
-        CloudAiTierHintText.Text = credits?.AiConfigured != true ? (loading ? "…" : T("unavailable"))
-            : _listenEngine.Membership?.Ai == true && isPro ? T("notice") : SpeechText("needsPro");
-        if (isPro && consent.Ai && credits?.CanUseAi == true && !_listenEngine.Consent.Ai)
+        var ai = MeetingCredits.Option(false, _listenEngine.Membership, credits);
+        var showBalance = ai is MeetingCloudOption.Available or MeetingCloudOption.Exhausted;
+        UseCloudAiCheck.Visibility = VisibleWhen(consent.Ai || ai == MeetingCloudOption.Available);
+        AiAccountBtn.Visibility = VisibleWhen(ai == MeetingCloudOption.Upgrade && !loading);
+        RecentUsage.Visibility = ChargedText.Visibility = CreditsText.Visibility = VisibleWhen(showBalance);
+        CloudAiTierHintText.Text = CloudStatus(ai, loading);
+        if (ai == MeetingCloudOption.Available && consent.Ai && !_listenEngine.Consent.Ai)
             CloudAiTierHintText.Text = T("reviewProvider");
+        CloudAiTierHintText.Visibility = VisibleWhen(CloudAiTierHintText.Text.Length > 0);
         RenderSpeechCredits(credits, loading);
-        UseCloudSttCheck.IsEnabled = CloudSpeechChoice.IsEnabled;
         RenderCredits(credits);
     }
+
+    private static string CloudStatus(MeetingCloudOption option, bool loading) => option switch
+    {
+        MeetingCloudOption.Upgrade => loading ? "…" : SpeechText("needsPro"),
+        MeetingCloudOption.Unavailable => loading ? "…" : T("unavailable"),
+        MeetingCloudOption.Exhausted => T("exhausted"),
+        _ => ""
+    };
+
+    private void RefreshSourceTabs()
+    {
+        var cloudAi = CloudAiChoice.IsChecked == true;
+        var cloudSpeech = CloudSpeechChoice.IsChecked == true;
+        var saved = _listenEngine.Preferences;
+        var consent = _listenEngine.Consent;
+        var credits = _listenEngine.Credits;
+        CloudAiPanel.Visibility = VisibleWhen(cloudAi);
+        PersonalAiPanel.Visibility = VisibleWhen(!cloudAi);
+        PersonalAiPanel.IsEnabled = !saved.Ai;
+        CloudSpeechPanel.Visibility = VisibleWhen(cloudSpeech);
+        PersonalSpeechPanel.Visibility = VisibleWhen(!cloudSpeech);
+        UsePersonalAi.Visibility = VisibleWhen(!cloudAi && saved.Ai);
+        UsePersonalSpeech.Visibility = VisibleWhen(!cloudSpeech && saved.Stt);
+        var paused = L10nService.Instance["cloud.pending"];
+        AiCurrentSource.Text = !saved.Ai ? _settings.Current.Ai.ChannelName
+            : consent.Ai && credits?.CanUseAi == true ? "Tally Cloud" : paused;
+        SpeechCurrentSource.Text = !saved.Stt ? SpeechText("local")
+            : _listenEngine.UseCloudLive || _listenEngine.UseCloudFile ? "Tally Cloud" : paused;
+    }
+
+    private void OnSourceTabClicked(object sender, RoutedEventArgs e) => RefreshSourceTabs();
+
+    private void OnUsePersonalClicked(object sender, RoutedEventArgs e) =>
+        UpdateConsent(speech: sender == UsePersonalSpeech, enabled: false);
 
     private static string SpeechText(string key) => L10nService.Instance["speech." + key];
 
     private void RenderSpeechCredits(MeetingCredits? credits, bool loading = false)
     {
-        var plan = _listenEngine.Membership;
-        var eligible = plan is { Active: true, Stt: true } && _listenEngine.ConsentScope != null;
-        var needsPlan = plan != null && !eligible && credits?.SpeechConfigured == true;
-        var available = eligible && credits is { Remaining: > 0 } && (credits.RealtimeRate > 0 || credits.OfflineRate > 0);
-        CloudSpeechChoice.IsEnabled = _listenEngine.Preferences.Stt || available;
-        CloudSpeechChoice.Opacity = CloudSpeechChoice.IsEnabled ? 1 : 0.55;
-        SpeechAccountBtn.Visibility = needsPlan ? Visibility.Visible : Visibility.Collapsed;
-        SpeechRatesPanel.Visibility = eligible && credits != null ? Visibility.Visible : Visibility.Collapsed;
-        if (!eligible || credits == null)
+        var option = MeetingCredits.Option(true, _listenEngine.Membership, credits);
+        var available = option == MeetingCloudOption.Available;
+        UseCloudSttCheck.Visibility = VisibleWhen(_listenEngine.Preferences.Stt || available);
+        SpeechAccountBtn.Visibility = VisibleWhen(option == MeetingCloudOption.Upgrade && !loading);
+        SpeechRatesPanel.Visibility = VisibleWhen(available || option == MeetingCloudOption.Exhausted);
+        if (option is MeetingCloudOption.Upgrade or MeetingCloudOption.Unavailable || credits == null)
         {
-            SpeechBalanceText.Text = loading ? "…" : needsPlan ? SpeechText("needsPro") : T("unavailable");
+            SpeechBalanceText.Text = CloudStatus(option, loading);
             return;
         }
 
@@ -457,6 +488,10 @@ public partial class MeetingMainWindow : Window
         {
             ListenStatusText.Text = L10nService.Instance["speech.installLocalHint"];
             SwitchSection("speech");
+#if TALLY_OFFICIAL
+            PersonalSpeechChoice.IsChecked = true;
+            RefreshSourceTabs();
+#endif
             return;
         }
 
@@ -534,9 +569,6 @@ public partial class MeetingMainWindow : Window
     }
 
     #if TALLY_OFFICIAL
-    private void OnSpeechChoiceClicked(object sender, RoutedEventArgs e) =>
-        UpdateConsent(speech: true, enabled: sender == CloudSpeechChoice);
-
     private void OnCloudToggleChanged(object sender, RoutedEventArgs e) =>
         UpdateConsent(speech: sender == UseCloudSttCheck, enabled: ((CheckBox)sender).IsChecked == true);
 
@@ -544,12 +576,16 @@ public partial class MeetingMainWindow : Window
     {
         var scope = _renderedScope;
         var current = _listenEngine.Preferences;
-        if (enabled == (speech ? current.Stt : current.Ai)) return;
+        if (enabled == (speech ? current.Stt : current.Ai))
+        {
+            RefreshAccountUi();
+            return;
+        }
         var credits = _listenEngine.Credits;
         var providers = speech ? credits?.SpeechProviders : credits?.AiProviders;
         var confirmed = !enabled;
         if (scope != null && scope == _listenEngine.ConsentScope && enabled && credits != null &&
-            (speech ? credits.CanUseLive || credits.CanUseFile : credits.CanUseAi))
+            MeetingCredits.Option(speech, _listenEngine.Membership, credits) == MeetingCloudOption.Available)
         {
             var detail = speech ? SpeechText("cloudConsent") : T("aiConsent");
             if (providers is { Length: > 0 }) detail += "\n" + string.Join(" · ", providers);
@@ -562,7 +598,8 @@ public partial class MeetingMainWindow : Window
             else detail += "\n" + CreditsText.Text;
             confirmed = MessageBox.Show(this, detail, speech ? SpeechText("enableCloud") : T("ai"),
                 MessageBoxButton.OKCancel, MessageBoxImage.Information, MessageBoxResult.Cancel) == MessageBoxResult.OK
-                && credits == _listenEngine.Credits;
+                && credits == _listenEngine.Credits
+                && MeetingCredits.Option(speech, _listenEngine.Membership, credits) == MeetingCloudOption.Available;
         }
         if (confirmed && scope != null && scope == _listenEngine.PreferenceScope && (!enabled || scope == _listenEngine.ConsentScope))
         {
@@ -619,13 +656,10 @@ public partial class MeetingMainWindow : Window
     {
         if (credits == null) { CreditsText.Text = T("unavailable"); return; }
         var parts = new List<string> { $"{T("credits")} {credits.Remaining:N0} / {credits.Limit:N0}" };
-        if (credits.RealtimeRate > 0) parts.Add($"{T("live")} ≈ {credits.Remaining / credits.RealtimeRate} {T("minutes")} ({credits.RealtimeRate}/{T("minutes")})");
-        if (credits.OfflineRate > 0) parts.Add($"{T("offline")} ≈ {credits.Remaining / credits.OfflineRate} {T("minutes")} ({credits.OfflineRate}/{T("minutes")})");
         parts.AddRange(credits.AiProviders);
-        if (credits.FastPrice > 0) parts.Add($"tally-fast ≥ {credits.FastPrice}");
-        if (credits.ProPrice > 0) parts.Add($"tally-pro ≥ {credits.ProPrice}");
+        if (credits.FastPrice > 0) parts.Add($"{T("fast")} ≥ {credits.FastPrice} {T("creditsUnit")}");
+        if (credits.ProPrice > 0) parts.Add($"{T("pro")} ≥ {credits.ProPrice} {T("creditsUnit")}");
         if (credits.DailyWarning) parts.Add(T("warning"));
-        if (credits.Remaining == 0) parts.Add(T("exhausted"));
         CreditsText.Text = string.Join(" · ", parts);
     }
     #endif
@@ -650,6 +684,9 @@ public partial class MeetingMainWindow : Window
         _settings.Save();
         _secrets.SetSecret("ai_api_key", AiApiKeyBox.Password);
         AiSaveStatusText.Text = "已加密保存";
+#if TALLY_OFFICIAL
+        RefreshSourceTabs();
+#endif
     }
 
     private void OnAppearanceChanged(object sender, SelectionChangedEventArgs e)

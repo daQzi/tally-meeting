@@ -61,6 +61,18 @@ internal static class CloudTests
             """);
         Check(MeetingCredits.Parse(free.RootElement) is { SpeechConfigured: true, CanUseFile: false, AiConfigured: false },
               "No subscription and no provider are distinct states");
+        var subscriber = new MeetingMembership(true, true, null, false);
+        var basic = new MeetingMembership(false, false, null, true);
+        foreach (var forSpeech in new[] { false, true })
+        {
+            Check(MeetingCredits.Option(forSpeech, basic, live) == MeetingCloudOption.Upgrade, "Free plan needs upgrade");
+            Check(MeetingCredits.Option(forSpeech, subscriber, live) == MeetingCloudOption.Available, "Pro source unavailable");
+            Check(MeetingCredits.Option(forSpeech, subscriber, live with { Remaining = 0 }) == MeetingCloudOption.Exhausted, "Depleted balance prompted upgrade");
+            Check(MeetingCredits.Option(forSpeech, subscriber, null) == MeetingCloudOption.Unavailable, "Missing catalog prompted upgrade");
+            Check(MeetingCredits.Option(forSpeech, null, live) == MeetingCloudOption.Unavailable, "Missing membership prompted upgrade");
+        }
+        Check(MeetingCredits.Option(false, basic, MeetingCredits.Parse(free.RootElement)) == MeetingCloudOption.Unavailable, "Disabled AI sold as available");
+        Check(MeetingCredits.Option(true, basic, MeetingCredits.Parse(free.RootElement)) == MeetingCloudOption.Upgrade, "Speech offer hidden");
         var recent = await api.GetUsageAsync(default);
         Check(recent.Select(r => r.Status).SequenceEqual(["settled", "reserved", "released"]) && recent.Sum(x => x.Credits) == 13, "Wrong recent usage");
         Check(usage is { FastPrice: 3, RealtimeRate: 0, Remaining: 600, DailyWarning: true }, "Capability/credit display");

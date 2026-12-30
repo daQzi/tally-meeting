@@ -431,60 +431,62 @@
                 </Border>
             </Grid>
 
+            <Button x:Name="SettingsBack" HorizontalAlignment="Left" VerticalAlignment="Top" Padding="8,4" Visibility="Collapsed"
+                    Tag="settings" Click="OnNavClicked" Style="{StaticResource FluidGhostButtonStyle}">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="&#xE76B;" FontFamily="Segoe MDL2 Assets" Margin="0,0,7,0" VerticalAlignment="Center" />
+                    <TextBlock x:Name="SettingsPageTitle" FontSize="14" FontWeight="SemiBold" />
+                </StackPanel>
+            </Button>
+
             <!-- 2. Speech recognition -->
-            <ScrollViewer x:Name="SpeechPanel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
-                <StackPanel MaxWidth="860">
-                    <DockPanel Margin="0,0,0,12">
-                        <Button x:Name="TestAudioBtn" DockPanel.Dock="Left" Click="OnTestAudioClicked"
-                                Content="{Binding [audio.test], Source={x:Static svc:L10nService.Instance}}" Style="{StaticResource FluidGhostButtonStyle}" />
-                    <ProgressBar x:Name="AudioLevel" Height="4" Visibility="Collapsed" Maximum="1" Margin="0,0,0,10" />
-                    </DockPanel>
-                    <TextBlock Text="SPEECH RECOGNITION" FontSize="10" FontWeight="Medium" Foreground="{DynamicResource DpMutedBrush}" Margin="0,0,0,2" />
-                    <TextBlock Text="{Binding [nav.speech], Source={x:Static svc:L10nService.Instance}}" Style="{StaticResource ReelPageTitleStyle}" Margin="0,0,0,14" />
+            <ScrollViewer x:Name="SpeechPanel" Margin="0,40,0,0" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel MaxWidth="540">
                     <!-- official -->
-                    <Border Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
-                            BorderThickness="1" CornerRadius="14" Padding="18,14" Margin="0,0,0,12">
+                    <Border Background="{DynamicResource DpRecessedBrush}" Padding="3" CornerRadius="10">
+                        <UniformGrid Columns="2" KeyboardNavigation.DirectionalNavigation="Cycle">
+                            <RadioButton x:Name="CloudSpeechChoice" Style="{StaticResource FluidSegmentedRadioStyle}" GroupName="SpeechSource"
+                                         Content="Tally Cloud" IsChecked="True" Click="OnSourceTabClicked" />
+                            <RadioButton x:Name="PersonalSpeechChoice" Style="{StaticResource FluidSegmentedRadioStyle}" GroupName="SpeechSource"
+                                         Content="{Binding [cloud.localSpeech], Source={x:Static svc:L10nService.Instance}}" Click="OnSourceTabClicked" />
+                        </UniformGrid>
+                    </Border>
+                    <DockPanel Margin="2,8,2,10">
+                        <TextBlock Text="{Binding [cloud.current], Source={x:Static svc:L10nService.Instance}}" Foreground="{DynamicResource DpMutedBrush}" Margin="0,0,8,0" />
+                        <TextBlock x:Name="SpeechCurrentSource" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    </DockPanel>
+                    <Button x:Name="UsePersonalSpeech" Click="OnUsePersonalClicked" Visibility="Collapsed" Margin="0,0,0,10"
+                            Content="{Binding [cloud.useLocalSpeech], Source={x:Static svc:L10nService.Instance}}" Style="{StaticResource FluidGhostButtonStyle}" />
+                    <Border x:Name="CloudSpeechPanel" Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
+                            BorderThickness="1" CornerRadius="14" Padding="14" Margin="0,0,0,12">
                         <StackPanel>
                             <DockPanel>
-                                <Border DockPanel.Dock="Right" Background="{DynamicResource DpRecessedBrush}" Padding="3" CornerRadius="10" Margin="12,0,0,0">
-                                    <UniformGrid Columns="2" KeyboardNavigation.DirectionalNavigation="Cycle">
-                                        <RadioButton x:Name="LocalSpeechChoice" Style="{StaticResource FluidSegmentedRadioStyle}" GroupName="SpeechEngine"
-                                                     Content="{Binding [speech.local], Source={x:Static svc:L10nService.Instance}}" Click="OnSpeechChoiceClicked" />
-                                        <RadioButton x:Name="CloudSpeechChoice" Style="{StaticResource FluidSegmentedRadioStyle}" GroupName="SpeechEngine"
-                                                     Content="{Binding [speech.cloud], Source={x:Static svc:L10nService.Instance}}" Click="OnSpeechChoiceClicked" />
-                                    </UniformGrid>
-                                </Border>
-                                <TextBlock Text="{Binding [speech.engine], Source={x:Static svc:L10nService.Instance}}"
-                                           FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                <Button x:Name="RefreshSpeechBtn" DockPanel.Dock="Right" Click="OnRefreshCreditsClicked"
+                                        Style="{StaticResource FluidGhostButtonStyle}" Padding="6,3" ToolTip="{Binding [managed.refresh], Source={x:Static svc:L10nService.Instance}}"
+                                        AutomationProperties.Name="{Binding [managed.refresh], Source={x:Static svc:L10nService.Instance}}" FontFamily="Segoe MDL2 Assets" Content="&#xE72C;" />
+                                <TextBlock Text="{Binding [cloud.voiceTitle], Source={x:Static svc:L10nService.Instance}}" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" TextWrapping="Wrap" />
                             </DockPanel>
-                            <TextBlock x:Name="NextSpeechSessionHint" Text="{Binding [speech.nextSession], Source={x:Static svc:L10nService.Instance}}"
-                                       Foreground="{DynamicResource DpMutedBrush}" TextWrapping="Wrap" Margin="0,4,0,0" />
-                            <DockPanel Margin="0,10,0,0">
-                                <Button x:Name="RefreshSpeechBtn" DockPanel.Dock="Right" Style="{StaticResource FluidGhostButtonStyle}" Padding="10,4"
-                                        Content="{Binding [managed.refresh], Source={x:Static svc:L10nService.Instance}}" Click="OnRefreshCreditsClicked" />
-                                <Button x:Name="SpeechAccountBtn" DockPanel.Dock="Right" Style="{StaticResource FluidGhostButtonStyle}" Padding="10,4" Margin="0,0,6,0"
-                                        Content="{Binding [nav.account], Source={x:Static svc:L10nService.Instance}}" Tag="account" Click="OnNavClicked" />
-                                <TextBlock Text="{Binding [speech.cloud], Source={x:Static svc:L10nService.Instance}}" DockPanel.Dock="Left"
-                                           VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,12,0" />
-                                <TextBlock x:Name="SpeechBalanceText" VerticalAlignment="Center" TextWrapping="Wrap" Typography.NumeralAlignment="Tabular"
-                                           AutomationProperties.LiveSetting="Polite" />
-                            </DockPanel>
-                            <TextBlock Text="{Binding [speech.cloudHint], Source={x:Static svc:L10nService.Instance}}"
-                                       Foreground="{DynamicResource DpMutedBrush}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                            <TextBlock Text="{Binding [speech.cloudHint], Source={x:Static svc:L10nService.Instance}}" Foreground="{DynamicResource DpMutedBrush}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                            <TextBlock x:Name="SpeechBalanceText" Margin="0,6,0,0" TextWrapping="Wrap" Typography.NumeralAlignment="Tabular" AutomationProperties.LiveSetting="Polite" />
+                            <Button x:Name="SpeechAccountBtn" Tag="account" Click="OnNavClicked" Visibility="Collapsed" Margin="0,10,0,0"
+                                    Content="{Binding [cloud.upgrade], Source={x:Static svc:L10nService.Instance}}" Style="{StaticResource FluidPrimaryButtonStyle}" />
+                            <CheckBox x:Name="UseCloudSttCheck" Click="OnCloudToggleChanged" Style="{StaticResource FluidToggleSwitchStyle}" Visibility="Collapsed"
+                                      Content="{Binding [speech.enableCloud], Source={x:Static svc:L10nService.Instance}}" Margin="0,10,0,0" />
+                            <TextBlock x:Name="NextSpeechSessionHint" Text="{Binding [speech.nextSession], Source={x:Static svc:L10nService.Instance}}" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource DpMutedBrush}" Margin="0,6,0,0" />
                             <StackPanel x:Name="SpeechRatesPanel">
                                 <Border Background="{DynamicResource DpRecessedBrush}" CornerRadius="10" Padding="14,10" Margin="0,12,0,0">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="1" /><ColumnDefinition /></Grid.ColumnDefinitions>
-                                        <StackPanel Margin="0,0,12,0">
+                                    <StackPanel>
+                                        <StackPanel>
                                             <TextBlock x:Name="SpeechLiveStatus" FontWeight="SemiBold" TextWrapping="Wrap" />
                                             <TextBlock x:Name="SpeechLiveRate" Typography.NumeralAlignment="Tabular" TextWrapping="Wrap" Margin="0,4,0,0" />
                                         </StackPanel>
-                                        <Border Grid.Column="1" Background="{DynamicResource DpBorderBrush}" />
-                                        <StackPanel Grid.Column="2" Margin="14,0,0,0">
+                                        <Border Height="1" Margin="0,10" Background="{DynamicResource DpBorderBrush}" />
+                                        <StackPanel>
                                             <TextBlock x:Name="SpeechFileStatus" FontWeight="SemiBold" TextWrapping="Wrap" />
                                             <TextBlock x:Name="SpeechFileRate" Typography.NumeralAlignment="Tabular" TextWrapping="Wrap" Margin="0,4,0,0" />
                                         </StackPanel>
-                                    </Grid>
+                                    </StackPanel>
                                 </Border>
                                 <TextBlock Text="{Binding [speech.ratesHint], Source={x:Static svc:L10nService.Instance}}" FontSize="12"
                                            Foreground="{DynamicResource DpMutedBrush}" TextWrapping="Wrap" Margin="0,8,0,0" />
@@ -493,6 +495,23 @@
                     </Border>
                     <!-- /official -->
                     <Border Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
+                            BorderThickness="1" CornerRadius="14" Padding="14" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Text="{Binding [audio.source], Source={x:Static svc:L10nService.Instance}}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                            <ComboBox Margin="0,8,0,10" SelectedIndex="{Binding SelectedIndex, ElementName=AudioSourceCombo, Mode=TwoWay}"
+                                      IsEnabled="{Binding IsEnabled, ElementName=AudioSourceCombo}" AutomationProperties.Name="{Binding [audio.source], Source={x:Static svc:L10nService.Instance}}">
+                                <ComboBoxItem Content="{Binding [audio.system], Source={x:Static svc:L10nService.Instance}}" />
+                                <ComboBoxItem Content="{Binding [audio.mic], Source={x:Static svc:L10nService.Instance}}" />
+                                <ComboBoxItem Content="{Binding [audio.both], Source={x:Static svc:L10nService.Instance}}" />
+                            </ComboBox>
+                            <DockPanel>
+                                <Button x:Name="TestAudioBtn" DockPanel.Dock="Left" Click="OnTestAudioClicked" Content="{Binding [audio.test], Source={x:Static svc:L10nService.Instance}}"
+                                        Style="{StaticResource FluidGhostButtonStyle}" />
+                                <ProgressBar x:Name="AudioLevel" Height="4" Visibility="Collapsed" Maximum="1" Margin="10,0,0,0" />
+                            </DockPanel>
+                        </StackPanel>
+                    </Border>
+                    <Border x:Name="PersonalSpeechPanel" Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
                             BorderThickness="1" CornerRadius="14" Padding="18">
                         <StackPanel>
                             <TextBlock x:Name="LocalModelHeading" Text="{Binding [speech.local], Source={x:Static svc:L10nService.Instance}}"
@@ -508,20 +527,27 @@
                                 <Button x:Name="ImportModelBtn" Content="导入本地包" Click="OnInstallModelClicked" Style="{StaticResource FluidGhostButtonStyle}" Margin="0,0,0,4" />
                             </WrapPanel>
                             <TextBlock x:Name="ModelStatusText" Foreground="{DynamicResource DpMutedBrush}" TextWrapping="Wrap" FontSize="12.5" Margin="0,0,0,12" />
-                            <DockPanel x:Name="HotwordsRow" Margin="0,0,0,10">
-                                <Button DockPanel.Dock="Right" Content="保存热词" Click="OnSaveHotwordsClicked" Style="{StaticResource FluidGhostButtonStyle}" Margin="8,0,0,0" />
-                                <TextBlock Text="热词（逗号分隔）" VerticalAlignment="Center" Foreground="{DynamicResource DpMutedBrush}" Margin="0,0,10,0" />
-                                <TextBox x:Name="HotwordsBox" Padding="10,6" MaxLength="512" />
-                            </DockPanel>
-                            <CheckBox x:Name="RetainAudioCheck" Content="录音时本地留存双声道 WAV 音频（默认开启，支持点击回放与事后重转写，可单独删音频留纪要）"
+                        </StackPanel>
+                    </Border>
+                    <Border Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
+                            BorderThickness="1" CornerRadius="14" Padding="14" Margin="0,12,0,0">
+                        <StackPanel>
+                            <StackPanel x:Name="HotwordsRow" Margin="0,0,0,10">
+                                <TextBlock Text="热词（逗号分隔）" Foreground="{DynamicResource DpMutedBrush}" Margin="0,0,0,4" />
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Content="保存热词" Click="OnSaveHotwordsClicked" Style="{StaticResource FluidGhostButtonStyle}" Margin="8,0,0,0" />
+                                    <TextBox x:Name="HotwordsBox" Padding="10,6" MaxLength="512" />
+                                </DockPanel>
+                            </StackPanel>
+                            <CheckBox x:Name="RetainAudioCheck" Content="{Binding [settings.keepAudio], Source={x:Static svc:L10nService.Instance}}"
                                       Style="{StaticResource FluidToggleSwitchStyle}" Margin="0,0,0,10"
                                       Checked="OnAudioRetentionChanged" Unchecked="OnAudioRetentionChanged" />
-                            <CheckBox x:Name="AutoExportMdCheck" Content="每次生成纪要后自动归档为 Markdown（带 session_id 防同名覆盖保护）"
+                            <CheckBox x:Name="AutoExportMdCheck" Content="{Binding [settings.archive], Source={x:Static svc:L10nService.Instance}}"
                                       Style="{StaticResource FluidToggleSwitchStyle}" Margin="0,0,0,10"
                                       Checked="OnAudioRetentionChanged" Unchecked="OnAudioRetentionChanged" />
+                            <TextBlock Text="我的发言人姓名" Foreground="{DynamicResource DpMutedBrush}" Margin="0,0,0,4" />
                             <DockPanel Margin="0,0,0,10">
                                 <Button DockPanel.Dock="Right" Content="保存" Click="OnSaveSelfSpeakerClicked" Style="{StaticResource FluidGhostButtonStyle}" Margin="8,0,0,0" />
-                                <TextBlock Text="我的发言人姓名（「这是我」）" VerticalAlignment="Center" Foreground="{DynamicResource DpMutedBrush}" Margin="0,0,10,0" />
                                 <TextBox x:Name="SelfSpeakerNameBox" Padding="10,6" MaxLength="64" />
                             </DockPanel>
                         </StackPanel>
@@ -530,51 +556,66 @@
             </ScrollViewer>
 
             <!-- 3. AI Model Settings -->
-            <ScrollViewer x:Name="AiPanel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
-                <StackPanel MaxWidth="860">
-                    <TextBlock Text="AI REASONING" FontSize="10" FontWeight="Medium" Foreground="{DynamicResource DpMutedBrush}" Margin="0,0,0,2" />
-                    <TextBlock Text="AI 模型与推理通道" Style="{StaticResource ReelPageTitleStyle}" Margin="0,0,0,14" />
-                    <Border Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
-                            BorderThickness="1" CornerRadius="14" Padding="18">
+            <ScrollViewer x:Name="AiPanel" Margin="0,40,0,0" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel MaxWidth="540">
+                    <!-- official -->
+                    <Border Background="{DynamicResource DpRecessedBrush}" Padding="3" CornerRadius="10">
+                        <UniformGrid Columns="2" KeyboardNavigation.DirectionalNavigation="Cycle">
+                            <RadioButton x:Name="CloudAiChoice" Style="{StaticResource FluidSegmentedRadioStyle}" GroupName="AiSource"
+                                         Content="Tally Cloud" IsChecked="True" Click="OnSourceTabClicked" />
+                            <RadioButton x:Name="PersonalAiChoice" Style="{StaticResource FluidSegmentedRadioStyle}" GroupName="AiSource"
+                                         Content="{Binding [cloud.personal], Source={x:Static svc:L10nService.Instance}}" Click="OnSourceTabClicked" />
+                        </UniformGrid>
+                    </Border>
+                    <DockPanel Margin="2,8,2,10">
+                        <TextBlock Text="{Binding [cloud.current], Source={x:Static svc:L10nService.Instance}}" Foreground="{DynamicResource DpMutedBrush}" Margin="0,0,8,0" />
+                        <TextBlock x:Name="AiCurrentSource" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    </DockPanel>
+                    <Button x:Name="UsePersonalAi" Click="OnUsePersonalClicked" Visibility="Collapsed" Margin="0,0,0,10"
+                            Content="{Binding [cloud.usePersonal], Source={x:Static svc:L10nService.Instance}}" Style="{StaticResource FluidGhostButtonStyle}" />
+                    <Border x:Name="CloudAiPanel" Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
+                            BorderThickness="1" CornerRadius="14" Padding="14" Margin="0,0,0,12">
                         <StackPanel>
-                            <!-- official -->
-                            <DockPanel Margin="0,0,0,8">
-                                <TextBlock Text="{Binding [managed.title], Source={x:Static svc:L10nService.Instance}}" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center" />
+                            <DockPanel>
+                                <Button x:Name="RefreshCreditsBtn" DockPanel.Dock="Right" Click="OnRefreshCreditsClicked"
+                                        Style="{StaticResource FluidGhostButtonStyle}" Padding="6,3" ToolTip="{Binding [managed.refresh], Source={x:Static svc:L10nService.Instance}}"
+                                        AutomationProperties.Name="{Binding [managed.refresh], Source={x:Static svc:L10nService.Instance}}" FontFamily="Segoe MDL2 Assets" Content="&#xE72C;" />
+                                <TextBlock Text="{Binding [cloud.aiTitle], Source={x:Static svc:L10nService.Instance}}" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" TextWrapping="Wrap" />
                             </DockPanel>
-                            <WrapPanel>
-                                <CheckBox x:Name="UseCloudAiCheck" Content="{Binding [managed.ai], Source={x:Static svc:L10nService.Instance}}"
-                                          Style="{StaticResource FluidToggleSwitchStyle}" Margin="0,0,22,6" Click="OnCloudToggleChanged" />
-                                <CheckBox x:Name="UseCloudSttCheck" Content="{Binding [managed.stt], Source={x:Static svc:L10nService.Instance}}"
-                                          Style="{StaticResource FluidToggleSwitchStyle}" Margin="0,0,0,6" Click="OnCloudToggleChanged" />
-                            </WrapPanel>
-                            <DockPanel x:Name="CreditsRow" Margin="0,0,0,6">
-                                <Button x:Name="RefreshCreditsBtn" DockPanel.Dock="Right" Style="{StaticResource FluidGhostButtonStyle}" Padding="8,4"
-                                        Content="{Binding [managed.refresh], Source={x:Static svc:L10nService.Instance}}" Click="OnRefreshCreditsClicked" />
-                                <TextBlock x:Name="CreditsText" VerticalAlignment="Center" TextWrapping="Wrap" TextOptions.TextFormattingMode="Display" Typography.NumeralAlignment="Tabular" />
-                            </DockPanel>
+                            <TextBlock Text="{Binding [cloud.aiHint], Source={x:Static svc:L10nService.Instance}}" Foreground="{DynamicResource DpMutedBrush}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                            <TextBlock x:Name="CloudAiTierHintText" Margin="0,6,0,0" TextWrapping="Wrap" Typography.NumeralAlignment="Tabular" AutomationProperties.LiveSetting="Polite" />
+                            <Button x:Name="AiAccountBtn" Tag="account" Click="OnNavClicked" Visibility="Collapsed" Margin="0,10,0,0"
+                                    Content="{Binding [cloud.upgrade], Source={x:Static svc:L10nService.Instance}}" Style="{StaticResource FluidPrimaryButtonStyle}" />
+                            <CheckBox x:Name="UseCloudAiCheck" Click="OnCloudToggleChanged" Style="{StaticResource FluidToggleSwitchStyle}" Visibility="Collapsed"
+                                      Content="{Binding [speech.enableCloud], Source={x:Static svc:L10nService.Instance}}" Margin="0,10,0,0" />
+                            <TextBlock x:Name="CreditsText" TextWrapping="Wrap" Margin="0,8,0,0" Typography.NumeralAlignment="Tabular" />
                             <TextBlock x:Name="ChargedText" TextWrapping="Wrap" Margin="0,0,0,6" Typography.NumeralAlignment="Tabular" />
                             <Expander x:Name="RecentUsage" Margin="0,0,0,10" Header="{Binding [managed.usage], Source={x:Static svc:L10nService.Instance}}" Expanded="OnUsageExpanded">
                                 <ScrollViewer MaxHeight="155" VerticalScrollBarVisibility="Auto">
                                     <TextBlock x:Name="RecentUsageText" TextWrapping="Wrap" Margin="0,6" Typography.NumeralAlignment="Tabular" />
                                 </ScrollViewer>
                             </Expander>
-                            <TextBlock x:Name="CloudAiTierHintText"
-                                       FontSize="11.5" Foreground="{DynamicResource DpMutedBrush}" TextWrapping="Wrap" Margin="0,0,0,14" />
-                            <!-- /official -->
-                            <ComboBox x:Name="AiProviderCombo" Width="240" HorizontalAlignment="Left" SelectionChanged="OnAiProviderChanged" Margin="0,0,0,12">
+                        </StackPanel>
+                    </Border>
+                    <!-- /official -->
+                    <Border x:Name="PersonalAiPanel" Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
+                            BorderThickness="1" CornerRadius="14" Padding="18">
+                        <StackPanel>
+                            <TextBlock Text="{Binding [settings.provider], Source={x:Static svc:L10nService.Instance}}" FontSize="12" Foreground="{DynamicResource DpMutedBrush}" Margin="0,0,0,4" />
+                            <ComboBox x:Name="AiProviderCombo" SelectionChanged="OnAiProviderChanged" Margin="0,0,0,12">
                                 <ComboBoxItem Content="OpenAI 兼容接口" Tag="OpenAI-Compatible" />
                                 <ComboBoxItem Content="Anthropic" Tag="Anthropic" />
                                 <ComboBoxItem Content="本机 Ollama" Tag="Ollama" />
                             </ComboBox>
                             <TextBlock Text="API Base URL" FontSize="12" Foreground="{DynamicResource DpMutedBrush}" />
-                            <TextBox x:Name="AiBaseUrlBox" Width="460" HorizontalAlignment="Left" Padding="10,7" Margin="0,4,0,10" FontFamily="Consolas" />
-                            <TextBlock Text="模型名称" FontSize="12" Foreground="{DynamicResource DpMutedBrush}" />
-                            <TextBox x:Name="AiModelNameBox" Width="460" HorizontalAlignment="Left" Padding="10,7" Margin="0,4,0,10" FontFamily="Consolas" />
-                            <TextBlock Text="API Key（Windows DPAPI 加密保存于本机独立保险库）" FontSize="12" Foreground="{DynamicResource DpMutedBrush}" />
-                            <PasswordBox x:Name="AiApiKeyBox" Width="460" HorizontalAlignment="Left" Padding="10,7" Margin="0,4,0,14" />
-                            <StackPanel Orientation="Horizontal">
+                            <TextBox x:Name="AiBaseUrlBox" Padding="10,7" Margin="0,4,0,10" FontFamily="Consolas" />
+                            <TextBlock Text="{Binding [settings.model], Source={x:Static svc:L10nService.Instance}}" FontSize="12" Foreground="{DynamicResource DpMutedBrush}" />
+                            <TextBox x:Name="AiModelNameBox" Padding="10,7" Margin="0,4,0,10" FontFamily="Consolas" />
+                            <TextBlock Text="API Key（Windows DPAPI 加密保存于本机独立保险库）" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource DpMutedBrush}" />
+                            <PasswordBox x:Name="AiApiKeyBox" Padding="10,7" Margin="0,4,0,14" />
+                            <StackPanel>
                                 <Button Content="保存模型配置" Click="OnSaveAiClicked" Style="{StaticResource FluidPrimaryButtonStyle}" />
-                                <TextBlock x:Name="AiSaveStatusText" VerticalAlignment="Center" Margin="12,0,0,0" FontSize="12" Foreground="{DynamicResource DpSuccessBrush}" />
+                                <TextBlock x:Name="AiSaveStatusText" TextWrapping="Wrap" Margin="0,6,0,0" FontSize="12" Foreground="{DynamicResource DpSuccessBrush}" />
                             </StackPanel>
                         </StackPanel>
                     </Border>
@@ -582,8 +623,8 @@
             </ScrollViewer>
 
             <!-- 4. Account & General Preferences -->
-            <ScrollViewer x:Name="AccountPanel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
-                <StackPanel MaxWidth="860">
+            <ScrollViewer x:Name="AccountPanel" Margin="0,40,0,0" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel MaxWidth="540">
                     <Button x:Name="MicrophoneSettings" Click="OnMicrophoneSettings" Style="{StaticResource FluidGhostButtonStyle}" HorizontalAlignment="Left"
                             Content="{Binding [record.micSettings], Source={x:Static svc:L10nService.Instance}}" Margin="0,0,0,14" />
                     <Border x:Name="RemindersCard" Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
@@ -613,10 +654,10 @@
                         <StackPanel>
                             <DockPanel Margin="0,0,0,6">
                                 <Button x:Name="LogoutAccountBtn" DockPanel.Dock="Right" Content="退出登录" Click="OnLogoutClicked" Style="{StaticResource FluidGhostButtonStyle}" />
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock x:Name="AccountTitleText" Text="Tally Cloud" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                    <Border Background="{DynamicResource DpSuccessSoftBrush}" CornerRadius="10" Padding="8,2" VerticalAlignment="Center">
-                                        <TextBlock x:Name="AccountPlanBadgeText" Text="FREE · 本地/BYOK 永久免费" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource DpSuccessBrush}" />
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" x:Name="AccountTitleText" Text="Tally Cloud" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                    <Border Background="{DynamicResource DpSuccessSoftBrush}" CornerRadius="10" Padding="8,2" HorizontalAlignment="Left" Margin="0,4,0,0">
+                                        <TextBlock x:Name="AccountPlanBadgeText" TextWrapping="Wrap" Text="FREE · 本地/BYOK 永久免费" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource DpSuccessBrush}" />
                                     </Border>
                                 </StackPanel>
                             </DockPanel>
@@ -637,8 +678,8 @@
                                         <Button x:Name="CheckoutSubmit" Click="OnCheckoutSubmit" Style="{StaticResource FluidPrimaryButtonStyle}" />
                                     </WrapPanel>
                                 </StackPanel>
-                                <DockPanel x:Name="CheckoutPending" Visibility="Collapsed">
-                                    <Image x:Name="CheckoutQr" DockPanel.Dock="Left" Width="160" Height="160" Margin="0,0,14,0" RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                                <StackPanel x:Name="CheckoutPending" Visibility="Collapsed">
+                                    <Image x:Name="CheckoutQr" HorizontalAlignment="Center" Width="160" Height="160" Margin="0,0,0,12" RenderOptions.BitmapScalingMode="NearestNeighbor" />
                                     <StackPanel VerticalAlignment="Center">
                                         <TextBlock x:Name="CheckoutSummary" TextWrapping="Wrap" FontWeight="SemiBold" />
                                         <TextBox x:Name="CheckoutReference" IsReadOnly="True" BorderThickness="0" Background="Transparent" FontFamily="Consolas" Margin="0,6" />
@@ -651,17 +692,20 @@
                                                     Content="{Binding [checkout.back], Source={x:Static svc:L10nService.Instance}}" Margin="0,0,0,6" />
                                         </WrapPanel>
                                     </StackPanel>
-                                </DockPanel>
+                                </StackPanel>
                                 <TextBlock x:Name="CheckoutMessage" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource DpMutedBrush}" Margin="0,6,0,0" />
                             </StackPanel>
-                            <DockPanel x:Name="RedeemProRow">
-                                <Button x:Name="MeetingTrialBtn" DockPanel.Dock="Right" Visibility="Collapsed"
-                                        Content="试用 Meeting Pro" Click="OnMeetingTrialClicked"
-                                        Style="{StaticResource FluidGhostButtonStyle}" Margin="8,0,0,0" />
-                                <Button x:Name="RedeemProBtn" DockPanel.Dock="Right" Content="兑换 Pro 卡密" Click="OnRedeemProClicked"
-                                        Style="{StaticResource FluidPrimaryButtonStyle}" Margin="8,0,0,0" />
-                                <TextBox x:Name="RedeemCodeBox" Padding="10,6" FontFamily="Consolas" ToolTip="输入 TALLY-PRO-... 兑换卡密" />
-                            </DockPanel>
+                            <StackPanel x:Name="RedeemProRow">
+                                <TextBlock Text="{Binding [settings.redeem], Source={x:Static svc:L10nService.Instance}}" Margin="0,0,0,6" FontWeight="SemiBold" />
+                                <TextBox x:Name="RedeemCodeBox" Padding="10,6" FontFamily="Consolas" Margin="0,0,0,8" />
+                                <WrapPanel>
+                                    <Button x:Name="MeetingTrialBtn" Visibility="Collapsed"
+                                            Content="试用 Meeting Pro" Click="OnMeetingTrialClicked"
+                                            Style="{StaticResource FluidGhostButtonStyle}" Margin="0,0,8,4" />
+                                    <Button x:Name="RedeemProBtn" Content="兑换 Pro 卡密" Click="OnRedeemProClicked"
+                                            Style="{StaticResource FluidPrimaryButtonStyle}" Margin="0,0,8,4" />
+                                </WrapPanel>
+                            </StackPanel>
                             <TextBlock x:Name="RedeemStatusText" FontSize="11.5" Foreground="{DynamicResource DpMutedBrush}" Margin="0,6,0,0" TextWrapping="Wrap" />
                         </StackPanel>
                     </Border>

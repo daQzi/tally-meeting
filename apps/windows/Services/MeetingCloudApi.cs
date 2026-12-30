@@ -7,6 +7,9 @@ using System.Text.Json;
 
 namespace DingPin.Windows.Meeting.Services;
 
+// Display only. Consent and entitlement are checked again before enabling either service.
+internal enum MeetingCloudOption { Unavailable, Upgrade, Exhausted, Available }
+
 internal sealed record MeetingCredits(long Remaining, long Limit, bool DailyWarning,
     int RealtimeRate, int OfflineRate, int FastPrice, int ProPrice,
     bool SpeechConfigured, bool AiConfigured, string[] SpeechProviders, string[] AiProviders)
@@ -14,6 +17,16 @@ internal sealed record MeetingCredits(long Remaining, long Limit, bool DailyWarn
     internal bool CanUseLive => Remaining > 0 && RealtimeRate > 0;
     internal bool CanUseFile => Remaining > 0 && OfflineRate > 0;
     internal bool CanUseAi => Remaining > 0 && (FastPrice > 0 || ProPrice > 0);
+
+    internal static MeetingCloudOption Option(bool speech, MeetingMembership? plan, MeetingCredits? credits)
+    {
+        if (plan == null || credits == null || !(speech ? credits.SpeechConfigured : credits.AiConfigured))
+            return MeetingCloudOption.Unavailable;
+        if (!plan.Active || !(speech ? plan.Stt : plan.Ai)) return MeetingCloudOption.Upgrade;
+        if (credits.Remaining <= 0) return MeetingCloudOption.Exhausted;
+        var usable = speech ? credits.CanUseLive || credits.CanUseFile : credits.CanUseAi;
+        return usable ? MeetingCloudOption.Available : MeetingCloudOption.Unavailable;
+    }
 
     public static MeetingCredits Parse(JsonElement root)
     {

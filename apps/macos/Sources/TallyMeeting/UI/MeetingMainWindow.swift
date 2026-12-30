@@ -109,8 +109,7 @@ struct MeetingMainRootView: View {
         if appState.requiresLogin { return true }
         switch appState.selectedMainSection {
         case .knowledgeAndHistory, .followUps, .insights: return true
-        case .settings: return [.generalAndAccount, .aiModel, .voiceAndMeeting].contains(appState.selectedSettingsSection)
-        default: return false
+        case .meetingAndQA, .library, .settings: return false
         }
     }
 

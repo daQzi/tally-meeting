@@ -95,6 +95,17 @@ struct ManagedGatewayTests {
         #expect(free.configured(speech: true) && !free.available("tally-stt-realtime"))
         let disabled = try decode(json.replacingOccurrences(of: "service_enabled\":true", with: "service_enabled\":false"))
         #expect(!disabled.configured(speech: true) && !disabled.configured(speech: false))
+        var depleted = catalog
+        depleted.credits.monthly_remaining = 0
+        for speech in [true, false] {
+            #expect(MeetingCloudOption(speech: speech, entitled: nil, catalog: free) == .unavailable)
+            #expect(MeetingCloudOption(speech: speech, entitled: false, catalog: nil) == .unavailable)
+            #expect(MeetingCloudOption(speech: speech, entitled: false, catalog: disabled) == .unavailable)
+            #expect(MeetingCloudOption(speech: speech, entitled: false, catalog: free) == .upgrade)
+            #expect(MeetingCloudOption(speech: speech, entitled: true, catalog: depleted) == .exhausted)
+            #expect(MeetingCloudOption(speech: speech, entitled: true, catalog: catalog) == .available)
+        }
+        #expect(MeetingCloudOption(speech: true, entitled: true, catalog: noRate) == .unavailable)
     }
 
     @Test("Managed endpoints require an exact TLS origin, path and protocol")
