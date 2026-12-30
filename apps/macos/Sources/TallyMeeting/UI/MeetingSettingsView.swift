@@ -648,7 +648,7 @@ struct MeetingSettingsView: View {
                     .font(.system(size: 11.5))
                     .foregroundStyle(paper.secondary)
             }
-            Picker(title, selection: Binding(get: { speechChoice }, set: chooseSpeech)) {
+            Picker(title, selection: Binding(get: { speechChoice }, set: { chooseSpeech($0) })) {
                 ForEach(ListenSTTEngineKind.allCases) { engine in
                     Text(engine.settingsTitle).tag(SpeechChoice.personal(engine))
                 }

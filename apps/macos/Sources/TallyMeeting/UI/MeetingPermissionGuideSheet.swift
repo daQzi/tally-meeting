@@ -10,7 +10,7 @@ struct MeetingAudioSourcePicker: View {
     var body: some View {
         Picker(L10n.tr("audio.source", default: "Audio source"), selection: Binding(
             get: { appState.persisted.listenConfig.audioSource },
-            set: appState.selectAudioSource
+            set: { appState.selectAudioSource($0) }
         )) {
             Text(L10n.tr("audio.mic", default: "Microphone")).tag(MeetingAudioSource.microphone)
             Text(L10n.tr("audio.system", default: "System audio")).tag(MeetingAudioSource.system)
