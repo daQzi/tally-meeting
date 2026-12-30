@@ -1,5 +1,6 @@
 import Foundation
 import TallyMeetingCore
+import TallySharedCore
 import Testing
 
 struct ManagedGatewayTests {
@@ -20,6 +21,34 @@ struct ManagedGatewayTests {
     }
 
     #if TALLY_OFFICIAL
+    @Test("Restored sessions survive network failures and unprivileged responses, but expire on authenticated 401",
+          arguments: [0, 200, 401, 403, 503])
+    @MainActor func restoredSession(status: Int) async throws {
+        let namespace = UUID().uuidString
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(namespace)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = KeychainSecretStore(service: namespace, localStore: LocalEncryptedSecretStore(directoryURL: dir))
+        let profile = CloudUserProfile(id: "test", displayName: "test", identifier: "test")
+        let json = String(decoding: try JSONEncoder().encode(profile), as: UTF8.self)
+        try #require(store.saveSecret(UUID().uuidString, account: KeychainSecretStore.cloudAccessTokenAccount))
+        try #require(store.saveSecret(json, account: KeychainSecretStore.cloudUserProfileAccount))
+        let account = MeetingCloudSession.makeAccount(secretStore: store,
+            config: CloudConfig(cloudURL: "https://cloud.example.test"), defaultsKeyPrefix: namespace) {
+                _, url, headers, _, _ in
+                if url.hasSuffix("/v1/me"), headers["Authorization"] != nil {
+                    return CloudHTTPWireResult(status: status, body: #"{"account_id":"test","masked_email":"updated"}"#, error: "")
+                }
+                // Public offer failures and a rejected logout must not invalidate another session or recurse.
+                return CloudHTTPWireResult(status: headers["Authorization"] == nil || url.hasSuffix("/v1/auth/logout") ? 401 : 503,
+                                           body: "", error: "")
+            }
+        try #require(account.isAuthenticated)
+        await account.syncAccountStateSilently()
+        #expect(account.requiresLoginGate == (status == 401))
+        #expect(store.readSecret(account: KeychainSecretStore.cloudAccessTokenAccount).isEmpty == (status == 401))
+        if status == 200 { #expect(account.user?.identifier == "updated") }
+    }
+
     @Test("Managed endpoints require an exact TLS origin, path and protocol")
     func exactOrigin() throws {
         let cloud = "https://cloud.example.test"

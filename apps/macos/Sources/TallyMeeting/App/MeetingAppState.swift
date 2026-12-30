@@ -275,12 +275,7 @@ public final class MeetingAppState {
         self.secretStore = KeychainSecretStore(service: MeetingEdition.bundleID + ".secrets", localStore: vault)
 
         #if TALLY_OFFICIAL
-        // Shared Tally Cloud login only — strictly disables host registration & relay lease so Free remote slots are never consumed.
-        self.cloudAccount = CloudAccountManager(
-            secretStore: secretStore,
-            enableHostSync: false,
-            defaultsKeyPrefix: "tally.meeting.cloud."
-        )
+        self.cloudAccount = MeetingCloudSession.makeAccount(secretStore: secretStore)
         #endif
 
         let kbURL = appDir.appendingPathComponent("knowledge.sqlite")
