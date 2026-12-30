@@ -143,7 +143,7 @@ struct MeetingCheckoutView: View {
     private func text(_ key: String) -> String { L10n.tr("checkout." + key, default: key) }
     private func money(_ amount: Int) -> String { (Decimal(amount) / 100).formatted(.currency(code: "CNY")) }
     private func plan(_ offer: MeetingCheckout.Offer) -> String {
-        let name = offer.bundle ? "Tally Pro (Agent + Meeting)" : "Meeting Pro"
+        let name = offer.bundle ? "Tally Pro (Remote + Meeting)" : "Meeting Pro"
         return "\(name) · \(offer.duration_days) \(text("days")) · \(money(offer.amount_minor))"
     }
 
@@ -192,7 +192,7 @@ struct MeetingCheckoutView: View {
                     Text(text("ineligible")).font(.callout).foregroundStyle(.secondary)
                 }
                 HStack {
-                    Picker(text("method"), selection: Binding(get: { store.method }, set: store.changeMethod)) {
+                    Picker(text("method"), selection: Binding(get: { store.method }, set: { store.changeMethod($0) })) {
                         ForEach(offer.methods, id: \.self) { Text(text($0)).tag($0) }
                     }.labelsHidden().frame(maxWidth: 170)
                     Spacer(minLength: 8)

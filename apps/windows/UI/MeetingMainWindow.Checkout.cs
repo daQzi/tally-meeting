@@ -100,7 +100,7 @@ public partial class MeetingMainWindow
             if (rows.Length == 0) { CheckoutMessage.Text = CheckoutText("unavailable"); return; }
             foreach (var row in rows)
             {
-                var name = row.Bundle ? "Tally Pro (Agent + Meeting)" : "Meeting Pro";
+                var name = row.Bundle ? "Tally Pro (Remote + Meeting)" : "Meeting Pro";
                 var title = $"{name} · {row.DurationDays} {CheckoutText("days")} · {Money(row.AmountMinor)}";
                 CheckoutOffer.Items.Add(new ComboBoxItem { Content = title, Tag = row });
             }
