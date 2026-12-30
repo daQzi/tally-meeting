@@ -70,7 +70,7 @@ struct MeetingCloudSourceView<Details: View>: View {
                     if requested || option == .available {
                         Divider()
                         Toggle(L10n.tr("speech.enableCloud", default: "Enable Tally Cloud"),
-                               isOn: Binding(get: { requested }, set: setEnabled))
+                               isOn: Binding(get: { requested }, set: { setEnabled($0) }))
                             .toggleStyle(.switch).tint(palette.homeSwitchAccent)
                         if needsReview {
                             Text(L10n.tr("managed.reviewProvider", default: "Review the changed provider."))
