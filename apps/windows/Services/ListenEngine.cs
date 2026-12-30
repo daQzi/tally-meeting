@@ -49,6 +49,9 @@ public sealed class ListenEngine : IDisposable
     private string _status = "";
 
     public LocalMeetingStore Store => _store;
+    private TimeSpan _priorDuration;
+    private readonly System.Diagnostics.Stopwatch _recordClock = new();
+    public TimeSpan Elapsed { get { lock (_lock) return _priorDuration + _recordClock.Elapsed; } }
     public bool Busy { get { lock (_lock) return _capture != null || _finishing || _session.Cards.Any(c => c.IsStreaming); } }
     public string? PausedSessionId { get { lock (_lock) return _pausedSessionId; } }
     public bool IsListening { get { lock (_lock) return _session.IsListening; } }
@@ -197,6 +200,7 @@ public sealed class ListenEngine : IDisposable
                         if (audioPath.Length != 0) _store.UpdateSessionFields(sessionId, audioFilePath: playlist);
                     }
                     started = true;
+                    var resumingPause = resumeSessionId != null && resumeSessionId == _pausedSessionId;
                     _pausedSessionId = null;
                     _currentSessionId = sessionId;
                     _currentAudioFilePath = playlist;
@@ -210,6 +214,9 @@ public sealed class ListenEngine : IDisposable
                     _session.ActiveModeId = mode;
                     _session.ActiveModeName = mode == "interview" ? "实时解答" : "会议总结";
                     _session.MicEnabled = microphone;
+                    _priorDuration = resumingPause
+                        ? _priorDuration + _recordClock.Elapsed : TimeSpan.FromSeconds(offset);
+                    _recordClock.Restart();
                     _session.IsListening = true;
                     _session.StartedAtUtc = now.UtcDateTime;
                     #if TALLY_OFFICIAL
@@ -257,6 +264,7 @@ public sealed class ListenEngine : IDisposable
             lock (_lock)
             {
                 _session.Entries.RemoveAll(e => !e.IsFinal);
+                _recordClock.Stop();
                 _session.IsListening = false;
                 _capture = null;
                 _stopping = false;

@@ -16,7 +16,7 @@
 #else
   #error Invalid TALLY_BUILD_FLAVOR
 #endif
-#define MyAppVersion "0.7.0"
+#define MyAppVersion "0.8.0"
 #define MyAppExeName "TallyMeeting.exe"
 
 [Setup]

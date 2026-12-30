@@ -44,52 +44,21 @@ struct MeetingSettingsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Flight Deck compact header with capsule section switcher
-            HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("SETTINGS")
-                        .font(.system(size: 10, weight: .medium))
-                        .tracking(0.6)
-                        .foregroundStyle(paper.tertiary)
-                    Text("设置")
-                        .font(.system(size: 18, weight: .bold))
-                        .tracking(-0.2)
-                        .foregroundStyle(paper.ink)
-                }
-
-                Spacer(minLength: 8)
-
-                HStack(spacing: 3) {
-                    ForEach(MeetingSettingsSection.allCases) { sec in
-                        let selected = appState.selectedSettingsSection == sec
-                        Button {
-                            appState.selectedSettingsSection = sec
-                        } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: sec.symbol)
-                                    .font(.system(size: 11, weight: .medium))
-                                Text(sec.title)
-                                    .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
-                            }
-                            .foregroundStyle(selected ? paper.meetingAccentInk : paper.secondary)
-                            .padding(.horizontal, 11)
-                            .frame(height: 28)
-                            .background(selected ? paper.meetingAccent : Color.clear, in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(3)
-                .background(paper.well, in: Capsule())
+            if appState.selectedSettingsSection != .root {
+                Button { appState.selectedSettingsSection = .root } label: {
+                    Label(appState.selectedSettingsSection.title, systemImage: "chevron.left")
+                        .font(.system(size: 14, weight: .semibold))
+                }.buttonStyle(.plain).frame(maxWidth: .infinity, alignment: .leading).padding(14)
+                Divider()
             }
-            .padding(.horizontal, 22)
-            .padding(.vertical, 14)
-
-            Rectangle().fill(paper.engraveDark).frame(height: 0.5)
-
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 14) {
                     switch appState.selectedSettingsSection {
+                    case .root: settingsIndex
+                    case .general: generalSection
+                    case .advanced: advancedSection
+                    case .reminders: detectionSettings
+                    case .updates: MeetingUpdateView(appState: appState, palette: palette)
                     case .aiModel:
                         aiModelSection
                     case .voiceAndMeeting:
@@ -98,10 +67,11 @@ struct MeetingSettingsView: View {
                         generalAndAccountSection
                     }
                 }
-                .padding(22)
+                .padding(14)
                 .frame(maxWidth: 860, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .center)
             }
+            .id(appState.selectedSettingsSection)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(paper.plateTop)
@@ -149,6 +119,65 @@ struct MeetingSettingsView: View {
     }
 
     // MARK: - Flight Deck 14pt Group Shell (mirrors Tally Remote SettingsWindow.settingsGroup)
+
+    private var settingsIndex: some View {
+        VStack(spacing: 15) {
+            #if TALLY_OFFICIAL
+            indexGroup([.generalAndAccount])
+            #endif
+            indexGroup([.voiceAndMeeting, .aiModel, .reminders])
+            indexGroup([.general, .advanced])
+            indexGroup([.updates])
+        }
+    }
+
+    private func indexGroup(_ sections: [MeetingSettingsSection]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(sections) { section in
+                if section != sections.first { Divider().padding(.leading, 44) }
+                HStack(spacing: 8) {
+                    Button { appState.selectedSettingsSection = section } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: section.symbol).frame(width: 20).foregroundStyle(paper.secondary)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(section.title).font(.system(size: 13, weight: .medium))
+                                if section == .updates { Text(MeetingUpdater.versionLabel).font(.caption).foregroundStyle(paper.secondary) }
+                            }
+                            Spacer(minLength: 0)
+                            Text(indexDetail(section)).font(.caption).foregroundStyle(paper.secondary).lineLimit(1)
+                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(paper.secondary)
+                        }.frame(minHeight: section == .updates ? 62 : 54).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                    if section == .updates && MeetingUpdater.enabled {
+                        Button(appState.updater.actionTitle) {
+                            appState.selectedSettingsSection = .updates
+                            if !appState.updater.hasUpdate { appState.updater.check() }
+                        }.buttonStyle(DingPinButtonStyle(.secondary, size: .compact, palette: palette))
+                    }
+                }.padding(.horizontal, 14)
+            }
+        }.background(paper.surface, in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(paper.engraveDark, lineWidth: 0.6))
+    }
+
+    private func indexDetail(_ section: MeetingSettingsSection) -> String {
+        switch section {
+        case .voiceAndMeeting: return appState.usesManagedSTT ? "Tally Cloud" : appState.persisted.listenConfig.sttEngine.settingsTitle
+        case .aiModel:
+            if appState.usesManagedAI { return "Tally Cloud" }
+            switch appState.persisted.listenConfig.preferredProvider {
+            case .openAICompatible: return "API Key"
+            case .appleIntelligence: return "Apple Intelligence"
+            case .ollama: return "Ollama"
+            case .localCLIAgent: return "CLI Agent"
+            }
+        #if TALLY_OFFICIAL
+        case .generalAndAccount: return appState.cloudAccount.user?.displayName ?? ""
+        #endif
+        case .advanced: return "CLI · MCP"
+        default: return ""
+        }
+    }
 
     private func settingsGroup<Content: View>(
         _ title: String,
@@ -896,6 +925,12 @@ struct MeetingSettingsView: View {
                 }
             }
 
+            Picker(L10n.tr("compact.qa", default: "Live Q&A"), selection: Binding(
+                get: { appState.persisted.listenConfig.answerLength },
+                set: { appState.persisted.listenConfig.answerLength = $0; appState.schedulePersist() }
+            )) {
+                ForEach(ListenAnswerLength.allCases) { value in Text(value.displayName).tag(value) }
+            }.pickerStyle(.segmented)
             settingsGroup(
                 "本地录音留存与自动归档",
                 subtitle: "录音默认保存在本机，用于双轨波形回放与事后换模型重转写；可随时关闭或在单场会议中仅删音频。"
@@ -981,8 +1016,6 @@ struct MeetingSettingsView: View {
                     .padding(.vertical, 10)
                 }
             }
-
-            detectionSettings
 
             settingsGroup("会议与专有热词") {
                 SettingsIconRow(symbol: "person.wave.2", title: "我的发言人姓名（「这是我」）", palette: palette) {
@@ -1146,6 +1179,11 @@ struct MeetingSettingsView: View {
             }
             #endif
 
+        }
+    }
+
+    private var advancedSection: some View {
+        VStack(alignment: .leading, spacing: 16) {
             settingsGroup(
                 "开发者接入：本地 CLI、零端口 Stdio MCP 与 Hooks",
                 subtitle: "让 Antigravity / Claude / Cursor 只读检索会议纪要与转写，零本地监听端口，写入统一走审阅提案。"
@@ -1196,6 +1234,11 @@ struct MeetingSettingsView: View {
                 .padding(.vertical, 10)
             }
 
+        }
+    }
+
+    private var generalSection: some View {
+        VStack(alignment: .leading, spacing: 16) {
             settingsGroup("基础与外观") {
                 SettingsIconRow(symbol: "power", title: "开机自启", palette: palette) {
                     Toggle("", isOn: Binding(

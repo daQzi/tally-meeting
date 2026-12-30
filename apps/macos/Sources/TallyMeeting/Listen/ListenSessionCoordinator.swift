@@ -1698,7 +1698,9 @@ public final class ListenSessionCoordinator {
 
                 if let started = self.sessionStartDate {
                     let secs = max(0, Int(self.accumulatedElapsedBeforePause + Date().timeIntervalSince(started)))
-                    self.elapsedClockText = String(format: "%02d:%02d", secs / 60, secs % 60)
+                    self.elapsedClockText = secs < 3600
+                        ? String(format: "%02d:%02d", secs / 60, secs % 60)
+                        : String(format: "%02d:%02d:%02d", secs / 3600, secs / 60 % 60, secs % 60)
                 }
 
                 // 静音尾巴自动接话判定

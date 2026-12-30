@@ -60,11 +60,16 @@ struct MeetingMainRootView: View {
         .foregroundStyle(palette.homeInk)
         .preferredColorScheme(ThemeManager.shared.preferredSwiftUIColorScheme)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onChange(of: needsReadingWindow, initial: true) { _, expanded in
+            appState.onExpandWorkspace?(expanded)
+        }
         .onChange(of: appState.requiresLogin, initial: true) { _, requiresLogin in
             if requiresLogin { showCommandPalette = false }
+            if !requiresLogin { appState.updater.checkIfDue() }
             appState.runStartupPermissionCheckIfNeeded()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            if !appState.requiresLogin { appState.updater.checkIfDue() }
             appState.runStartupPermissionCheckIfNeeded()
         }
         #if TALLY_OFFICIAL
@@ -100,121 +105,70 @@ struct MeetingMainRootView: View {
         }
     }
 
-    // MARK: - Unified 40pt Tally Instrument Top Navigation Shell (matching Tally Remote)
+    private var needsReadingWindow: Bool {
+        if appState.requiresLogin { return true }
+        switch appState.selectedMainSection {
+        case .knowledgeAndHistory, .followUps, .insights: return true
+        case .settings: return [.generalAndAccount, .aiModel, .voiceAndMeeting].contains(appState.selectedSettingsSection)
+        default: return false
+        }
+    }
+
+    private var currentTab: MeetingMainSection {
+        switch appState.selectedMainSection {
+        case .settings: return .settings
+        case .meetingAndQA: return .meetingAndQA
+        default: return .library
+        }
+    }
 
     private var unifiedFlightDeckShell: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                HStack(spacing: 8) {
-                    // Traffic-light safe inset on left
-                    Spacer().frame(width: 68)
-
-                    HStack(spacing: 7) {
-                        TallyLogo()
-                            .frame(width: 18, height: 18)
-                        Text(MeetingEdition.appName)
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundStyle(palette.homeInk)
-                    }
-                }
-                Spacer(minLength: 4)
+            HStack(spacing: 6) {
+                Spacer().frame(width: 58)
                 ViewThatFits(in: .horizontal) {
                     sectionPicker(compact: false).fixedSize()
                     sectionPicker(compact: true).fixedSize()
                 }
                 Spacer(minLength: 4)
-                HStack(spacing: 8) {
-
-                    // Active recording status pill (click to open/expand HUD)
-                    if appState.isListenActive {
-                        Button {
-                            appState.openActiveListenDrawer()
-                        } label: {
-                            HStack(spacing: 5) {
-                                Circle()
-                                    .fill(appState.isLiveQAActive ? paper.meetingAccent : paper.stateAlert)
-                                    .overlay(Circle().strokeBorder(.white, lineWidth: 1))
-                                    .frame(width: 6.5, height: 6.5)
-                                Text(appState.activeModeLabel)
-                                    .font(.system(size: 10.5, weight: .semibold))
-                                Text(appState.activeElapsedClockText)
-                                    .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
-                            }
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 9)
-                            .frame(height: 24)
-                            .background(paper.stageBg, in: Capsule())
-                            .overlay(Capsule().strokeBorder(paper.stageHairline, lineWidth: 0.6))
-                        }
-                        .buttonStyle(.plain)
-                        .help("点击展开实时会议与提词浮窗")
-                    }
-
-                    // Quick ⌘K Search Pill
-                    Button {
-                        showCommandPalette = true
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "magnifyingglass")
-                                .font(.system(size: 10, weight: .semibold))
-                            Text("⌘K")
-                                .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                        }
-                        .foregroundStyle(palette.homeMuted)
-                        .padding(.horizontal, 8)
-                        .frame(height: 24)
-                        .background(palette.homeSurface, in: Capsule())
-                        .overlay(Capsule().strokeBorder(palette.homeBorder, lineWidth: 0.6))
-                    }
-                    .buttonStyle(.plain)
-                    .help("快速搜索历史会议与执行命令（⌘K）")
-
-                    // Stealth toggle pill (mirrors Tally Remote's header Capsule toggle)
-                    Button {
-                        appState.isStealthEnabled.toggle()
-                    } label: {
-                        HStack(spacing: 4) {
-                            Circle()
-                                .fill(appState.isStealthEnabled ? paper.meetingAccent : paper.tertiary.opacity(0.55))
-                                .frame(width: 5.5, height: 5.5)
-                            Text(appState.isStealthEnabled
-                                ? L10n.tr("nav.stealth_on", default: "隐身开")
-                                : L10n.tr("nav.stealth_off", default: "隐身关"))
-                                .font(.system(size: 10.5, weight: .medium))
-                                .foregroundStyle(appState.isStealthEnabled ? palette.homeInk : palette.homeMuted)
-                        }
-                        .padding(.horizontal, 8)
-                        .frame(height: 24)
-                        .background(palette.homeSurface, in: Capsule())
-                        .overlay(Capsule().strokeBorder(palette.homeBorder, lineWidth: 0.6))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(appState.isStealthEnabled ? .isSelected : [])
-                    .help(appState.isStealthEnabled ? "共享屏幕或录屏时自动隐藏浮窗（点击关闭）" : "当前允许录屏捕获浮窗（点击开启共享隐身）")
+                if currentTab == .library {
+                    Button { showCommandPalette = true } label: { Image(systemName: "magnifyingglass") }
+                        .buttonStyle(.plain).help(L10n.tr("insights.search", default: "Search"))
                 }
+                Button { appState.onMinimizeToCapsule?() } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "pip.enter")
+                        Text(appState.isListenActive ? appState.activeElapsedClockText : L10n.tr("compact.float", default: "Float"))
+                    }
+                    .font(.system(size: 11, weight: .medium).monospacedDigit())
+                    .padding(.horizontal, 9).frame(height: 24)
+                    .background(palette.homeSurface, in: Capsule())
+                    .overlay(Capsule().strokeBorder(palette.homeBorder, lineWidth: 0.6))
+                }.buttonStyle(.plain).help(L10n.tr("compact.float", default: "Float"))
             }
-            .padding(.horizontal, 14)
-            .frame(height: 40)
-            .background(palette.homeTopbar)
-
-            Rectangle().fill(palette.homeBorder).frame(height: 0.5)
-
-            detailContent
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.horizontal, 12).frame(height: 40).background(palette.homeTopbar)
+            Divider()
+            if currentTab == .library && appState.selectedMainSection != .library {
+                Button { appState.selectedMainSection = .library } label: {
+                    Label(MeetingMainSection.library.title, systemImage: "chevron.left")
+                }.buttonStyle(.plain).frame(maxWidth: .infinity, alignment: .leading).padding(10)
+            }
+            detailContent.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
     private func sectionPicker(compact: Bool) -> some View {
         HStack(spacing: 2) {
-            ForEach(MeetingMainSection.allCases) { section in
-                let active = appState.selectedMainSection == section
+            ForEach([MeetingMainSection.meetingAndQA, .library, .settings]) { section in
+                let active = currentTab == section
                 Button {
+                    if section == .settings { appState.selectedSettingsSection = .root }
                     appState.selectedMainSection = section
                 } label: {
                     HStack(spacing: 4) {
                         if compact { Image(systemName: section.symbol) }
                         else { Text(section.title).font(.system(size: 12, weight: active ? .semibold : .medium)) }
-                        if section == .meetingAndQA && appState.isListenActive {
+                        if (section == .meetingAndQA && appState.isListenActive) || (section == .settings && appState.updater.hasUpdate) {
                             Circle()
                                 .fill(appState.isLiveQAActive ? paper.meetingAccent : paper.stateAlert)
                                 .frame(width: 5.5, height: 5.5)
@@ -252,6 +206,8 @@ struct MeetingMainRootView: View {
         switch appState.selectedMainSection {
         case .meetingAndQA:
             MeetingAndQAHomeView(appState: appState, palette: palette)
+        case .library:
+            MeetingAndQAHomeView(appState: appState, palette: palette, library: true)
         case .knowledgeAndHistory:
             MeetingKnowledgeHubView(appState: appState, palette: palette)
         case .insights:

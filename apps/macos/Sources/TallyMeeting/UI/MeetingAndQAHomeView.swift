@@ -4,14 +4,13 @@ import TallyMeetingCore
 import TallySharedCore
 import TallySharedUI
 
-/// Flight Deck Workbench Home for Tally Meeting:
-/// Dark cockpit stage strip + Dual-Mode control cards (会议总结 / 实时解答) + Recent sessions & quick hub shortcuts.
 struct MeetingAndQAHomeView: View {
     @Bindable var appState: MeetingAppState
     let palette: PrismPalette
+    var library = false
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var permissionRefreshNonce = 0
+    @State private var showsAudioSources = false
 
     private var paper: BrushedReelTokens.Palette {
         ThemeManager.shared.effectiveIsDark(systemScheme: colorScheme)
@@ -41,40 +40,36 @@ struct MeetingAndQAHomeView: View {
         return appState.persisted.listenConfig.sttEngine.settingsTitle
     }
 
-    private var aiProviderDisplayName: String {
-        appState.usesManagedAI ? "Tally Cloud" : appState.persisted.listenConfig.preferredProvider.displayName
-    }
-
     var body: some View {
         let _ = permissionRefreshNonce
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                cockpitStageHeader
-
-                if appState.hasMissingCorePermissions {
-                    inlinePermissionsBanner
+            if let coordinator = activeCoordinator {
+                VStack(alignment: .leading, spacing: 14) {
+                    if !library {
+                        stage(coordinator)
+                        if appState.hasMissingCorePermissions { inlinePermissionsBanner }
+                        if let call = appState.meetingDetector.pendingMeetingSuggestion { detectedCallBanner(call) }
+                        if let error = coordinator.errorBanner {
+                            Text(error).font(.caption).foregroundStyle(paper.stateAlert)
+                        }
+                    }
+                    if library || (!coordinator.isListening && !coordinator.isPaused) {
+                        recent(coordinator)
+                    } else {
+                        Button { appState.openActiveListenDrawer() } label: {
+                            Label(L10n.tr("record.expand", default: "Live captions & notes"), systemImage: "rectangle.expand.vertical")
+                        }
+                        .buttonStyle(DingPinButtonStyle(.secondary, size: .regular, fullWidth: true, palette: palette))
+                        ForEach(coordinator.entries.suffix(3)) { entry in
+                            Text(entry.text).font(.system(size: 13)).lineLimit(2)
+                        }
+                    }
+                    if library { destinations }
                 }
-
-                if let suggestion = appState.meetingDetector.pendingMeetingSuggestion {
-                    detectedCallBanner(suggestion)
-                }
-
-                // Dual Hero Mode Cards: 会议总结 + 实时解答
-                HStack(alignment: .top, spacing: 14) {
-                    summaryModeCard
-                    liveQAModeCard
-                }
-
-                // Recent Sessions & Quick Material Strip
-                if let coordinator = activeCoordinator {
-                    recentSessionsCard(coordinator: coordinator)
-                }
+                .padding(14).frame(maxWidth: 640)
+                .frame(maxWidth: .infinity)
             }
-            .padding(22)
-            .frame(maxWidth: 920, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .center)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(paper.plateTop)
         .onAppear {
             permissionRefreshNonce &+= 1
@@ -125,51 +120,18 @@ struct MeetingAndQAHomeView: View {
     }
 
     private func detectedCallBanner(_ banner: MeetingQuickStartBanner) -> some View {
-        HStack(spacing: 12) {
-            Circle()
-                .fill(paper.meetingAccent)
-                .frame(width: 8, height: 8)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(banner.title)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(paper.ink)
-
-                }
-                Text(banner.subtitle)
-                    .font(.system(size: 11))
-                    .foregroundStyle(paper.secondary)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(paper.meetingAccent)
+                    .frame(width: 8, height: 8)
+                Text(banner.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(paper.ink)
             }
-            Spacer(minLength: 8)
-            if !banner.ending, let item = banner.meetingItem, !item.seriesID.isEmpty, let coord = activeCoordinator {
-                Button(followText("brief")) {
-                    _ = coord.createBlankMeetingSession(title: item.title, seriesID: item.seriesID)
-                    coord.requestedNoteSubtab = "followUps"
-                    appState.requestedHubSection = .pastMeetings
-                    appState.selectedMainSection = .knowledgeAndHistory
-                }
-                .buttonStyle(DingPinButtonStyle(.secondary, size: .compact, palette: palette))
+            Text(banner.subtitle).font(.system(size: 11)).foregroundStyle(paper.secondary)
+            ViewThatFits(in: .horizontal) {
+                HStack { reminderActions(banner) }.fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading) { reminderActions(banner) }
             }
-            Button(detectionText(banner.ending ? "continue" : "ignore")) {
-                appState.meetingDetector.dismissCurrentSuggestion()
-            }
-            .buttonStyle(DingPinButtonStyle(.subtle, size: .compact, palette: palette))
-            if !banner.ending {
-                Button(detectionText("later")) { appState.meetingDetector.snooze() }
-                    .buttonStyle(DingPinButtonStyle(.secondary, size: .compact, palette: palette))
-            }
-            Button(detectionText(banner.ending ? "stop" : "start")) {
-                if banner.ending {
-                    appState.meetingDetector.dismissCurrentSuggestion()
-                    guard let active = appState.standaloneListenCoordinator, active.isListening,
-                          banner.recordingID == active.currentSessionID else { return }
-                    active.endWorkspaceSession()
-                } else {
-                    appState.startDetectedMeeting()
-                }
-            }
-            .buttonStyle(DingPinButtonStyle(.primary, size: .compact, palette: palette))
-            .disabled(!banner.ending && (activeCoordinator?.isPaused == true || activeCoordinator?.canStartRecording == false))
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
@@ -180,438 +142,187 @@ struct MeetingAndQAHomeView: View {
         )
     }
 
-    // MARK: - Dark Cockpit Stage Header
-
-    private var cockpitStageHeader: some View {
-        let listening = appState.isListenActive
-        let stateColor: Color = listening
-            ? (appState.isLiveQAActive ? paper.stateOk : paper.stateAlert)
-            : paper.stateOk
-
-        return HStack(alignment: .center, spacing: 16) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text("DUAL-TRACK MEETING STUDIO")
-                    .font(.system(size: 10, weight: .medium))
-                    .tracking(0.8)
-                    .foregroundStyle(BrushedReelTokens.dark.stageSecondary)
-
-                HStack(spacing: 10) {
-                    Text(listening ? "\(appState.activeModeLabel)进行中" : "随时开听，安静出纪要")
-                        .font(.system(size: 21, weight: .bold))
-                        .tracking(-0.3)
-                        .foregroundStyle(.white)
-
-                    HStack(spacing: 5) {
-                        Circle()
-                            .fill(stateColor)
-                            .overlay(Circle().strokeBorder(.white, lineWidth: 1.1))
-                            .frame(width: 7, height: 7)
-                        Text(listening ? "LIVE" : "FREE · READY")
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(.white)
-                    }
-                    .padding(.horizontal, 9)
-                    .frame(height: 22)
-                    .background(paper.stagePanel, in: Capsule())
-                    .overlay(Capsule().strokeBorder(paper.stageHairline, lineWidth: 0.5))
-                }
-
-                HStack(spacing: 12) {
-                    Label(sttEngineDisplayName, systemImage: "waveform")
-                    Text("·").foregroundStyle(BrushedReelTokens.dark.stageTertiary)
-                    Label(aiProviderDisplayName, systemImage: "cpu")
-                    if appState.isStealthEnabled {
-                        Text("·").foregroundStyle(BrushedReelTokens.dark.stageTertiary)
-                        Label("共享隐身已开启", systemImage: "eye.slash")
-                    }
-                }
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(BrushedReelTokens.dark.stageSecondary)
+    @ViewBuilder
+    private func reminderActions(_ banner: MeetingQuickStartBanner) -> some View {
+        if !banner.ending, let item = banner.meetingItem, !item.seriesID.isEmpty, let coord = activeCoordinator {
+            Button(followText("brief")) {
+                _ = coord.createBlankMeetingSession(title: item.title, seriesID: item.seriesID)
+                coord.requestedNoteSubtab = "followUps"
+                appState.requestedHubSection = .pastMeetings
+                appState.selectedMainSection = .knowledgeAndHistory
             }
+            .buttonStyle(DingPinButtonStyle(.secondary, size: .compact, palette: palette))
+        }
+        Button(detectionText(banner.ending ? "continue" : "ignore")) {
+            appState.meetingDetector.dismissCurrentSuggestion()
+        }
+        .buttonStyle(DingPinButtonStyle(.subtle, size: .compact, palette: palette))
+        if !banner.ending {
+            Button(detectionText("later")) { appState.meetingDetector.snooze() }
+                .buttonStyle(DingPinButtonStyle(.secondary, size: .compact, palette: palette))
+        }
+        Button(detectionText(banner.ending ? "stop" : "start")) {
+            if banner.ending {
+                appState.meetingDetector.dismissCurrentSuggestion()
+                guard let active = appState.standaloneListenCoordinator, active.isListening,
+                      banner.recordingID == active.currentSessionID else { return }
+                active.endWorkspaceSession()
+            } else {
+                appState.startDetectedMeeting()
+            }
+        }
+        .buttonStyle(DingPinButtonStyle(.primary, size: .compact, palette: palette))
+        .disabled(!banner.ending && (activeCoordinator?.isPaused == true || activeCoordinator?.canStartRecording == false))
+    }
 
-            Spacer(minLength: 0)
-                .frame(height: 52)
-                .overlay { dualTrackInstrument }
-                .layoutPriority(-1)
-
-            VStack(alignment: .trailing, spacing: 6) {
-                Text(listening ? appState.activeElapsedClockText : "00:00")
-                    .font(.system(size: 32, weight: .bold).monospacedDigit())
-                    .tracking(-0.8)
-                    .foregroundStyle(listening ? .white : Color.white.opacity(0.36))
-                    .contentTransition(reduceMotion ? .identity : .numericText())
-                    .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: appState.activeElapsedClockText)
-
-                Button {
-                    if listening {
-                        appState.openActiveListenDrawer()
-                    } else {
-                        appState.openSettings(initialSection: .voiceAndMeeting)
-                    }
-                } label: {
-                    Text(listening ? "展开实时浮窗" : "配置语音与模型")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 10)
-                        .frame(height: 24)
-                        .background(paper.stagePanel, in: Capsule())
-                        .overlay(Capsule().strokeBorder(paper.stageHairline, lineWidth: 0.6))
+    private func stage(_ coordinator: ListenSessionCoordinator) -> some View {
+        let inSession = coordinator.isListening || coordinator.isPaused
+        let clock = inSession ? coordinator.elapsedClockText : "00:00:00"
+        return VStack(spacing: 12) {
+            HStack {
+                Image(systemName: "waveform").foregroundStyle(BrushedReelTokens.dark.meetingAccent)
+                Text(inSession ? L10n.tr(coordinator.isPaused ? "record.paused" : "record.listening", default: "Recording") : MeetingEdition.appName)
+                    .font(.system(size: 14, weight: .semibold))
+                Spacer()
+                Button { appState.openSettings(initialSection: .voiceAndMeeting) } label: {
+                    HStack(spacing: 5) {
+                        Text(sttEngineDisplayName).lineLimit(1).truncationMode(.tail)
+                        Image(systemName: "chevron.right")
+                    }.font(.system(size: 12)).foregroundStyle(.white.opacity(0.8))
+                }.buttonStyle(.plain)
+            }
+            HStack(spacing: 12) {
+                waveform
+                Text(clock.count == 5 ? "00:" + clock : clock)
+                    .font(.system(size: 40, weight: .medium).monospacedDigit()).fixedSize()
+                waveform.scaleEffect(x: -1, y: 1)
+            }.frame(height: 74)
+            if !appState.persisted.listenConfig.ambientNoAudioMode {
+                Button { showsAudioSources = true } label: {
+                    HStack {
+                        if appState.persisted.listenConfig.audioSource != .system {
+                            Label(L10n.tr("audio.mic", default: "Microphone"), systemImage: "mic")
+                        }
+                        if appState.persisted.listenConfig.audioSource == .both { Text("+") }
+                        if appState.persisted.listenConfig.audioSource != .microphone {
+                            Label(L10n.tr("audio.system", default: "System audio"), systemImage: "speaker.wave.2")
+                        }
+                        Image(systemName: "chevron.down")
+                    }.font(.system(size: 12)).foregroundStyle(.white.opacity(0.85))
                 }
                 .buttonStyle(.plain)
-            }
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 18)
-        .background(stageGradient, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(paper.stageHairline, lineWidth: 0.7)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-    }
-
-    /// Keep the motif in the free space between metadata and timer, never behind text.
-    private var dualTrackInstrument: some View {
-        Canvas { ctx, size in
-            guard size.width >= 90 else { return }
-            let tracks: [[CGFloat]] = [
-                [3, 8, 18, 12, 4, 10, 18, 23, 14, 8, 3, 6, 10, 14, 8, 3],
-                [3, 6, 12, 20, 14, 8, 4, 3, 8, 14, 18, 10, 6, 12, 6, 3]
-            ]
-            let width = min(size.width, 224)
-            let start = (size.width - width) / 2
-            for (index, bars) in tracks.enumerated() {
-                let y = size.height * (index == 0 ? 0.25 : 0.75)
-                let step = width / CGFloat(bars.count)
-                var rail = Path()
-                rail.move(to: CGPoint(x: start, y: y))
-                rail.addLine(to: CGPoint(x: start + width, y: y))
-                ctx.stroke(rail, with: .color(.white.opacity(0.1)), lineWidth: 0.6)
-
-                for (idx, height) in bars.enumerated() {
-                    let x = start + (CGFloat(idx) + 0.5) * step
-                    let rect = CGRect(x: x - 1.5, y: y - height / 2, width: 3, height: height)
-                    let accent = index == 0 ? (6...7).contains(idx) : (3...4).contains(idx)
-                    let tint = accent ? BrushedReelTokens.dark.meetingAccent : Color.white.opacity(0.4)
-                    ctx.fill(Path(roundedRect: rect, cornerRadius: 1.5), with: .color(tint))
+                .disabled(!coordinator.canStartRecording || inSession)
+                .popover(isPresented: $showsAudioSources, arrowEdge: .bottom) {
+                    MeetingAudioSourcePicker(appState: appState)
+                        .disabled(!coordinator.canStartRecording || coordinator.isPaused)
+                        .padding(12)
+                        .onChange(of: appState.persisted.listenConfig.audioSource) { showsAudioSources = false }
                 }
             }
-        }
-        .accessibilityHidden(true)
-        .allowsHitTesting(false)
-    }
-
-    // MARK: - Dual Mode Cards
-
-    private var summaryModeCard: some View {
-        let isRunning = appState.isMeetingSummaryActive
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("MEETING SUMMARY")
-                        .font(.system(size: 10, weight: .medium))
-                        .tracking(0.6)
-                        .foregroundStyle(paper.tertiary)
-                    Text("会议总结")
-                        .font(.system(size: 17, weight: .bold))
-                        .foregroundStyle(paper.ink)
-                }
-                Spacer()
-                stateBadge(
-                    label: isRunning ? "记录中" : "双轨纪要",
-                    dotColor: isRunning ? paper.stateAlert : paper.stateInfo,
-                    filled: isRunning
-                )
-            }
-
-            Text(L10n.tr("audio.guide", default: "Choose the audio inputs to record."))
-                .font(.system(size: 12.5))
-                .foregroundStyle(paper.secondary)
-                .lineSpacing(2)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Rectangle().fill(paper.engraveDark).frame(height: 0.5)
-
-            HStack {
-                MeetingAudioSourcePicker(appState: appState)
-                    .controlSize(.small)
-                    .disabled(activeCoordinator?.canStartRecording == false || appState.persisted.listenConfig.ambientNoAudioMode)
-                Spacer()
-            }
-
-            Spacer(minLength: 4)
-
-            Button {
-                appState.toggleDualLineListen(modeID: "meeting")
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: isRunning ? "rectangle.expand.vertical" : "waveform")
-                        .font(.system(size: 12, weight: .semibold))
-                    Text(appState.meetingActionTitle)
-                }
-            }
-            .buttonStyle(DingPinButtonStyle(.primary, size: .regular, fullWidth: true, palette: palette))
-            .disabled(!appState.isListenActive && activeCoordinator?.canStartRecording != true)
-            if let coord = activeCoordinator, coord.isPaused {
-                Button(L10n.tr("record.end", default: "结束会议")) { coord.stopAndSummarize() }
-            }
-        }
-        .padding(18)
-        .frame(maxWidth: .infinity, minHeight: 214, alignment: .topLeading)
-        .background(paper.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(isRunning ? paper.stateAlert.opacity(0.5) : paper.engraveDark, lineWidth: isRunning ? 1 : 0.6)
-        )
-    }
-
-    private var liveQAModeCard: some View {
-        let isRunning = appState.isLiveQAActive
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("STEALTH LIVE Q&A")
-                        .font(.system(size: 10, weight: .medium))
-                        .tracking(0.6)
-                        .foregroundStyle(paper.tertiary)
-                    Text("实时解答")
-                        .font(.system(size: 17, weight: .bold))
-                        .foregroundStyle(paper.ink)
-                }
-                Spacer()
-                stateBadge(
-                    label: isRunning ? "解答中" : "共享隐身",
-                    dotColor: paper.stateOk,
-                    filled: isRunning
-                )
-            }
-
-            Text("关键场合边听边出要点答复，融合会前背景卡与本地知识库；支持悬浮窗一键截屏看图解惑。")
-                .font(.system(size: 12.5))
-                .foregroundStyle(paper.secondary)
-                .lineSpacing(2)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Rectangle().fill(paper.engraveDark).frame(height: 0.5)
-
-            HStack(spacing: 12) {
-                Toggle(
-                    "共享屏幕隐身",
-                    isOn: Binding(
-                        get: { appState.isStealthEnabled },
-                        set: { appState.isStealthEnabled = $0 }
-                    )
-                )
-                .toggleStyle(.switch)
-                .controlSize(.small)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(paper.ink)
-                .tint(palette.homeSwitchAccent)
-
-                Spacer(minLength: 6)
-
-                HStack(spacing: 2) {
-                    ForEach(ListenAnswerLength.allCases) { len in
-                        let selected = appState.persisted.listenConfig.answerLength == len
-                        Button {
-                            appState.persisted.listenConfig.answerLength = len
-                            appState.schedulePersist()
-                        } label: {
-                            Text(len.displayName)
-                                .font(.system(size: 11, weight: selected ? .semibold : .medium))
-                                .foregroundStyle(selected ? paper.meetingAccentInk : paper.secondary)
-                                .padding(.horizontal, 8)
-                                .frame(height: 22)
-                                .background(selected ? paper.meetingAccent : Color.clear, in: Capsule())
-                        }
-                        .buttonStyle(.plain)
+            HStack(spacing: 10) {
+                Button {
+                    if inSession { coordinator.toggleListening() }
+                    else { appState.toggleDualLineListen(modeID: "meeting", showDrawer: false) }
+                } label: {
+                    HStack {
+                        Image(systemName: coordinator.isListening ? "pause.fill" : coordinator.isPaused ? "play.fill" : "circle.fill")
+                            .foregroundStyle(inSession ? BrushedReelTokens.light.ink : paper.stateAlert)
+                        Text(!inSession && coordinator.canStartRecording ? L10n.tr("compact.start", default: "Record") : coordinator.recordingActionTitle)
                     }
-                }
-                .padding(2)
-                .background(paper.well, in: Capsule())
-            }
-
-            Spacer(minLength: 4)
-
-            Button {
-                appState.toggleDualLineListen(modeID: "interview")
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: isRunning ? "sparkles.rectangle.stack" : "sparkles")
-                        .font(.system(size: 12, weight: .semibold))
-                    Text(isRunning ? "展开实时提词卡" : "开启实时解答")
-                }
-            }
-            .buttonStyle(DingPinButtonStyle(.primary, size: .regular, fullWidth: true, palette: palette))
+                    .frame(maxWidth: .infinity, minHeight: 42)
+                    .foregroundStyle(BrushedReelTokens.light.ink)
+                    .background(.white, in: RoundedRectangle(cornerRadius: 10))
+                }.disabled(!coordinator.canStartRecording && !coordinator.isListening)
+                Button {
+                    if inSession { coordinator.stopAndSummarize() }
+                    else { appState.toggleDualLineListen(modeID: "interview") }
+                } label: {
+                    Label(inSession ? L10n.tr("record.end", default: "End") : L10n.tr("compact.qa", default: "Live Q&A"),
+                          systemImage: inSession ? "stop.fill" : "bubble.left.and.bubble.right")
+                        .frame(maxWidth: .infinity, minHeight: 42)
+                        .background(inSession ? paper.stateAlert : Color.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
+                        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.white.opacity(0.15)))
+                }.disabled(!inSession && !coordinator.canStartRecording)
+            }.buttonStyle(.plain).font(.system(size: 14, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
         }
-        .padding(18)
-        .frame(maxWidth: .infinity, minHeight: 214, alignment: .topLeading)
-        .background(paper.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(isRunning ? paper.meetingAccent.opacity(0.55) : paper.engraveDark, lineWidth: isRunning ? 1 : 0.6)
-        )
+        .foregroundStyle(.white).padding(16)
+        .background(stageGradient, in: RoundedRectangle(cornerRadius: 18))
     }
 
-    // MARK: - Recent Sessions & Hub Shortcuts
-
-    private func recentSessionsCard(coordinator: ListenSessionCoordinator) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("RECENT & KNOWLEDGE")
-                        .font(.system(size: 10, weight: .medium))
-                        .tracking(0.6)
-                        .foregroundStyle(paper.tertiary)
-                    Text("最近纪要与资料库")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(paper.ink)
-                }
-
-                Spacer()
-
-                HStack(spacing: 6) {
-                    quickHubPill("背景卡与热词", symbol: "person.text.rectangle", section: .briefAndDictionary)
-                    quickHubPill("本地知识库 (\(coordinator.knowledgeSources.count))", symbol: "books.vertical", section: .knowledgeBase)
-                    quickHubPill("速记与导出", symbol: "note.text", section: .notesAndExport)
-                }
+    private var waveform: some View {
+        Canvas { context, size in
+            let peaks: [CGFloat] = [4, 9, 12, 7, 13, 24, 15, 9, 18, 40, 30, 16, 33, 54, 29, 18, 34, 43, 28, 11, 19, 12, 7, 4]
+            let step = size.width / CGFloat(peaks.count)
+            for (i, height) in peaks.enumerated() {
+                let rect = CGRect(x: CGFloat(i) * step, y: (size.height - height) / 2, width: step * 0.62, height: height)
+                context.fill(Path(roundedRect: rect, cornerRadius: 1), with: .color(BrushedReelTokens.dark.meetingAccent.opacity(0.45 + height / 100)))
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
+        }.accessibilityHidden(true)
+    }
 
-            Rectangle().fill(paper.engraveDark).frame(height: 0.5)
-
-            if coordinator.pastSessions.isEmpty {
-                HStack(spacing: 10) {
-                    Image(systemName: "clock.arrow.circlepath")
-                        .font(.system(size: 14))
-                        .foregroundStyle(paper.tertiary)
-                    Text("暂无历史会议记录。点击上方任意模式开启听会，或先跑一次 30 秒本地私密演示。")
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(paper.secondary)
-                    Spacer()
-                    Button("体验 30 秒演示") {
+    private func recent(_ coordinator: ListenSessionCoordinator) -> some View {
+        VStack(spacing: 10) {
+            HStack {
+                Text(L10n.tr("compact.recent", default: "Recent meetings")).font(.system(size: 14, weight: .semibold))
+                Spacer()
+                Button { appState.openKnowledgeHub(section: .pastMeetings) } label: {
+                    HStack { Text(L10n.tr("followup.all", default: "All")); Image(systemName: "chevron.right") }
+                }.buttonStyle(.plain).foregroundStyle(paper.secondary)
+            }.frame(height: 26)
+            VStack(spacing: 0) {
+                if coordinator.pastSessions.isEmpty {
+                    Button(L10n.tr("compact.demo", default: "Try a 30-second demo")) {
                         PrivateDemoService.launchOfflineDemo(into: coordinator)
                         appState.openKnowledgeHub(section: .pastMeetings)
-                    }
-                    .buttonStyle(DingPinButtonStyle(.secondary, size: .compact, palette: palette))
+                    }.disabled(!coordinator.canStartRecording || coordinator.isPaused).padding(20)
                 }
-                .padding(16)
-            } else {
-                VStack(spacing: 0) {
-                    ForEach(Array(coordinator.pastSessions.prefix(5).enumerated()), id: \.element.id) { idx, session in
-                        if idx > 0 {
-                            Rectangle().fill(paper.engraveDark).frame(height: 0.5).padding(.horizontal, 16)
-                        }
-                        HStack(spacing: 8) {
-                            Button {
-                                coordinator.selectPastSession(session)
-                                appState.openKnowledgeHub(section: .pastMeetings)
-                            } label: {
-                                HStack(spacing: 10) {
-                                    Circle()
-                                        .fill(paper.meetingAccent.opacity(0.85))
-                                        .frame(width: 6, height: 6)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(session.windowTitle)
-                                            .font(.system(size: 13.5, weight: .semibold))
-                                            .foregroundStyle(paper.ink)
-                                            .lineLimit(1)
-                                        if !session.summaryMarkdown.isEmpty {
-                                            Text(session.summaryMarkdown.replacingOccurrences(of: "\n", with: " "))
-                                                .font(.system(size: 11.5))
-                                                .foregroundStyle(paper.secondary)
-                                                .lineLimit(1)
-                                        }
-                                    }
-                                    Spacer(minLength: 10)
-                                    Text(formatSessionTime(session.startedAt))
-                                        .font(.system(size: 11.5, weight: .medium).monospacedDigit())
-                                        .foregroundStyle(paper.tertiary)
-                                    Image(systemName: "chevron.right")
-                                        .font(.system(size: 10, weight: .semibold))
-                                        .foregroundStyle(paper.tertiary)
-                                }
-                                .padding(.horizontal, 16)
-                                .frame(height: 50)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            Button {
-                                coordinator.resumeListeningInSelectedSession(id: session.id)
-                            } label: {
-                                Label(L10n.tr("record.append", default: "续录"), systemImage: "record.circle")
-                            }
-                            .accessibilityHint(session.windowTitle)
-                            .disabled(!coordinator.canStartRecording || coordinator.isPaused)
-                            .padding(.trailing, 14)
-                        }
-                    }
-                }
-
-                if coordinator.pastSessions.count > 5 {
-                    Rectangle().fill(paper.engraveDark).frame(height: 0.5)
+                ForEach(Array(coordinator.pastSessions.prefix(3).enumerated()), id: \.element.id) { index, session in
+                    if index > 0 { Divider().padding(.leading, 58) }
                     Button {
+                        coordinator.selectPastSession(session)
                         appState.openKnowledgeHub(section: .pastMeetings)
                     } label: {
-                        HStack {
-                            Text("查看全部历史会议（\(coordinator.pastSessions.count)）")
-                                .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                                .foregroundStyle(paper.meetingAccent)
+                        HStack(spacing: 12) {
+                            Image(systemName: "waveform").foregroundStyle(paper.meetingAccent)
+                                .frame(width: 34, height: 34).background(paper.meetingAccentSoft, in: RoundedRectangle(cornerRadius: 10))
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(session.windowTitle).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                                Text(session.startedAt.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(paper.secondary)
+                            }
                             Spacer()
-                            Image(systemName: "arrow.right")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(paper.meetingAccent)
-                        }
-                        .padding(.horizontal, 16)
-                        .frame(height: 40)
-                        .contentShape(Rectangle())
+                            if let end = session.endedAt {
+                                let seconds = max(0, Int(end.timeIntervalSince(session.startedAt)))
+                                Text(String(format: "%02d:%02d", seconds / 60, seconds % 60)).monospacedDigit().foregroundStyle(paper.secondary)
+                            }
+                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(paper.secondary)
+                        }.padding(.horizontal, 14).frame(height: 65).contentShape(Rectangle())
+                    }.buttonStyle(.plain).contextMenu {
+                        Button(L10n.tr("record.append", default: "Resume")) { coordinator.resumeListeningInSelectedSession(id: session.id) }
+                            .disabled(!coordinator.canStartRecording || coordinator.isPaused)
                     }
-                    .buttonStyle(.plain)
                 }
+            }.frame(maxWidth: .infinity).background(paper.surface, in: RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(paper.engraveDark, lineWidth: 0.6))
+        }
+    }
+
+    private var destinations: some View {
+        VStack(spacing: 0) {
+            ForEach([MeetingMainSection.followUps, .insights]) { section in
+                destination(section.title, section.symbol) { appState.selectedMainSection = section }
+                Divider().padding(.leading, 42)
             }
-        }
-        .background(paper.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(paper.engraveDark, lineWidth: 0.6)
-        )
+            destination(ListenHubSection.knowledgeBase.title, "books.vertical") { appState.openKnowledgeHub(section: .knowledgeBase) }
+            Divider().padding(.leading, 42)
+            destination(ListenHubSection.briefAndDictionary.title, "person.text.rectangle") { appState.openKnowledgeHub(section: .briefAndDictionary) }
+        }.background(paper.surface, in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(paper.engraveDark, lineWidth: 0.6))
     }
 
-    private func quickHubPill(_ title: String, symbol: String, section: ListenHubSection) -> some View {
-        Button {
-            appState.openKnowledgeHub(section: section)
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: symbol)
-                    .font(.system(size: 10.5, weight: .medium))
-                Text(title)
-                    .font(.system(size: 11, weight: .medium).monospacedDigit())
-            }
-            .foregroundStyle(paper.ink)
-            .padding(.horizontal, 9)
-            .frame(height: 26)
-            .background(paper.well, in: Capsule())
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func stateBadge(label: String, dotColor: Color, filled: Bool) -> some View {
-        HStack(spacing: 5) {
-            Circle()
-                .fill(filled ? .white : dotColor)
-                .frame(width: 6, height: 6)
-            Text(label)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(filled ? .white : paper.secondary)
-        }
-        .padding(.horizontal, 9)
-        .frame(height: 24)
-        .background(filled ? dotColor : paper.well, in: Capsule())
-    }
-
-    private func formatSessionTime(_ date: Date) -> String {
-        let comps = Calendar.current.dateComponents([.month, .day, .hour, .minute], from: date)
-        return String(format: "%02d-%02d %02d:%02d", comps.month ?? 1, comps.day ?? 1, comps.hour ?? 0, comps.minute ?? 0)
+    private func destination(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack { Label(title, systemImage: icon); Spacer(); Image(systemName: "chevron.right").foregroundStyle(paper.secondary) }
+                .frame(height: 50).padding(.horizontal, 14).contentShape(Rectangle())
+        }.buttonStyle(.plain)
     }
 }

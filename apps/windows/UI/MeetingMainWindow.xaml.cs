@@ -52,7 +52,6 @@ public partial class MeetingMainWindow : Window
     private string? _pendingProposalId;
     private MediaPlayer? _audioPlayer;
     private bool _isPlayingAudio;
-    private string? _recentId;
     private string? _renderedAnswer;
     private bool _closePending;
     private static string RecordText(string key) => L10nService.Instance["record." + key];
@@ -128,6 +127,7 @@ public partial class MeetingMainWindow : Window
 
         PopulateInitialControls();
         RefreshModelInstalledCache();
+        InitializeCompactWindow();
         SwitchSection("listen");
         RefreshRecent();
         Closing += (_, e) =>
@@ -151,7 +151,7 @@ public partial class MeetingMainWindow : Window
         try
         {
             StealthToggleCheck.IsChecked = _settings.Current.StealthInScreenShare;
-            UpdateHeaderStealthBadge();
+
             ListenModelCombo.SelectedIndex = _settings.Current.ListenModel == LocalSpeechModel.SenseVoice.Id ? 1 : 0;
             HotwordsBox.Text = _settings.Current.ListenHotwords;
             RetainAudioCheck.IsChecked = _settings.Current.RetainLocalAudioRecording;
@@ -196,7 +196,7 @@ public partial class MeetingMainWindow : Window
         HistoryPanel.Visibility = section == "history" ? Visibility.Visible : Visibility.Collapsed;
         SpeechPanel.Visibility = section == "speech" ? Visibility.Visible : Visibility.Collapsed;
         AiPanel.Visibility = section == "ai" ? Visibility.Visible : Visibility.Collapsed;
-        AccountPanel.Visibility = section == "account" ? Visibility.Visible : Visibility.Collapsed;
+        SetCompactSection(section);
         #if TALLY_OFFICIAL
         if (section is "ai" or "speech") _ = RefreshCreditsAsync();
         if (section == "account") BindCheckout();
@@ -207,11 +207,6 @@ public partial class MeetingMainWindow : Window
         CancelInsight();
         InsightsPanel.Visibility = section == "insights" ? Visibility.Visible : Visibility.Collapsed;
         if (section == "insights") OpenInsights();
-        foreach (var btn in new[] { NavListenBtn, NavHistoryBtn, NavTasksBtn, NavInsightsBtn, NavSpeechBtn, NavAiBtn, NavAccountBtn })
-        {
-            var active = string.Equals(btn.Tag?.ToString(), section, StringComparison.OrdinalIgnoreCase);
-            FluidAttachedProps.SetIsActive(btn, active);
-        }
         if (string.Equals(section, "history", StringComparison.OrdinalIgnoreCase))
         {
             RefreshHistoryList();
@@ -225,7 +220,7 @@ public partial class MeetingMainWindow : Window
 
     private void OnNavClicked(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button { Tag: string tag } btn || FluidAttachedProps.GetIsActive(btn)) return;
+        if (sender is not Button { Tag: string tag }) return;
         SwitchSection(tag);
         if (SystemParameters.ClientAreaAnimation)
         {
@@ -241,37 +236,11 @@ public partial class MeetingMainWindow : Window
         DwmThemeHelper.SetExcludeFromCapture(this, _settings.Current.StealthInScreenShare);
     }
 
-    private void UpdateHeaderStealthBadge()
-    {
-        var on = _settings.Current.StealthInScreenShare;
-        HeaderStealthBtn.Content = L10nService.Instance[on ? "nav.stealth_on" : "nav.stealth_off"];
-        FluidAttachedProps.SetIsActive(HeaderStealthBtn, on);
-    }
-
-    private void OnHeaderStealthToggleClicked(object sender, RoutedEventArgs e)
-    {
-        var next = !_settings.Current.StealthInScreenShare;
-        _settings.Current.StealthInScreenShare = next;
-        _settings.Save();
-        _initializing = true;
-        try
-        {
-            StealthToggleCheck.IsChecked = next;
-        }
-        finally
-        {
-            _initializing = false;
-        }
-        UpdateHeaderStealthBadge();
-        ApplyStealthWindowAttribute();
-    }
-
     private void OnStealthChanged(object sender, RoutedEventArgs e)
     {
         if (_initializing) return;
         _settings.Current.StealthInScreenShare = StealthToggleCheck.IsChecked == true;
         _settings.Save();
-        UpdateHeaderStealthBadge();
         ApplyStealthWindowAttribute();
     }
 
@@ -292,7 +261,9 @@ public partial class MeetingMainWindow : Window
             CancelInsight();
             if (InsightsPanel.IsVisible) OpenInsights();
         }
-        if (showGate) ResetCallMonitoring();
+        if (showGate) { CloseCapsule(); ResetCallMonitoring(); }
+        ResizeWorkspace();
+        if (!showGate) CheckForUpdatesIfDue();
         CloudLoginGate.Visibility = showGate ? Visibility.Visible : Visibility.Collapsed;
         TopNavigationBar.IsEnabled = !showGate;
         MainContent.IsEnabled = !showGate;
@@ -410,14 +381,15 @@ public partial class MeetingMainWindow : Window
         var generating = card?.IsStreaming == true;
         if (_closePending && !busy) { Dispatcher.BeginInvoke(Close); return; }
         StartSummaryBtn.IsEnabled = !busy && !installing;
-        StartSummaryBtn.Content = RecordText(paused ? "resume" : "new");
+        StartSummaryBtn.Content = paused ? RecordText("resume") : L10nService.Instance["compact.start"];
+        StartSummaryBtn.Visibility = !busy ? Visibility.Visible : Visibility.Collapsed;
+        StartLiveQaBtn.Visibility = !busy && !paused ? Visibility.Visible : Visibility.Collapsed;
         StartLiveQaBtn.IsEnabled = !busy && !paused && !installing;
-        AudioSourceCombo.IsEnabled = TestAudioBtn.IsEnabled = !busy && _audioTest == null;
+        AudioSourceCombo.IsEnabled = !paused && !busy && _audioTest == null;
+        TestAudioBtn.IsEnabled = !busy && _audioTest == null;
         RefreshMicGuide();
-        ResumeRecentBtn.Content = ResumeSelectedBtn.Content = RecordText("append");
-        ResumeRecentBtn.Visibility = _recentId != null && !busy && !paused ? Visibility.Visible : Visibility.Collapsed;
+        ResumeSelectedBtn.Content = RecordText("append");
         ResumeSelectedBtn.IsEnabled = !busy && !paused && !installing;
-        ResumeRecentBtn.IsEnabled = !installing;
         PlayAudioBtn.IsEnabled = DeleteAudioBtn.IsEnabled = !busy;
         PlayAudioBtn.Content = RecordText(_isPlayingAudio ? "stopPlay" : "play");
         DeleteAudioBtn.Content = RecordText("delete");
@@ -429,10 +401,11 @@ public partial class MeetingMainWindow : Window
         StopListenBtn.IsEnabled = !stopping && (!paused || !busy);
         AskNowBtn.Visibility = listening ? Visibility.Visible : Visibility.Collapsed;
         AskNowBtn.IsEnabled = !generating && !stopping;
-        CockpitStateText.Text = listening ? "RECORDING" : paused ? RecordText("paused") : busy ? RecordText("working") : "FREE · READY";
+        CockpitStateText.Text = listening ? RecordText("listening") : paused ? RecordText("paused") : busy ? RecordText("working") : "Tally Meeting";
         CockpitStateDot.Fill = listening ? CockpitRecordingBrush : paused || busy ? CockpitPausedBrush : CockpitReadyBrush;
         ListenStatusText.Text = !listening && generating ? RecordText("working") : status.Length > 0 ? status : RecordText("ready");
 
+        RefreshCompactControls(listening, paused, busy, snap.RecentEntries.Count > 0 || card != null);
         var transcript = snap.RecentEntries.Count == 0 ? RecordText("captions") : string.Join("\n", snap.RecentEntries.Select(ListenEngine.FormatEntry));
         if (ListenPreviewText.Text != transcript)
         {
@@ -453,11 +426,9 @@ public partial class MeetingMainWindow : Window
 
     private void RefreshRecent()
     {
-        var recent = _listenEngine.Store.ListSessions(limit: 1).FirstOrDefault();
-        _recentId = recent?.Id;
-        RecentTitleText.Text = recent is null ? "" : $"{RecordText("recent")} · {recent.WindowTitle}";
-        RecentTitleText.ToolTip = RecentTitleText.Text;
-        System.Windows.Automation.AutomationProperties.SetName(ResumeRecentBtn, RecordText("append") + " " + recent?.WindowTitle);
+        var sessions = _listenEngine.Store.ListSessions(limit: 3);
+        RecentList.ItemsSource = sessions.Select(RecentButton).ToArray();
+        LibraryRecent.ItemsSource = sessions.Select(RecentButton).ToArray();
         RefreshListenUi();
     }
 
@@ -466,7 +437,7 @@ public partial class MeetingMainWindow : Window
     private void OnPauseClicked(object sender, RoutedEventArgs e) => _listenEngine.Stop(summarize: false, pause: true);
     private void OnResumeClicked(object sender, RoutedEventArgs e)
     {
-        var id = sender == ResumeRecentBtn ? _recentId : _selectedSessionId;
+        var id = _selectedSessionId;
         if (id != null) StartListenMode(false, id);
     }
 
@@ -699,7 +670,7 @@ public partial class MeetingMainWindow : Window
         if (_initializing || LanguageCombo.SelectedItem is not ComboBoxItem item) return;
         _settings.Current.LanguageCode = item.Tag?.ToString() ?? "system";
         L10nService.Instance.SetLanguageCode(_settings.Current.LanguageCode);
-        UpdateHeaderStealthBadge();
+
         RefreshRecent();
         #if TALLY_OFFICIAL
         RefreshAccountUi();
@@ -1116,6 +1087,7 @@ public partial class MeetingMainWindow : Window
         {
             RetranscribeBtn.SetCurrentValue(ContentControl.ContentProperty, T("retranscribe"));
             _transcribing = null;
+            RefreshUpdateUi();
         }
     }
     #endif
@@ -1172,7 +1144,7 @@ public partial class MeetingMainWindow : Window
             HistoryStatusText.Text = "已按模板更新会议纪要。";
         }
         catch (Exception ex) { HistoryStatusText.Text = $"生成失败：{ex.Message}"; }
-        finally { RegenSummaryBtn.IsEnabled = true; }
+        finally { RegenSummaryBtn.IsEnabled = true; RefreshUpdateUi(); }
     }
 
     private async void OnShorterSummaryClicked(object sender, RoutedEventArgs e) => await AdjustSummaryAsync(SummaryAdjustmentKind.Shorter);
@@ -1181,6 +1153,7 @@ public partial class MeetingMainWindow : Window
     private async Task AdjustSummaryAsync(SummaryAdjustmentKind kind)
     {
         if (string.IsNullOrWhiteSpace(_selectedSessionId)) return;
+        _pendingAdjustments++;
         HistoryStatusText.Text = kind == SummaryAdjustmentKind.Shorter ? "正在压缩精简纪要…" : "正在补充详实细节…";
         try
         {
@@ -1189,6 +1162,7 @@ public partial class MeetingMainWindow : Window
             HistoryStatusText.Text = "已更新纪要篇幅。";
         }
         catch (Exception ex) { HistoryStatusText.Text = $"调整失败：{ex.Message}"; }
+        finally { _pendingAdjustments--; RefreshUpdateUi(); }
     }
 
     private async void OnTermCorrectClicked(object sender, RoutedEventArgs e)
@@ -1203,7 +1177,7 @@ public partial class MeetingMainWindow : Window
             HistoryStatusText.Text = count > 0 ? $"术语纠错完成：共修正 {count} 处。" : "校对完成，未发现需要修改的错词。";
         }
         catch (Exception ex) { HistoryStatusText.Text = $"术语纠错失败：{ex.Message}"; }
-        finally { TermCorrectBtn.IsEnabled = true; }
+        finally { TermCorrectBtn.IsEnabled = true; RefreshUpdateUi(); }
     }
 
     private void OnAskHistoryChatClicked(object sender, RoutedEventArgs e)

@@ -49,6 +49,7 @@ public struct PersistedMeetingState: Codable, Sendable, Equatable {
 
 public enum MeetingMainSection: String, CaseIterable, Identifiable {
     case meetingAndQA
+    case library
     case knowledgeAndHistory
     case followUps
     case insights
@@ -58,7 +59,8 @@ public enum MeetingMainSection: String, CaseIterable, Identifiable {
 
     public var title: String {
         switch self {
-        case .meetingAndQA: return L10n.tr("nav.workspace", default: "工作台")
+        case .meetingAndQA: return L10n.tr("compact.meeting", default: "Meeting")
+        case .library: return L10n.tr("compact.library", default: "Library")
         case .knowledgeAndHistory: return L10n.tr("nav.knowledge", default: "历史与知识")
         case .followUps: return followText("title")
         case .insights: return insightText("title")
@@ -69,6 +71,7 @@ public enum MeetingMainSection: String, CaseIterable, Identifiable {
     public var symbol: String {
         switch self {
         case .meetingAndQA: return "waveform.and.mic"
+        case .library: return "books.vertical"
         case .knowledgeAndHistory: return "books.vertical"
         case .followUps: return "checklist"
         case .insights: return "chart.bar.doc.horizontal"
@@ -88,29 +91,33 @@ extension ListenSTTEngineKind {
 }
 
 public enum MeetingSettingsSection: String, CaseIterable, Identifiable {
-    case aiModel
-    case voiceAndMeeting
-    case generalAndAccount
+    case root, aiModel, voiceAndMeeting, generalAndAccount, reminders, general, advanced, updates
 
     public var id: String { rawValue }
 
     public var title: String {
         switch self {
-        case .aiModel: return "AI 模型"
-        case .voiceAndMeeting: return "语音与会议"
-        #if TALLY_OFFICIAL
-        case .generalAndAccount: return "通用与账号"
-        #else
-        case .generalAndAccount: return "通用设置"
-        #endif
+        case .root: return MeetingMainSection.settings.title
+        case .aiModel: return L10n.tr("compact.ai", default: "AI & notes")
+        case .voiceAndMeeting: return L10n.tr("compact.audio", default: "Recording & transcription")
+        case .generalAndAccount: return L10n.tr("compact.account", default: "Account & plan")
+        case .reminders: return L10n.tr("compact.reminders", default: "Reminders & shortcuts")
+        case .general: return L10n.tr("compact.general", default: "General & privacy")
+        case .advanced: return L10n.tr("compact.advanced", default: "Advanced")
+        case .updates: return L10n.tr("compact.about", default: "About & updates")
         }
     }
 
     public var symbol: String {
         switch self {
-        case .aiModel: return "cpu"
-        case .voiceAndMeeting: return "waveform.and.mic"
+        case .root: return "gearshape"
+        case .aiModel: return "sparkles"
+        case .voiceAndMeeting: return "waveform"
         case .generalAndAccount: return "person.crop.circle"
+        case .reminders: return "bell"
+        case .general: return "slider.horizontal.3"
+        case .advanced: return "gearshape.2"
+        case .updates: return "arrow.triangle.2.circlepath"
         }
     }
 }
@@ -138,7 +145,10 @@ public final class MeetingAppState {
     public private(set) var standaloneListenCoordinator: ListenSessionCoordinator?
     public let listenHubStore = ListenHubStore()
     public var selectedMainSection: MeetingMainSection = .meetingAndQA
-    public var selectedSettingsSection: MeetingSettingsSection = .aiModel
+    public var selectedSettingsSection: MeetingSettingsSection = .root
+    let updater = MeetingUpdater()
+    var onExpandWorkspace: ((Bool) -> Void)?
+    var onMinimizeToCapsule: (() -> Void)?
     public var requestedHubSection: ListenHubSection?
     public var languageRevision: Int = 0
     public private(set) var loginItemStatus: LoginItemStatus = .disabled
@@ -539,7 +549,7 @@ public final class MeetingAppState {
         return standaloneListenCoordinator?.recordingActionTitle ?? L10n.tr("record.new", default: "开始新会议")
     }
 
-    public func toggleDualLineListen(modeID: String) {
+    public func toggleDualLineListen(modeID: String, showDrawer: Bool = true) {
         guard !requiresLogin else { onShowMainWindow?(.meetingAndQA, nil); return }
         guard let coord = resolveListenHubCoordinator() else { return }
         guard coord.canStartRecording else {
@@ -554,18 +564,28 @@ public final class MeetingAppState {
         persisted.listenConfig.defaultModeId = modeID
         coord.selectMode(persisted.listenConfig.resolvedMode(id: modeID))
         schedulePersist()
-        openActiveListenDrawer()
+        if showDrawer { openActiveListenDrawer() }
         if !coord.isListening {
             coord.toggleListening()
         }
     }
 
-    public func openActiveListenDrawer() {
+    func showCapsule() {
+        openActiveListenDrawer(minimized: true)
+        listenDrawerPanel?.onReturnToWindow = { [weak self] in
+            guard let self else { return }
+            self.listenDrawerPanel?.orderOut(nil)
+            self.onShowMainWindow?(.meetingAndQA, nil)
+        }
+    }
+
+    public func openActiveListenDrawer(minimized: Bool = false) {
         guard !requiresLogin else { onShowMainWindow?(.meetingAndQA, nil); return }
         guard let coord = resolveListenHubCoordinator() else { return }
         if let existing = listenDrawerPanel {
+            existing.onReturnToWindow = nil
             existing.setStealthEnabled(persisted.stealthEnabled)
-            existing.setMinimized(false)
+            existing.setMinimized(minimized)
             existing.orderFrontRegardless()
             return
         }
@@ -594,10 +614,11 @@ public final class MeetingAppState {
             panel?.orderOut(nil)
         }
         listenDrawerPanel = panel
+        panel.setMinimized(minimized)
         panel.orderFrontRegardless()
     }
 
-    public func openSettings(initialSection: MeetingSettingsSection = .aiModel) {
+    public func openSettings(initialSection: MeetingSettingsSection = .root) {
         selectedSettingsSection = initialSection
         onShowMainWindow?(.settings, initialSection)
     }

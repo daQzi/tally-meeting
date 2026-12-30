@@ -22,6 +22,38 @@ static List<SpeechSegment> Record(short[] samples, bool preview)
     return jobs;
 }
 
+static MeetingRelease? UpdateCandidate(string repository = "tally-meeting", bool preview = false, string suffix = "Windows-Setup-x64.exe")
+{
+    var name = "Tally-Meeting-v0.10.0-" + suffix;
+    var body = System.Text.Json.JsonSerializer.SerializeToElement(new
+    {
+        tag_name = "v0.10.0", draft = false, prerelease = preview,
+        assets = new[] { new { name, size = 3, digest = "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            browser_download_url = $"https://github.com/daQzi/{repository}/releases/download/v0.10.0/{name}" } }
+    });
+    Check(MeetingRelease.Parse(body, new Version(0, 10, 0)) == null, "Equal versions should not update");
+    return MeetingRelease.Parse(body, new Version(0, 9, 9));
+}
+
+foreach (var invalid in new Func<MeetingRelease?>[] { () => UpdateCandidate("tally-agent"), () => UpdateCandidate(preview: true), () => UpdateCandidate(suffix: "macOS-arm64.dmg") })
+{
+    var rejected = false;
+    try { invalid(); }
+    catch (Exception ex) when (ex is InvalidDataException or InvalidOperationException) { rejected = true; }
+    Check(rejected, "Untrusted or incompatible release");
+}
+var updateFile = Path.GetTempFileName();
+try
+{
+    var update = UpdateCandidate() ?? throw new InvalidOperationException("Missed newer release");
+    File.WriteAllText(updateFile, "abc");
+    await update.VerifyAsync(updateFile, CancellationToken.None);
+    File.WriteAllText(updateFile, "xyz");
+    try { await update.VerifyAsync(updateFile, CancellationToken.None); throw new InvalidOperationException("Invalid digest accepted"); }
+    catch (InvalidDataException) { }
+}
+finally { File.Delete(updateFile); }
+
 var recordings = Directory.CreateTempSubdirectory("meeting-segments-");
 try
 {

@@ -76,6 +76,7 @@ public final class ListenDrawerPanel: NSPanel {
 
     public var isMinimized: Bool { uiState.isMinimized }
 
+    var onReturnToWindow: (() -> Void)?
     public var onCloseRequested: (() -> Void)?
     public var onOpenHubRequested: ((ListenHubSection) -> Void)?
     public var onOpenSettingsRequested: (() -> Void)?
@@ -158,6 +159,11 @@ public final class ListenDrawerPanel: NSPanel {
             },
             onToggleMinimize: { [weak self] in
                 guard let self else { return }
+                if self.uiState.isMinimized, let restore = self.onReturnToWindow {
+                    self.onReturnToWindow = nil
+                    restore()
+                    return
+                }
                 self.setMinimized(!self.uiState.isMinimized)
             },
             onStopAndSummarize: { [weak self] in
@@ -220,7 +226,7 @@ public final class ListenDrawerPanel: NSPanel {
             maxSize = NSSize(width: 780, height: 760)
         }
 
-        let targetSize = minimized ? CGSize(width: 280, height: 44) : expandedSize
+        let targetSize = minimized ? CGSize(width: 312, height: 44) : expandedSize
         let screen = NSScreen.screens.first(where: { $0.frame.intersects(currentFrame) }) ?? NSScreen.main
         let visible = (screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)).insetBy(dx: 8, dy: 8)
 

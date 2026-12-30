@@ -5,9 +5,51 @@
         xmlns:meeting="clr-namespace:DingPin.Windows.Services"
         xmlns:sharedctrl="clr-namespace:DingPin.Windows.UI.Controls;assembly=Tally.Shared"
         Title="{x:Static meeting:MeetingEdition.Name}" FontFamily="Segoe UI Variable Text, Microsoft YaHei UI"
-        Width="980" Height="660" MinWidth="780" MinHeight="540"
+        Width="420" Height="560" MinWidth="390" MinHeight="480" WindowStartupLocation="CenterScreen"
         Background="{DynamicResource DpCanvasBrush}"
         TextElement.Foreground="{DynamicResource DpInkBrush}">
+    <Window.Resources>
+        <Style x:Key="MeetingRowButton" TargetType="Button" BasedOn="{StaticResource FluidGhostButtonStyle}">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Row" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" CornerRadius="10">
+                            <DockPanel VerticalAlignment="Center">
+                                <TextBlock DockPanel.Dock="Right" Text="&#xE76C;" FontFamily="Segoe MDL2 Assets" FontSize="11"
+                                           VerticalAlignment="Center" Margin="8,0,0,0" Foreground="{DynamicResource DpMutedBrush}" />
+                                <ContentPresenter VerticalAlignment="Center" />
+                            </DockPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Row" Property="Background" Value="{DynamicResource DpElevatedBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="MeetingStageButton" TargetType="Button" BasedOn="{StaticResource FluidGhostButtonStyle}">
+            <Setter Property="Foreground" Value="#F4F5F8" />
+            <Setter Property="Background" Value="#303441" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" CornerRadius="10">
+                            <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter Property="Opacity" Value="0.86" /></Trigger>
+                            <Trigger Property="IsPressed" Value="True"><Setter Property="Opacity" Value="0.72" /></Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.5" /></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -17,35 +59,15 @@
         <!-- Unified Flight Deck Top Navigation Bar (matching Tally Remote) -->
         <Border x:Name="TopNavigationBar" Grid.Row="0" Background="{DynamicResource DpTopbarBrush}"
                 BorderBrush="{DynamicResource DpBorderBrush}" BorderThickness="0,0,0,1">
-            <DockPanel Margin="16,8" LastChildFill="True">
-                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
-                    <Image Source="pack://application:,,,/Resources/TallyMeeting.png" Height="22" Width="22" Stretch="Uniform"
-                           RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="{x:Static meeting:MeetingEdition.Name}" />
-                    <TextBlock Text="{x:Static meeting:MeetingEdition.Name}" FontSize="14" FontWeight="SemiBold" Margin="8,0,0,0" VerticalAlignment="Center" />
-                </StackPanel>
-
-                <Button x:Name="HeaderStealthBtn" DockPanel.Dock="Right" Click="OnHeaderStealthToggleClicked"
-                        Style="{StaticResource FluidGhostButtonStyle}"
-                        Padding="10,4" Margin="10,0,0,0" FontSize="11.5" VerticalAlignment="Center" />
-
-                <Border HorizontalAlignment="Center" VerticalAlignment="Center"
-                        Background="{DynamicResource DpRecessedBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
-                        BorderThickness="1" CornerRadius="10" Padding="3">
-                    <WrapPanel Orientation="Horizontal" VerticalAlignment="Center" KeyboardNavigation.DirectionalNavigation="Cycle">
-                        <Button x:Name="NavListenBtn" Tag="listen" Click="OnNavClicked" Content="{Binding [nav.workspace], Source={x:Static svc:L10nService.Instance}}"
-                                Style="{StaticResource FluidGhostButtonStyle}" Padding="12,4" Margin="0,0,2,0" />
-                        <Button x:Name="NavHistoryBtn" Tag="history" Click="OnNavClicked" Content="{Binding [nav.history], Source={x:Static svc:L10nService.Instance}}"
-                                Style="{StaticResource FluidGhostButtonStyle}" Padding="12,4" Margin="0,0,2,0" />
-                        <Button x:Name="NavTasksBtn" Tag="tasks" Click="OnNavClicked" Content="{Binding [followup.title], Source={x:Static svc:L10nService.Instance}}"
-                                Style="{StaticResource FluidGhostButtonStyle}" Padding="9,4" Margin="0,0,2,0" />
-                        <Button x:Name="NavInsightsBtn" Tag="insights" Click="OnNavClicked" Content="{Binding [insights.title], Source={x:Static svc:L10nService.Instance}}"
-                                Style="{StaticResource FluidGhostButtonStyle}" Padding="8,4" Margin="0,0,2,0" />
-                        <Button x:Name="NavSpeechBtn" Tag="speech" Click="OnNavClicked" Content="{Binding [nav.speech], Source={x:Static svc:L10nService.Instance}}"
-                                Style="{StaticResource FluidGhostButtonStyle}" Padding="12,4" Margin="0,0,2,0" />
-                        <Button x:Name="NavAiBtn" Tag="ai" Click="OnNavClicked" Content="{Binding [nav.ai], Source={x:Static svc:L10nService.Instance}}"
-                                Style="{StaticResource FluidGhostButtonStyle}" Padding="12,4" Margin="0,0,2,0" />
-                        <Button x:Name="NavAccountBtn" Tag="account" Click="OnNavClicked" Content="{Binding [nav.account], Source={x:Static svc:L10nService.Instance}}"
-                                Style="{StaticResource FluidGhostButtonStyle}" Padding="12,4" />
+            <DockPanel Margin="12,5">
+                <Button DockPanel.Dock="Right" Content="{Binding [compact.float], Source={x:Static svc:L10nService.Instance}}" Click="OnFloatClicked"
+                        Style="{StaticResource FluidGhostButtonStyle}" Padding="8,4" FontSize="11" />
+                <Border Background="{DynamicResource DpRecessedBrush}" CornerRadius="9" HorizontalAlignment="Left" Padding="2">
+                    <WrapPanel>
+                        <Button x:Name="NavListenBtn" Tag="listen" Click="OnNavClicked" Content="{Binding [compact.meeting], Source={x:Static svc:L10nService.Instance}}" Style="{StaticResource FluidGhostButtonStyle}" Padding="9,4" FontSize="12" />
+                        <Button x:Name="NavLibraryBtn" Tag="library" Click="OnNavClicked" Content="{Binding [compact.library], Source={x:Static svc:L10nService.Instance}}" Style="{StaticResource FluidGhostButtonStyle}" Padding="9,4" FontSize="12" />
+                        <Button x:Name="NavSettingsBtn" Tag="settings" Click="OnNavClicked" Content="{Binding [nav.settings], Source={x:Static svc:L10nService.Instance}}" Style="{StaticResource FluidGhostButtonStyle}" Padding="9,4" FontSize="12" />
+                        <Ellipse x:Name="UpdateDot" Visibility="Collapsed" Width="6" Height="6" Fill="#E5484D" Margin="0,0,5,0" />
                     </WrapPanel>
                 </Border>
             </DockPanel>
@@ -54,7 +76,41 @@
         <!-- Main Workspace -->
         <Rectangle Grid.Row="1" Fill="{DynamicResource DpSkyBrush}" IsHitTestVisible="False" />
 
-        <Grid x:Name="MainContent" Grid.Row="1" Margin="20,18">
+        <Grid x:Name="MainContent" Grid.Row="1" Margin="14,12">
+            <ScrollViewer x:Name="LibraryPanel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                <StackPanel MaxWidth="540">
+                    <Border Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}" BorderThickness="1" CornerRadius="14" Margin="0,0,0,12"><StackPanel><Button Tag="history" Click="OnNavClicked" Content="{Binding [nav.history], Source={x:Static svc:L10nService.Instance}}" Style="{StaticResource MeetingRowButton}" Height="46" Padding="14,6" />
+                        <Button Tag="tasks" Click="OnNavClicked" Content="{Binding [followup.title], Source={x:Static svc:L10nService.Instance}}" Style="{StaticResource MeetingRowButton}" Height="46" Padding="14,6" />
+                        <Button Tag="insights" Click="OnNavClicked" Content="{Binding [insights.title], Source={x:Static svc:L10nService.Instance}}" Style="{StaticResource MeetingRowButton}" Height="46" Padding="14,6" /></StackPanel></Border>
+                    <ItemsControl x:Name="LibraryRecent" />
+                </StackPanel>
+            </ScrollViewer>
+            <ScrollViewer x:Name="SettingsPanel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                <StackPanel MaxWidth="540">
+                    <!-- official -->
+                    <Border Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}" BorderThickness="1" CornerRadius="14" Margin="0,0,0,12"><StackPanel><Button Tag="account" Click="OnNavClicked" Content="{Binding [compact.account], Source={x:Static svc:L10nService.Instance}}" Style="{StaticResource MeetingRowButton}" Height="46" Padding="14,6" /></StackPanel></Border>
+                    <!-- /official -->
+                    <Border Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}" BorderThickness="1" CornerRadius="14" Margin="0,0,0,12"><StackPanel><Button Tag="speech" Click="OnNavClicked" Content="{Binding [compact.audio], Source={x:Static svc:L10nService.Instance}}" Style="{StaticResource MeetingRowButton}" Height="46" Padding="14,6" />
+                        <Button Tag="ai" Click="OnNavClicked" Content="{Binding [compact.ai], Source={x:Static svc:L10nService.Instance}}" Style="{StaticResource MeetingRowButton}" Height="46" Padding="14,6" />
+                        <Button Tag="reminders" Click="OnNavClicked" Content="{Binding [compact.reminders], Source={x:Static svc:L10nService.Instance}}" Style="{StaticResource MeetingRowButton}" Height="46" Padding="14,6" /></StackPanel></Border>
+                    <Border Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}" BorderThickness="1" CornerRadius="14" Margin="0,0,0,12"><StackPanel><Button Tag="general" Click="OnNavClicked" Content="{Binding [compact.general], Source={x:Static svc:L10nService.Instance}}" Style="{StaticResource MeetingRowButton}" Height="46" Padding="14,6" />
+                        <Button Tag="advanced" Click="OnNavClicked" Content="{Binding [compact.advanced], Source={x:Static svc:L10nService.Instance}}" Style="{StaticResource MeetingRowButton}" Height="46" Padding="14,6" /></StackPanel></Border>
+                    <Border Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="12">
+                        <StackPanel>
+                            <DockPanel>
+                                <Button x:Name="UpdateButton" DockPanel.Dock="Right" Click="OnUpdateClicked" Style="{StaticResource FluidGhostButtonStyle}" Visibility="Collapsed" />
+                                <StackPanel>
+                                    <TextBlock Text="{Binding [compact.about], Source={x:Static svc:L10nService.Instance}}" FontWeight="SemiBold" />
+                                    <TextBlock x:Name="VersionText" Foreground="{DynamicResource DpMutedBrush}" />
+                                </StackPanel>
+                            </DockPanel>
+                            <TextBlock x:Name="UpdateStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                            <CheckBox x:Name="AutomaticUpdates" Content="{Binding [update.automatic], Source={x:Static svc:L10nService.Instance}}" Style="{StaticResource FluidToggleSwitchStyle}"
+                                      Click="OnAutomaticUpdatesClicked" Visibility="Collapsed" Margin="0,8,0,0" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
             <DockPanel x:Name="InsightsPanel" Visibility="Collapsed">
                 <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8">
                     <ComboBox x:Name="InsightMode" MinWidth="145" Margin="0,0,10,5" SelectionChanged="OnInsightScope" />
@@ -110,95 +166,36 @@
             <!-- 1. Flight Deck Meeting Summary & Live Q&A Workbench -->
             <ScrollViewer x:Name="ListenPanel" VerticalScrollBarVisibility="Auto">
                 <StackPanel MaxWidth="920">
-                    <!-- Tally Instrument Dark Cockpit Stage Header -->
-                    <Border CornerRadius="18" BorderBrush="{DynamicResource DpStageHairlineBrush}" BorderThickness="1" Padding="20,16" Margin="0,0,0,16">
-                        <Border.Background>
-                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                <GradientStop Color="#1B2032" Offset="0.0" />
-                                <GradientStop Color="#141518" Offset="0.58" />
-                                <GradientStop Color="#111216" Offset="1.0" />
-                            </LinearGradientBrush>
-                        </Border.Background>
-                        <DockPanel>
-                            <StackPanel DockPanel.Dock="Right" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                <Border Background="{DynamicResource DpStagePanelBrush}" BorderBrush="{DynamicResource DpStageHairlineBrush}" BorderThickness="1"
-                                        CornerRadius="12" Padding="10,4" HorizontalAlignment="Right">
-                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                        <Ellipse x:Name="CockpitStateDot" Width="7" Height="7" Fill="#22C55E" Stroke="#FFFFFF" StrokeThickness="1" Margin="0,0,6,0" />
-                                        <TextBlock x:Name="CockpitStateText" Text="FREE · READY" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource DpStageInkBrush}" />
-                                    </StackPanel>
-                                </Border>
-                            </StackPanel>
-                            <!-- A static dual-track motif, separate from the capture indicator. -->
-                            <Viewbox DockPanel.Dock="Right" Width="122" Height="52" Margin="12,0,20,0" IsHitTestVisible="False">
-                                <Canvas Width="128" Height="50">
-                                    <Path Data="M0,12 H128 M0,38 H128" Stroke="#39525A6A" />
-                                    <Path Data="M4,11 V13 M12,8 V16 M20,3 V21 M28,6 V18 M36,10 V14 M44,7 V17 M68,5 V19 M76,8 V16 M84,11 V13 M92,9 V15 M100,7 V17 M108,5 V19 M116,8 V16 M124,11 V13
-                                                M4,37 V39 M12,35 V41 M20,32 V44 M44,34 V42 M52,36 V40 M60,37 V39 M68,34 V42 M76,31 V45 M84,29 V47 M92,33 V43 M100,35 V41 M108,32 V44 M116,35 V41 M124,37 V39"
-                                          Stroke="#83CFD5E4" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
-                                    <Path Data="M52,3 V21 M60,1.5 V22.5 M28,28 V48 M36,31 V45"
-                                          Stroke="#2DD4A8" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
-                                </Canvas>
-                            </Viewbox>
-                            <StackPanel>
-                                <TextBlock Text="DUAL-TRACK MEETING STUDIO" FontSize="10" FontWeight="Medium" Foreground="{DynamicResource DpStageSecondaryBrush}" Margin="0,0,0,4" />
-                                <TextBlock Text="随时开听，安静出纪要" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource DpStageInkBrush}" />
-                                <TextBlock Text="系统声音与麦克风双轨端侧转写 · 结构化纪要 · 防录屏隐身实时解答"
-                                           FontSize="12" Foreground="{DynamicResource DpStageSecondaryBrush}" Margin="0,4,0,0" TextWrapping="Wrap" />
-                            </StackPanel>
-                        </DockPanel>
-                    </Border>
-
-                    <!-- Dual Hero Mode Cards (aligned bottom buttons) -->
-                    <UniformGrid Columns="2" Margin="0,0,0,14">
-                        <Border Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
-                                BorderThickness="1" CornerRadius="14" Padding="18" Margin="0,0,7,0">
-                            <Grid>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="*" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
-                                <StackPanel Grid.Row="0" Margin="0,0,0,14">
-                                    <TextBlock Text="MEETING SUMMARY" FontSize="10" FontWeight="Medium" Foreground="{DynamicResource DpMutedBrush}" Margin="0,0,0,2" />
-                                    <TextBlock Text="会议总结" FontSize="16.5" FontWeight="Bold" />
-                                    <TextBlock Text="听完自动出结构化纪要、待办清单与跟进要点，支持系统声音与麦克风双轨端侧转写。"
-                                               Foreground="{DynamicResource DpMutedBrush}" FontSize="12.5" TextWrapping="Wrap" Margin="0,6,0,0" />
+                    <Border Background="#151820" CornerRadius="18" Padding="14" Margin="0,0,0,12">
+                        <StackPanel>
+                            <DockPanel>
+                                <Button x:Name="EngineButton" DockPanel.Dock="Right" Tag="speech" Click="OnNavClicked" Foreground="#D1D6E1" Background="Transparent"
+                                        Style="{StaticResource MeetingStageButton}" FontSize="12" Padding="4,2" />
+                                <StackPanel Orientation="Horizontal">
+                                    <Ellipse x:Name="CockpitStateDot" Width="7" Height="7" Margin="0,0,6,0" />
+                                    <TextBlock x:Name="CockpitStateText" Foreground="White" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
                                 </StackPanel>
-                                <Button x:Name="StartSummaryBtn" Grid.Row="1" Content="开始会议总结" Click="OnStartSummaryClicked" Style="{StaticResource FluidPrimaryButtonStyle}" />
+                            </DockPanel>
+                            <Grid Margin="0,10" Height="65">
+                                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                <UniformGrid x:Name="WaveLeft" Rows="1" />
+                                <TextBlock Grid.Column="1" x:Name="ElapsedClock" FontWeight="SemiBold" FontSize="38" Foreground="White" Typography.NumeralAlignment="Tabular" Margin="10,0" VerticalAlignment="Center" />
+                                <UniformGrid Grid.Column="2" x:Name="WaveRight" Rows="1" />
                             </Grid>
-                        </Border>
-                        <Border Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
-                                BorderThickness="1" CornerRadius="14" Padding="18" Margin="7,0,0,0">
-                            <Grid>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="*" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
-                                <StackPanel Grid.Row="0" Margin="0,0,0,14">
-                                    <TextBlock Text="STEALTH LIVE Q&amp;A" FontSize="10" FontWeight="Medium" Foreground="{DynamicResource DpMutedBrush}" Margin="0,0,0,2" />
-                                    <TextBlock Text="实时解答" FontSize="16.5" FontWeight="Bold" />
-                                    <TextBlock Text="边听边出答案，关键提问不卡壳；支持开启防共享隐身避免出现在屏幕录制中。"
-                                               Foreground="{DynamicResource DpMutedBrush}" FontSize="12.5" TextWrapping="Wrap" Margin="0,6,0,0" />
-                                </StackPanel>
-                                <Button x:Name="StartLiveQaBtn" Grid.Row="1" Content="开启实时解答（边听边答）" Click="OnStartLiveQaClicked" Style="{StaticResource FluidGhostButtonStyle}" />
-                            </Grid>
-                        </Border>
-                    </UniformGrid>
-
-                    <DockPanel Margin="0,0,0,14">
-                        <ComboBox x:Name="AudioSourceCombo" DockPanel.Dock="Left" MinWidth="168" Margin="0,0,8,0"
+                        <ComboBox x:Name="AudioSourceCombo" HorizontalAlignment="Center" MinWidth="168" Margin="0,0,0,12"
                                   SelectionChanged="OnAudioSourceChanged" AutomationProperties.Name="{Binding [audio.source], Source={x:Static svc:L10nService.Instance}}">
                             <ComboBoxItem Content="{Binding [audio.system], Source={x:Static svc:L10nService.Instance}}" />
                             <ComboBoxItem Content="{Binding [audio.mic], Source={x:Static svc:L10nService.Instance}}" />
                             <ComboBoxItem Content="{Binding [audio.both], Source={x:Static svc:L10nService.Instance}}" />
                         </ComboBox>
-                        <Button x:Name="TestAudioBtn" DockPanel.Dock="Left" Click="OnTestAudioClicked"
-                                Content="{Binding [audio.test], Source={x:Static svc:L10nService.Instance}}" Style="{StaticResource FluidGhostButtonStyle}" />
-                        <Button x:Name="ResumeRecentBtn" DockPanel.Dock="Right" Visibility="Collapsed" Click="OnResumeClicked" Style="{StaticResource FluidGhostButtonStyle}" />
-                        <TextBlock x:Name="RecentTitleText" Margin="12,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                    </DockPanel>
-
-                    <ProgressBar x:Name="AudioLevel" Height="4" Visibility="Collapsed" Maximum="1" Margin="0,0,0,10" />
+                            <UniformGrid Rows="1">
+                                <Button x:Name="StartSummaryBtn" Click="OnStartSummaryClicked" Content="{Binding [compact.start], Source={x:Static svc:L10nService.Instance}}" Style="{StaticResource MeetingStageButton}" Foreground="#111216" Background="#FFFFFF" FontWeight="SemiBold" Padding="5,8" Margin="4,0" />
+                                <Button x:Name="StartLiveQaBtn" Click="OnStartLiveQaClicked" Content="{Binding [compact.qa], Source={x:Static svc:L10nService.Instance}}" Style="{StaticResource MeetingStageButton}" Foreground="White" Background="#303441" FontWeight="SemiBold" Padding="5,8" Margin="4,0" />
+                                <Button x:Name="PauseListenBtn" Click="OnPauseClicked" Style="{StaticResource MeetingStageButton}" Foreground="White" Margin="4,0" Padding="6,8" />
+                                <Button x:Name="StopListenBtn" Click="OnStopListenClicked" Style="{StaticResource MeetingStageButton}" Background="#C23540" Margin="4,0" Padding="6,8" />
+                            </UniformGrid>
+                        </StackPanel>
+                    </Border>
                     <StackPanel x:Name="MicGuide" Visibility="Collapsed" Margin="0,0,0,14">
                         <TextBlock Text="{Binding [audio.source], Source={x:Static svc:L10nService.Instance}}" FontSize="15" FontWeight="SemiBold" />
                         <TextBlock Text="{Binding [audio.guide], Source={x:Static svc:L10nService.Instance}}" TextWrapping="Wrap" Margin="0,4" />
@@ -212,18 +209,21 @@
                         </WrapPanel>
                     </StackPanel>
 
+                    <StackPanel x:Name="RecentPanel">
+                        <DockPanel Margin="2,0,2,8">
+                            <Button DockPanel.Dock="Right" Content="{Binding [followup.all], Source={x:Static svc:L10nService.Instance}}" Tag="library" Click="OnNavClicked" Style="{StaticResource FluidGhostButtonStyle}" Padding="6,3" />
+                            <TextBlock Text="{Binding [compact.recent], Source={x:Static svc:L10nService.Instance}}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        </DockPanel>
+                        <Border Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}" BorderThickness="1" CornerRadius="14" Margin="0,0,0,12"><StackPanel><ItemsControl x:Name="RecentList" /></StackPanel></Border>
+                    </StackPanel>
                     <!-- Live Transcript & Answer Surface -->
-                    <Border Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
+                    <Border x:Name="LivePanel" Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
                             BorderThickness="1" CornerRadius="14" Padding="18">
                         <StackPanel>
                             <DockPanel Margin="0,0,0,10">
                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                                     <Button x:Name="AskNowBtn" Content="帮我接话" Click="OnAskNowClicked"
                                             Style="{StaticResource FluidGhostButtonStyle}" Visibility="Collapsed" Margin="0,0,8,0" Padding="12,5" />
-                                    <Button x:Name="PauseListenBtn" Click="OnPauseClicked" Style="{StaticResource FluidGhostButtonStyle}"
-                                            Visibility="Collapsed" Margin="0,0,8,0" Padding="12,5" />
-                                    <Button x:Name="StopListenBtn" Content="结束并总结" Click="OnStopListenClicked"
-                                            Style="{StaticResource FluidPrimaryButtonStyle}" Visibility="Collapsed" Padding="12,5" />
                                 </StackPanel>
                                 <StackPanel>
                                     <TextBlock Text="LIVE FEED" FontSize="10" FontWeight="Medium" Foreground="{DynamicResource DpMutedBrush}" />
@@ -231,8 +231,7 @@
                                                FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,2,0,0" />
                                 </StackPanel>
                             </DockPanel>
-                            <Border Background="{DynamicResource DpElevatedBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
-                                    BorderThickness="1" CornerRadius="10" Padding="14" MinHeight="200">
+                            <Border x:Name="TranscriptArea" Padding="4" MinHeight="100">
                                 <ScrollViewer x:Name="TranscriptPreviewScroll" MaxHeight="220" VerticalScrollBarVisibility="Auto">
                                     <TextBlock x:Name="ListenPreviewText" AutomationProperties.LiveSetting="Polite"
                                                Foreground="{DynamicResource DpMutedBrush}" FontSize="12.5" LineHeight="20" TextWrapping="Wrap" />
@@ -435,6 +434,11 @@
             <!-- 2. Speech recognition -->
             <ScrollViewer x:Name="SpeechPanel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
                 <StackPanel MaxWidth="860">
+                    <DockPanel Margin="0,0,0,12">
+                        <Button x:Name="TestAudioBtn" DockPanel.Dock="Left" Click="OnTestAudioClicked"
+                                Content="{Binding [audio.test], Source={x:Static svc:L10nService.Instance}}" Style="{StaticResource FluidGhostButtonStyle}" />
+                    <ProgressBar x:Name="AudioLevel" Height="4" Visibility="Collapsed" Maximum="1" Margin="0,0,0,10" />
+                    </DockPanel>
                     <TextBlock Text="SPEECH RECOGNITION" FontSize="10" FontWeight="Medium" Foreground="{DynamicResource DpMutedBrush}" Margin="0,0,0,2" />
                     <TextBlock Text="{Binding [nav.speech], Source={x:Static svc:L10nService.Instance}}" Style="{StaticResource ReelPageTitleStyle}" Margin="0,0,0,14" />
                     <!-- official -->
@@ -580,11 +584,9 @@
             <!-- 4. Account & General Preferences -->
             <ScrollViewer x:Name="AccountPanel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
                 <StackPanel MaxWidth="860">
-                    <TextBlock Text="SETTINGS &amp; ACCOUNT" FontSize="10" FontWeight="Medium" Foreground="{DynamicResource DpMutedBrush}" Margin="0,0,0,2" />
-                    <TextBlock Text="设置与免费账号" Style="{StaticResource ReelPageTitleStyle}" Margin="0,0,0,14" />
-                    <Button Click="OnMicrophoneSettings" Style="{StaticResource FluidGhostButtonStyle}" HorizontalAlignment="Left"
+                    <Button x:Name="MicrophoneSettings" Click="OnMicrophoneSettings" Style="{StaticResource FluidGhostButtonStyle}" HorizontalAlignment="Left"
                             Content="{Binding [record.micSettings], Source={x:Static svc:L10nService.Instance}}" Margin="0,0,0,14" />
-                    <Border Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
+                    <Border x:Name="RemindersCard" Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
                             BorderThickness="1" CornerRadius="14" Padding="18" Margin="0,0,0,14">
                         <StackPanel>
                             <TextBlock Text="{Binding [detection.title], Source={x:Static svc:L10nService.Instance}}" FontSize="14" FontWeight="SemiBold" />
@@ -606,7 +608,7 @@
                         </StackPanel>
                     </Border>
                     <!-- official -->
-                    <Border Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
+                    <Border x:Name="AccountCard" Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
                             BorderThickness="1" CornerRadius="14" Padding="18" Margin="0,0,0,14">
                         <StackPanel>
                             <DockPanel Margin="0,0,0,6">
@@ -664,7 +666,7 @@
                         </StackPanel>
                     </Border>
                     <!-- /official -->
-                    <Border Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
+                    <Border x:Name="AdvancedCard" Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
                             BorderThickness="1" CornerRadius="14" Padding="18" Margin="0,0,0,14">
                         <DockPanel>
                             <Button x:Name="CopyMcpConfigBtn" DockPanel.Dock="Right" Content="复制 MCP JSON" Click="OnCopyMcpConfigClicked"
@@ -677,7 +679,7 @@
                             </StackPanel>
                         </DockPanel>
                     </Border>
-                    <Border Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
+                    <Border x:Name="GeneralCard" Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}"
                             BorderThickness="1" CornerRadius="14" Padding="18">
                         <StackPanel>
                             <CheckBox x:Name="StealthToggleCheck" Content="共享屏幕或录屏时自动隐身本窗口"

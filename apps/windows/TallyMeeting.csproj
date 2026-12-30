@@ -11,9 +11,9 @@
     <AssemblyName>TallyMeeting</AssemblyName>
     <Product>Tally Meeting</Product>
     <Company>Tally</Company>
-    <Version>0.7.0</Version>
-    <FileVersion>0.7.0.20011</FileVersion>
-    <AssemblyVersion>0.7.0.0</AssemblyVersion>
+    <Version>0.8.0</Version>
+    <FileVersion>0.8.0.20012</FileVersion>
+    <AssemblyVersion>0.8.0.0</AssemblyVersion>
     <ApplicationIcon>Resources\TallyMeeting.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>

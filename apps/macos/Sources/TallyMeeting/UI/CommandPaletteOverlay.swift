@@ -207,12 +207,13 @@ struct CommandPaletteOverlay: View {
                     }
                 }
             }
-            .frame(width: 560)
+            .frame(maxWidth: 560)
             .background(paper.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .strokeBorder(paper.engraveDark, lineWidth: 0.9)
             )
+            .padding(14)
             .onExitCommand { isPresented = false }
         }
         .onAppear {
