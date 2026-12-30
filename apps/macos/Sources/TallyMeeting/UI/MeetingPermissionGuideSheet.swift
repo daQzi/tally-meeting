@@ -149,77 +149,12 @@ struct MeetingPermissionGuideSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 5) {
-                Label(MeetingEdition.appName + " · " + L10n.tr("setup.title", default: "Permissions & checks"), systemImage: "waveform")
-                    .font(.caption).foregroundStyle(.white.opacity(0.8))
-                Text(L10n.tr("setup.meeting", default: "Check meeting audio"))
-                    .font(.title2.weight(.semibold)).foregroundStyle(.white)
-            }
-            .padding(20).frame(maxWidth: .infinity, alignment: .leading)
-            .background(BrushedReelTokens.dark.stageBg)
-            HStack {
-                ForEach(Array(["list", "access", "test"].enumerated()), id: \.offset) { index, key in
-                    if index != 0 { Spacer() }
-                    Label(L10n.tr("setup." + key, default: key), systemImage: index < phase
-                          ? "checkmark.circle.fill" : "\(index + 1).circle\(phase == index ? ".fill" : "")")
-                        .foregroundStyle(index == phase ? palette.homeSwitchAccent : palette.homeMuted)
-                }
-            }
-            .font(.callout.weight(.medium)).padding(15)
+            guideHeader
+            steps
             Divider()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    if config.ambientNoAudioMode {
-                        Text(L10n.tr("record.notesPermission", default: "No recording permissions needed"))
-                    } else if phase == 2 {
-                        testPanel
-                    } else {
-                        if phase == 0 {
-                            Text(L10n.tr("audio.source", default: "Audio source")).font(.headline)
-                            MeetingAudioSourcePicker(appState: appState).disabled(busy)
-                        }
-                        ProgressView(value: Double(items.count - pending.count), total: Double(max(1, items.count))) {
-                            Text("\(items.count - pending.count) / \(items.count)").monospacedDigit()
-                        }.tint(palette.homeSwitchAccent)
-                        ForEach(phase == 0 ? required : items, id: \.self) { item in row(item) }
-                        if phase == 0 {
-                            Divider()
-                            Text(L10n.tr("setup.extra", default: "Optional")).font(.caption).foregroundStyle(palette.homeMuted)
-                            Toggle(Item.notification.title, isOn: $notify)
-                            Toggle(Item.calendar.title, isOn: $calendar)
-                        } else if let selection, denied.contains(selection) {
-                            Text(L10n.tr("setup.repair", default: "Check System Settings and return.")).font(.callout)
-                        }
-                        if restartOffered && config.requiresSystemAudio && !granted.contains(.system) {
-                            Text(L10n.tr("audio.restartHint", default: "Save before reopening.")).font(.caption)
-                            Button(L10n.tr("audio.restart", default: "Reopen app")) {
-                                do { try appState.relaunchApplication() }
-                                catch { restartError = error.localizedDescription }
-                            }.disabled(busy)
-                        }
-                        if let restartError { Text(restartError).foregroundStyle(.orange) }
-                    }
-                }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .frame(height: 350)
+            guideContent
             Divider()
-            HStack {
-                if phase > 0 {
-                    Button(L10n.tr("setup.back", default: "Back to list")) { phase = 0 }
-                }
-                Spacer()
-                if phase != 2 && !config.ambientNoAudioMode {
-                    Button(L10n.tr("setup.later", default: "Continue later")) { close() }
-                }
-                Button(action: advance) {
-                    Text(L10n.tr(phase == 2 && (!engineConfigured || appState.verifiedAudioSource != config.audioSource) ? "setup.later" :
-                        phase == 2 || config.ambientNoAudioMode ? "setup.done" :
-                        phase == 0 && !pending.isEmpty ? "setup.start" : "setup.next", default: "Next"))
-                }
-                .disabled(!checked || busy && phase != 2 && !config.ambientNoAudioMode)
-                .buttonStyle(DingPinButtonStyle(.primary, size: .regular, palette: palette))
-            }
-            .buttonStyle(.plain).padding(16)
+            footer
         }
         .frame(width: 514)
         .background(palette.homeSurface).foregroundStyle(palette.homeInk)
@@ -239,6 +174,93 @@ struct MeetingPermissionGuideSheet: View {
         }
         .onChange(of: items) { _, _ in Task { await refresh() } }
         .onChange(of: appState.isListenActive) { _, active in if active { dismiss() } }
+    }
+
+    private var guideHeader: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Label(MeetingEdition.appName + " · " + L10n.tr("setup.title", default: "Permissions & checks"), systemImage: "waveform")
+                .font(.caption).foregroundStyle(.white.opacity(0.8))
+            Text(L10n.tr("setup.meeting", default: "Check meeting audio"))
+                .font(.title2.weight(.semibold)).foregroundStyle(.white)
+        }
+        .padding(20).frame(maxWidth: .infinity, alignment: .leading)
+        .background(BrushedReelTokens.dark.stageBg)
+    }
+
+    private var steps: some View {
+        HStack {
+            ForEach(Array(["list", "access", "test"].enumerated()), id: \.offset) { index, key in
+                if index != 0 { Spacer() }
+                let icon = index < phase ? "checkmark.circle.fill" : "\(index + 1).circle\(phase == index ? ".fill" : "")"
+                Label(L10n.tr("setup." + key, default: key), systemImage: icon)
+                    .foregroundStyle(index == phase ? palette.homeSwitchAccent : palette.homeMuted)
+            }
+        }
+        .font(.callout.weight(.medium)).padding(15)
+    }
+
+    private var guideContent: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                if config.ambientNoAudioMode {
+                    Text(L10n.tr("record.notesPermission", default: "No recording permissions needed"))
+                } else if phase == 2 {
+                    testPanel
+                } else {
+                    if phase == 0 {
+                        Text(L10n.tr("audio.source", default: "Audio source")).font(.headline)
+                        MeetingAudioSourcePicker(appState: appState).disabled(busy)
+                    }
+                    ProgressView(value: Double(items.count - pending.count), total: Double(max(1, items.count))) {
+                        Text("\(items.count - pending.count) / \(items.count)").monospacedDigit()
+                    }.tint(palette.homeSwitchAccent)
+                    ForEach(phase == 0 ? required : items, id: \.self) { item in row(item) }
+                    if phase == 0 {
+                        Divider()
+                        Text(L10n.tr("setup.extra", default: "Optional")).font(.caption).foregroundStyle(palette.homeMuted)
+                        Toggle(Item.notification.title, isOn: $notify)
+                        Toggle(Item.calendar.title, isOn: $calendar)
+                    } else if let selection, denied.contains(selection) {
+                        Text(L10n.tr("setup.repair", default: "Check System Settings and return.")).font(.callout)
+                    }
+                    if restartOffered && config.requiresSystemAudio && !granted.contains(.system) {
+                        Text(L10n.tr("audio.restartHint", default: "Save before reopening.")).font(.caption)
+                        Button(L10n.tr("audio.restart", default: "Reopen app")) {
+                            do { try appState.relaunchApplication() }
+                            catch { restartError = error.localizedDescription }
+                        }.disabled(busy)
+                    }
+                    if let restartError { Text(restartError).foregroundStyle(.orange) }
+                }
+            }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(height: 350)
+    }
+
+    private var advanceLabelKey: String {
+        if phase == 2 {
+            return engineConfigured && appState.verifiedAudioSource == config.audioSource ? "setup.done" : "setup.later"
+        }
+        if config.ambientNoAudioMode { return "setup.done" }
+        return phase == 0 && !pending.isEmpty ? "setup.start" : "setup.next"
+    }
+
+    private var footer: some View {
+        HStack {
+            if phase > 0 {
+                Button(L10n.tr("setup.back", default: "Back to list")) { phase = 0 }
+            }
+            Spacer()
+            if phase != 2 && !config.ambientNoAudioMode {
+                Button(L10n.tr("setup.later", default: "Continue later")) { close() }
+            }
+            Button(action: advance) {
+                Text(L10n.tr(advanceLabelKey, default: "Next"))
+            }
+            .disabled(!checked || busy && phase != 2 && !config.ambientNoAudioMode)
+            .buttonStyle(DingPinButtonStyle(.primary, size: .regular, palette: palette))
+        }
+        .buttonStyle(.plain).padding(16)
     }
 
     private var testPanel: some View {
