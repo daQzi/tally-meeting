@@ -66,6 +66,7 @@ struct MeetingMainRootView: View {
         }
         #if TALLY_OFFICIAL
         .task(id: appState.managedAccountID) {
+            appState.store.bind(appState.managedAccountID)
             managedPromptOwner = nil
             await appState.refreshManagedCatalog()
             guard !Task.isCancelled, let id = appState.managedAccountID,

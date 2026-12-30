@@ -151,6 +151,7 @@ using (var store = new LocalMeetingStore(":memory:"))
 
 Console.WriteLine("Windows Listen: speech, previews, templates, diff, RFC 6902 patch, subtitles, long summaries, recordings and saved notes passed.");
 await CloudTests.RunAsync();
+await CheckoutTests.RunAsync();
 FollowUpTests.Run();
 MeetingCallTests.Run();
 InsightTests.Run();

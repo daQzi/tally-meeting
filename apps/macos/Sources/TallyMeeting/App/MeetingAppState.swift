@@ -112,6 +112,7 @@ public final class MeetingAppState {
     public var persisted: PersistedMeetingState
     #if TALLY_OFFICIAL
     public let cloudAccount: CloudAccountManager
+    let store = MeetingStore()
     var requiresLogin: Bool { !cloudAccount.isFeatureEnabled || !cloudAccount.isAuthenticated }
     #else
     var requiresLogin: Bool { false }

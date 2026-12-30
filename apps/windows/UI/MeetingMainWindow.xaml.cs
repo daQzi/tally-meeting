@@ -102,6 +102,7 @@ public partial class MeetingMainWindow : Window
             if (AiPanel.IsVisible && RefreshCreditsBtn.IsEnabled) _ = RefreshCreditsAsync();
         });
         _cloudAccount.StateChanged += () => Dispatcher.BeginInvoke(() => _ = RefreshMembershipAsync());
+        Closed += (_, _) => ResetCheckout(null);
         Closed += (_, _) => { CancelInsight(); _transcribing?.Cancel(); StopCallMonitoring(); };
         #else
         Closed += (_, _) => { CancelInsight(); StopCallMonitoring(); };
@@ -189,6 +190,7 @@ public partial class MeetingMainWindow : Window
         AccountPanel.Visibility = section == "account" ? Visibility.Visible : Visibility.Collapsed;
         #if TALLY_OFFICIAL
         if (section == "ai") _ = RefreshCreditsAsync();
+        if (section == "account") BindCheckout();
         #endif
 
         TasksPanel.Visibility = section == "tasks" ? Visibility.Visible : Visibility.Collapsed;
@@ -283,6 +285,7 @@ public partial class MeetingMainWindow : Window
         AccountTitleText.Text = _cloudAccount.IsAuthenticated ? name : "本地离线模式（未登录云端）";
         LogoutAccountBtn.Visibility = _cloudAccount.IsAuthenticated ? Visibility.Visible : Visibility.Collapsed;
         RedeemProRow.Visibility = _cloudAccount.IsFeatureEnabled && _cloudAccount.IsAuthenticated ? Visibility.Visible : Visibility.Collapsed;
+        BindCheckout();
 
         var isPro = _listenEngine.Membership?.Active == true;
         MeetingTrialBtn.Visibility = !isPro && _listenEngine.Membership?.Trial == true ? Visibility.Visible : Visibility.Collapsed;

@@ -40,7 +40,7 @@
   </ItemGroup>
 
   <ItemGroup Condition="'$(TallyBuildFlavor)' == 'opensource'">
-    <Compile Remove="Services\MeetingCloudApi.cs;Services\CloudRealtimeTrack.cs" />
+    <Compile Remove="Services\MeetingCloudApi.cs;Services\CloudRealtimeTrack.cs;Services\MeetingCheckout.cs;UI\MeetingMainWindow.Checkout.cs" />
     <Page Remove="UI\MeetingMainWindow.xaml" />
     <Page Include="$(IntermediateOutputPath)MeetingLocal.xaml" Link="UI\MeetingMainWindow.xaml" />
   </ItemGroup>
@@ -54,6 +54,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.11" />
     <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+    <PackageReference Condition="'$(TallyBuildFlavor)' == 'official'" Include="QRCoder" Version="1.6.0" />
     <PackageReference Include="org.k2fsa.sherpa.onnx" Version="2.0.3" />
   </ItemGroup>
 

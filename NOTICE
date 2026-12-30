@@ -15,3 +15,7 @@ whose license texts are retained in THIRD_PARTY_LICENSES/:
 2. Microsoft.Data.Sqlite (.NET / EF Core)
    Copyright (c) .NET Foundation and Contributors — MIT License
    See THIRD_PARTY_LICENSES/MICROSOFT_DATA_SQLITE_LICENSE
+
+3. QRCoder 1.6.0 (Windows official edition)
+   Copyright (c) 2013-2018 Raffael Herrmann — MIT License
+   See THIRD_PARTY_LICENSES/QRCODER_LICENSE

@@ -901,6 +901,10 @@ struct MeetingSettingsView: View {
                 .padding(14)
 
                 if appState.cloudAccount.isFeatureEnabled && appState.cloudAccount.isAuthenticated {
+                    if appState.managedAccountID != nil {
+                        SettingsRowDivider(palette: palette)
+                        MeetingCheckoutView(app: appState, palette: palette)
+                    }
                     SettingsRowDivider(palette: palette)
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 8) {

@@ -534,6 +534,38 @@
                             </DockPanel>
                             <TextBlock Text="本地录音、离线转写、纪要模板、CLI/MCP 与自带 Key 永久免费；开通 Meeting Pro 或 Tally Pro额外解锁官方托管云端 AI/STT 额度，不占用远控主机名额。"
                                        FontSize="12" Foreground="{DynamicResource DpMutedBrush}" TextWrapping="Wrap" Margin="0,0,0,12" />
+                            <StackPanel x:Name="CheckoutPanel" Visibility="Collapsed" Margin="0,0,0,12">
+                                <DockPanel Margin="0,0,0,6">
+                                    <Button x:Name="CheckoutRefresh" DockPanel.Dock="Right" Style="{StaticResource FluidGhostButtonStyle}"
+                                            Content="{Binding [managed.refresh], Source={x:Static svc:L10nService.Instance}}" Click="OnCheckoutRefresh" />
+                                    <TextBlock Text="{Binding [checkout.title], Source={x:Static svc:L10nService.Instance}}"
+                                               FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <StackPanel x:Name="CheckoutOptions" Visibility="Collapsed">
+                                    <ComboBox x:Name="CheckoutOffer" SelectionChanged="OnCheckoutOfferChanged" Margin="0,0,0,6" />
+                                    <TextBlock x:Name="CheckoutPriceHint" TextWrapping="Wrap" Foreground="{DynamicResource DpMutedBrush}" />
+                                    <WrapPanel x:Name="CheckoutActions" Margin="0,6,0,0">
+                                        <ComboBox x:Name="CheckoutMethod" SelectionChanged="OnCheckoutMethodChanged" MinWidth="150" Margin="0,0,10,0" />
+                                        <Button x:Name="CheckoutSubmit" Click="OnCheckoutSubmit" Style="{StaticResource FluidPrimaryButtonStyle}" />
+                                    </WrapPanel>
+                                </StackPanel>
+                                <DockPanel x:Name="CheckoutPending" Visibility="Collapsed">
+                                    <Image x:Name="CheckoutQr" DockPanel.Dock="Left" Width="160" Height="160" Margin="0,0,14,0" RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock x:Name="CheckoutSummary" TextWrapping="Wrap" FontWeight="SemiBold" />
+                                        <TextBox x:Name="CheckoutReference" IsReadOnly="True" BorderThickness="0" Background="Transparent" FontFamily="Consolas" Margin="0,6" />
+                                        <WrapPanel>
+                                            <Button x:Name="CheckoutOpen" Click="OnCheckoutOpen" Style="{StaticResource FluidGhostButtonStyle}"
+                                                    Content="{Binding [checkout.open], Source={x:Static svc:L10nService.Instance}}" Margin="0,0,6,6" />
+                                            <Button Click="OnCheckoutVerify" Style="{StaticResource FluidPrimaryButtonStyle}"
+                                                    Content="{Binding [checkout.verify], Source={x:Static svc:L10nService.Instance}}" Margin="0,0,6,6" />
+                                            <Button Click="OnCheckoutBack" Style="{StaticResource FluidGhostButtonStyle}"
+                                                    Content="{Binding [checkout.back], Source={x:Static svc:L10nService.Instance}}" Margin="0,0,0,6" />
+                                        </WrapPanel>
+                                    </StackPanel>
+                                </DockPanel>
+                                <TextBlock x:Name="CheckoutMessage" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource DpMutedBrush}" Margin="0,6,0,0" />
+                            </StackPanel>
                             <DockPanel x:Name="RedeemProRow">
                                 <Button x:Name="MeetingTrialBtn" DockPanel.Dock="Right" Visibility="Collapsed"
                                         Content="试用 Meeting Pro" Click="OnMeetingTrialClicked"

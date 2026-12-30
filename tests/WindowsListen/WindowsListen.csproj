@@ -17,6 +17,7 @@
     <Compile Include="../../apps/windows/Services/UnifiedDiffBuilder.cs" />
     <Compile Include="../../apps/windows/Services/SubtitleParser.cs" />
     <Compile Include="../../apps/windows/Services/MeetingCloudApi.cs" />
+    <Compile Include="../../apps/windows/Services/MeetingCheckout.cs" />
     <Compile Include="../../apps/windows/Services/CloudRealtimeTrack.cs" />
     <Compile Include="../../apps/windows/Services/RealtimeAudioGate.cs" />
     <Compile Include="../../apps/windows/Services/CloudWavTranscriber.cs" />
