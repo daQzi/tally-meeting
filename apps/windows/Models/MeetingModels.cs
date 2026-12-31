@@ -43,7 +43,8 @@ public sealed class MeetingSettings
     public AppAppearanceMode AppearanceMode { get; set; } = AppAppearanceMode.System;
     public ThemePalettePreset ThemePreset { get; set; } = ThemePalettePreset.CloudAzure;
     public bool AutomaticUpdateChecks { get; set; } = true;
-    public DateTimeOffset? LastUpdateCheck { get; set; }
+    public bool BetaUpdates { get; set; }
+    public string? MinimumVersion { get; set; }
     public bool StealthInScreenShare { get; set; } = true;
     public AiProviderConfig Ai { get; set; } = new();
     public string ListenModel { get; set; } = "qwen3";

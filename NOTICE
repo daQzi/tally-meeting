@@ -19,3 +19,7 @@ whose license texts are retained in THIRD_PARTY_LICENSES/:
 3. QRCoder 1.6.0 (Windows official edition)
    Copyright (c) 2013-2018 Raffael Herrmann — MIT License
    See THIRD_PARTY_LICENSES/QRCODER_LICENSE
+
+4. Sparkle 2.10.1 (macOS official edition)
+   Copyright (c) Andy Matuschak and contributors — MIT License
+   See THIRD_PARTY_LICENSES/SPARKLE_LICENSE for all notices and included components.

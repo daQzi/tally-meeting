@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Windows;
+using System.Windows.Controls;
 using DingPin.Windows.Meeting.Services;
 using DingPin.Windows.Services;
 
@@ -9,14 +10,14 @@ namespace DingPin.Windows.Meeting.UI;
 
 public partial class MeetingMainWindow
 {
-    private static readonly Version CurrentVersion = Assembly.GetExecutingAssembly().GetName().Version!;
+    private static readonly string CurrentVersion = Assembly.GetExecutingAssembly()
+        .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
+        ?? Assembly.GetExecutingAssembly().GetName().Version!.ToString(3);
     private MeetingRelease? _update;
     private string? _installer;
     private CancellationTokenSource? _updateRequest;
-    private bool _checking;
-    private bool _updateFailed;
-    private bool _checked;
-    private bool _closed;
+    private bool _checking, _updateFailed, _checked, _closed, _showLaunchUpdate, _updatesInitialized;
+    private DateTimeOffset? _lastCheck;
 
     private static bool OfficialUpdates
     {
@@ -27,8 +28,9 @@ public partial class MeetingMainWindow
 #endif
     }
 
+    private bool RequiredUpdate => OfficialUpdates && MeetingRelease.RequiresUpdate(CurrentVersion, _settings.Current.MinimumVersion);
     private bool UpdateBlocked => RequiresLogin || _listenEngine.Busy || _listenEngine.PausedSessionId != null ||
-        _pendingAdjustments > 0 || !RegenSummaryBtn.IsEnabled || !TermCorrectBtn.IsEnabled ||
+        _pendingAdjustments > 0 ||
 #if TALLY_OFFICIAL
         _transcribing != null ||
 #endif
@@ -36,19 +38,28 @@ public partial class MeetingMainWindow
 
     private void InitializeUpdates()
     {
-        VersionText.Text = "v" + CurrentVersion.ToString(3);
+        VersionText.Text = "v" + CurrentVersion;
         if (!OfficialUpdates) return;
-        UpdateButton.Visibility = AutomaticUpdates.Visibility = Visibility.Visible;
+        UpdateButton.Visibility = AutomaticUpdates.Visibility = UpdateChannelRow.Visibility = Visibility.Visible;
         AutomaticUpdates.IsChecked = _settings.Current.AutomaticUpdateChecks;
+        UpdateChannel.SelectedIndex = _settings.Current.BetaUpdates ? 1 : 0;
+        _updatesInitialized = true;
+        Loaded += (_, _) => CheckForUpdatesIfDue();
         Activated += (_, _) => CheckForUpdatesIfDue();
         Closed += (_, _) =>
         {
             _closed = true;
             _updateRequest?.Cancel();
-            if (_installer == null) return;
-            try { File.Delete(_installer); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Trace.TraceWarning("Meeting installer cleanup deferred."); }
+            ClearInstaller();
         };
+    }
+
+    private void ClearInstaller()
+    {
+        if (_installer == null) return;
+        try { File.Delete(_installer); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Trace.TraceWarning("Meeting installer cleanup deferred."); }
+        _installer = null;
     }
 
     private void OnAutomaticUpdatesClicked(object sender, RoutedEventArgs e)
@@ -58,67 +69,122 @@ public partial class MeetingMainWindow
         CheckForUpdatesIfDue();
     }
 
+    private async void OnUpdateChannelChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_updatesInitialized || RequiredUpdate || _updateRequest != null) return;
+        _settings.Current.BetaUpdates = UpdateChannel.SelectedIndex == 1;
+        _settings.Save();
+        _showLaunchUpdate = false;
+        _update = null;
+        await UpdateAsync(check: true);
+    }
+
     private void CheckForUpdatesIfDue()
     {
-        if (!OfficialUpdates || !IsLoaded || RequiresLogin || !_settings.Current.AutomaticUpdateChecks || _closed ||
-            _update != null || _updateRequest != null || _settings.Current.LastUpdateCheck > DateTimeOffset.UtcNow.AddDays(-1)) return;
-        _ = UpdateAsync();
+        if (!OfficialUpdates || !IsLoaded || RequiresLogin || (!_settings.Current.AutomaticUpdateChecks && !RequiredUpdate) ||
+            _closed || _update != null || _updateRequest != null || _lastCheck > DateTimeOffset.UtcNow.AddDays(-1)) return;
+        _ = UpdateAsync(check: true, onLaunch: true);
     }
 
     private void RefreshUpdateUi()
     {
-        if (!OfficialUpdates) return;
+        if (!_updatesInitialized || _closed) return;
         var l10n = L10nService.Instance;
+        var required = RequiredUpdate;
+        var blocked = UpdateBlocked;
+        var running = _updateRequest != null;
+        var show = (required || _showLaunchUpdate) && !blocked;
+        var title = _update == null ? "" : $"{l10n["update.available"]} · {_update.Tag}";
+        var status = _updateFailed ? l10n["update.failed"] : _checking ? l10n["update.checking"] :
+            _update != null && blocked ? l10n["update.busy"] : running ? l10n["update.downloading"] :
+            _update == null && _checked ? l10n["update.current"] : "";
         UpdateDot.Visibility = VisibleWhen(_update != null);
-        UpdateButton.IsEnabled = !_checking && (_installer == null || !UpdateBlocked) && _updateRequest == null;
-        UpdateButton.Content = l10n[_checking ? "update.checking" : _updateRequest != null ? "update.downloading" :
-            _installer != null ? "update.install" : _update != null ? "update.download" : "update.check"];
-        UpdateStatus.Text = _updateFailed ? l10n["update.failed"] : _installer != null && UpdateBlocked ? l10n["update.busy"] :
-            _update != null ? $"{l10n["update.available"]} · {_update.Tag}{Environment.NewLine}{_update.Notes}" :
-            _checked && !_checking ? l10n["update.current"] : "";
+        UpdateButton.IsEnabled = !running && (_update == null || !blocked);
+        CheckAgain.Visibility = VisibleWhen(_update != null);
+        CheckAgain.IsEnabled = !running;
+        UpdateButton.Content = l10n[_checking ? "update.checking" : running ? "update.downloading" :
+            _installer != null ? "update.now" : _update != null ? "update.download_install" : "update.check"];
+        UpdateStatus.Text = string.Join(Environment.NewLine, new[] { title, status, _update?.Notes }.Where(s => !string.IsNullOrEmpty(s)));
+        UpdateChannel.IsEnabled = AutomaticUpdates.IsEnabled = !running && !required;
+        UpdateProgress.Visibility = DialogProgress.Visibility = VisibleWhen(running);
+        UpdateProgress.IsIndeterminate = DialogProgress.IsIndeterminate = _checking;
+        UpdateDialog.Visibility = VisibleWhen(show);
+        Sidebar.IsEnabled = WorkspaceHeader.IsEnabled = MainContent.IsEnabled = !show && !RequiresLogin;
+        DialogTitle.Text = required ? l10n["update.required_title"] : title;
+        DialogStatus.Text = string.Join(Environment.NewLine, new[] { required ? title : "", status, _update?.Notes }.Where(s => !string.IsNullOrEmpty(s)));
+        DialogInstall.Visibility = VisibleWhen(_update != null);
+        DialogRetry.Visibility = DialogQuit.Visibility = VisibleWhen(required);
+        DialogLater.Visibility = VisibleWhen(!required);
+        DialogInstall.IsEnabled = DialogRetry.IsEnabled = DialogQuit.IsEnabled = DialogLater.IsEnabled = !running;
     }
 
-    private async void OnUpdateClicked(object sender, RoutedEventArgs e) => await UpdateAsync();
+    private void OnUpdateLater(object sender, RoutedEventArgs e)
+    {
+        if (RequiredUpdate) return;
+        _showLaunchUpdate = false;
+        RefreshUpdateUi();
+    }
 
-    private async Task UpdateAsync()
+    private void OnUpdateQuit(object sender, RoutedEventArgs e)
+    {
+        if (!UpdateBlocked) Close();
+    }
+
+    private async void OnUpdateClicked(object sender, RoutedEventArgs e) => await UpdateAsync(check: _update == null || sender == DialogRetry || sender == CheckAgain);
+
+    private async Task UpdateAsync(bool check, bool onLaunch = false)
     {
         if (!OfficialUpdates || RequiresLogin || _closed || _updateRequest != null) return;
-        using var request = new CancellationTokenSource(TimeSpan.FromMinutes(10));
+        if (!check && UpdateBlocked) { RefreshUpdateUi(); return; }
+        using var request = new CancellationTokenSource(check ? TimeSpan.FromSeconds(30) : TimeSpan.FromMinutes(15));
         _updateRequest = request;
-        _checking = _update == null;
+        _checking = check;
         _updateFailed = false;
+        UpdateProgress.Value = DialogProgress.Value = 0;
         RefreshUpdateUi();
         try
         {
-            if (_update == null)
+            if (check)
             {
-                _settings.Current.LastUpdateCheck = DateTimeOffset.UtcNow;
-                _settings.Save();
-                _update = await MeetingRelease.CheckAsync(CurrentVersion, request.Token);
+                ClearInstaller();
+                _lastCheck = DateTimeOffset.UtcNow;
+                var release = await MeetingRelease.CheckAsync(CurrentVersion, _settings.Current.BetaUpdates, request.Token);
+                if (_closed) return;
                 _checked = true;
+                _update = release;
+                _settings.Current.MinimumVersion = release?.Minimum;
+                _settings.Save();
+                _showLaunchUpdate = onLaunch && release != null;
             }
-            else if (_installer == null) _installer = await _update.DownloadAsync(request.Token);
-            else if (!UpdateBlocked)
+            else if (_update is { } update)
             {
-                await _update.VerifyAsync(_installer, request.Token);
-                if (_closed || UpdateBlocked) return;
-                using var process = Process.Start(new ProcessStartInfo(_installer) { UseShellExecute = true });
-                if (process == null) throw new InvalidOperationException();
-                _installer = null;
-                Close();
+                var progress = new Progress<int>(value =>
+                {
+                    if (!_closed && _updateRequest == request) UpdateProgress.Value = DialogProgress.Value = value;
+                });
+                _installer ??= await update.DownloadAsync(request.Token, progress);
+                if (_closed) { ClearInstaller(); return; }
+                if (await update.TryInstallAsync(_installer, () => _closed || UpdateBlocked, path =>
+                {
+                    using var process = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+                    if (process == null) throw new InvalidOperationException();
+                }, request.Token))
+                {
+                    _installer = null;
+                    Close();
+                }
             }
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             _updateFailed = true;
-            _installer = null;
-            _update = null;
+            ClearInstaller();
         }
         finally
         {
             _checking = false;
             _updateRequest = null;
-            if (!_closed) RefreshUpdateUi();
+            RefreshUpdateUi();
         }
     }
 }

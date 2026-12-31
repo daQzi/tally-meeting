@@ -4535,18 +4535,6 @@
     "pt-BR": "Falha ao atualizar. Tente novamente.",
     "ru": "Ошибка обновления. Повторите попытку."
   },
-  "update.download": {
-    "en": "Download update",
-    "zh-Hans": "下载更新",
-    "zh-Hant": "下載更新",
-    "ja": "更新をダウンロード",
-    "ko": "업데이트 다운로드",
-    "de": "Herunterladen",
-    "es": "Descargar",
-    "fr": "Télécharger",
-    "pt-BR": "Baixar atualização",
-    "ru": "Скачать"
-  },
   "update.downloading": {
     "en": "Downloading and verifying…",
     "zh-Hans": "下载并校验中…",
@@ -4559,17 +4547,113 @@
     "pt-BR": "Baixando e verificando…",
     "ru": "Загрузка и проверка…"
   },
-  "update.install": {
-    "en": "Open installer",
-    "zh-Hans": "打开安装包",
-    "zh-Hant": "開啟安裝程式",
-    "ja": "インストーラを開く",
-    "ko": "설치 프로그램 열기",
-    "de": "Installer öffnen",
-    "es": "Abrir instalador",
-    "fr": "Ouvrir le programme d’installation",
-    "pt-BR": "Abrir instalador",
-    "ru": "Открыть установщик"
+  "update.channel_title": {
+    "en": "Update Channel",
+    "zh-Hans": "更新通道",
+    "zh-Hant": "更新頻道",
+    "ja": "アップデートチャンネル",
+    "ko": "업데이트 채널",
+    "de": "Update-Kanal",
+    "es": "Canal de actualización",
+    "fr": "Canal de mise à jour",
+    "pt-BR": "Canal de atualização",
+    "ru": "Канал обновлений"
+  },
+  "update.channel_stable": {
+    "en": "Stable",
+    "zh-Hans": "正式版",
+    "zh-Hant": "正式版",
+    "ja": "安定版",
+    "ko": "안정 버전",
+    "de": "Stabil",
+    "es": "Estable",
+    "fr": "Stable",
+    "pt-BR": "Estável",
+    "ru": "Стабильный"
+  },
+  "update.channel_beta": {
+    "en": "Beta (Prerelease)",
+    "zh-Hans": "测试版",
+    "zh-Hant": "測試版",
+    "ja": "ベータ版",
+    "ko": "베타 버전",
+    "de": "Beta (Vorabversion)",
+    "es": "Beta (Preliminar)",
+    "fr": "Bêta (Préversion)",
+    "pt-BR": "Beta (Pré-lançamento)",
+    "ru": "Бета (тестовая)"
+  },
+  "update.quit": {
+    "en": "Quit",
+    "zh-Hans": "退出",
+    "zh-Hant": "結束",
+    "ja": "終了",
+    "ko": "종료",
+    "de": "Beenden",
+    "es": "Salir",
+    "fr": "Quitter",
+    "pt-BR": "Sair",
+    "ru": "Выйти"
+  },
+  "update.required_title": {
+    "en": "Update required",
+    "zh-Hans": "需要更新",
+    "zh-Hant": "需要更新",
+    "ja": "アップデートが必要です",
+    "ko": "업데이트가 필요합니다",
+    "de": "Update erforderlich",
+    "es": "Actualización obligatoria",
+    "fr": "Mise à jour requise",
+    "pt-BR": "Atualização obrigatória",
+    "ru": "Требуется обновление"
+  },
+  "update.retry_check": {
+    "en": "Check Again",
+    "zh-Hans": "重新检查",
+    "zh-Hant": "重新檢查",
+    "ja": "再確認",
+    "ko": "다시 확인",
+    "de": "Erneut prüfen",
+    "es": "Volver a comprobar",
+    "fr": "Vérifier à nouveau",
+    "pt-BR": "Verificar novamente",
+    "ru": "Проверить снова"
+  },
+  "update.remind_later": {
+    "en": "Remind Later",
+    "zh-Hans": "稍后提醒",
+    "zh-Hant": "稍後提醒",
+    "ja": "あとで通知",
+    "ko": "나중에 알림",
+    "de": "Später erinnern",
+    "es": "Recordar más tarde",
+    "fr": "Plus tard",
+    "pt-BR": "Lembrar depois",
+    "ru": "Напомнить позже"
+  },
+  "update.now": {
+    "en": "Update Now",
+    "zh-Hans": "立即更新",
+    "zh-Hant": "立即更新",
+    "ja": "今すぐ更新",
+    "ko": "지금 업데이트",
+    "de": "Jetzt aktualisieren",
+    "es": "Actualizar ahora",
+    "fr": "Mettre à jour",
+    "pt-BR": "Atualizar agora",
+    "ru": "Обновить сейчас"
+  },
+  "update.download_install": {
+    "en": "Download & Install",
+    "zh-Hans": "下载并安装",
+    "zh-Hant": "下載並安裝",
+    "ja": "ダウンロードしてインストール",
+    "ko": "다운로드 및 설치",
+    "de": "Laden & installieren",
+    "es": "Descargar e instalar",
+    "fr": "Télécharger et installer",
+    "pt-BR": "Baixar e instalar",
+    "ru": "Скачать и установить"
   },
   "update.busy": {
     "en": "Finish recording and processing before installing.",

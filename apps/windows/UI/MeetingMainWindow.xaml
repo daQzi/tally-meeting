@@ -280,13 +280,23 @@
                     <Border Background="{DynamicResource DpSurfaceBrush}" BorderBrush="{DynamicResource DpBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="12">
                         <StackPanel>
                             <DockPanel>
-                                <Button x:Name="UpdateButton" DockPanel.Dock="Right" Click="OnUpdateClicked" Style="{StaticResource FluidGhostButtonStyle}" Visibility="Collapsed" />
+                                <Button x:Name="UpdateButton" DockPanel.Dock="Right" Click="OnUpdateClicked" Style="{StaticResource FluidPrimaryButtonStyle}" Visibility="Collapsed" />
+                                <Button x:Name="CheckAgain" DockPanel.Dock="Right" Click="OnUpdateClicked" Style="{StaticResource FluidGhostButtonStyle}"
+                                        Content="{Binding [update.check], Source={x:Static svc:L10nService.Instance}}" Margin="0,0,8,0" Visibility="Collapsed" />
                                 <StackPanel>
                                     <TextBlock Text="{Binding [compact.about], Source={x:Static svc:L10nService.Instance}}" FontWeight="SemiBold" />
                                     <TextBlock x:Name="VersionText" Foreground="{DynamicResource DpMutedBrush}" />
                                 </StackPanel>
                             </DockPanel>
                             <TextBlock x:Name="UpdateStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                            <ProgressBar x:Name="UpdateProgress" Height="5" Visibility="Collapsed" Margin="0,12,0,0" />
+                            <StackPanel x:Name="UpdateChannelRow" Orientation="Horizontal" Visibility="Collapsed" Margin="0,12,0,0">
+                                <TextBlock VerticalAlignment="Center" Margin="0,0,12,0" Text="{Binding [update.channel_title], Source={x:Static svc:L10nService.Instance}}" />
+                                <ComboBox x:Name="UpdateChannel" Style="{StaticResource MeetingChoice}" MinWidth="170" SelectionChanged="OnUpdateChannelChanged">
+                                    <ComboBoxItem Content="{Binding [update.channel_stable], Source={x:Static svc:L10nService.Instance}}" />
+                                    <ComboBoxItem Content="{Binding [update.channel_beta], Source={x:Static svc:L10nService.Instance}}" />
+                                </ComboBox>
+                            </StackPanel>
                             <CheckBox x:Name="AutomaticUpdates" Content="{Binding [update.automatic], Source={x:Static svc:L10nService.Instance}}" Style="{StaticResource FluidToggleSwitchStyle}"
                                       Click="OnAutomaticUpdatesClicked" Visibility="Collapsed" Margin="0,8,0,0" />
                         </StackPanel>
@@ -1104,5 +1114,27 @@
             </ScrollViewer>
         </Grid>
         <!-- /official -->
+        <Grid x:Name="UpdateDialog" Grid.RowSpan="2" Grid.ColumnSpan="2" Background="#66000000" Visibility="Collapsed">
+            <Border Width="460" VerticalAlignment="Center" Background="{DynamicResource DpSurfaceBrush}"
+                    BorderBrush="{DynamicResource DpBorderBrush}" BorderThickness="1" CornerRadius="16" Padding="22">
+                <StackPanel>
+                    <TextBlock x:Name="DialogTitle" FontWeight="SemiBold" FontSize="18" TextWrapping="Wrap" />
+                    <ScrollViewer MaxHeight="230" VerticalScrollBarVisibility="Auto" Margin="0,12">
+                        <TextBlock x:Name="DialogStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                    </ScrollViewer>
+                    <ProgressBar x:Name="DialogProgress" Height="5" Margin="0,0,0,12" />
+                    <WrapPanel HorizontalAlignment="Right">
+                        <Button x:Name="DialogQuit" Style="{StaticResource FluidGhostButtonStyle}" Click="OnUpdateQuit"
+                                Content="{Binding [update.quit], Source={x:Static svc:L10nService.Instance}}" />
+                        <Button x:Name="DialogRetry" Style="{StaticResource FluidGhostButtonStyle}" Click="OnUpdateClicked"
+                                Content="{Binding [update.retry_check], Source={x:Static svc:L10nService.Instance}}" />
+                        <Button x:Name="DialogLater" Style="{StaticResource FluidGhostButtonStyle}" Click="OnUpdateLater"
+                                Content="{Binding [update.remind_later], Source={x:Static svc:L10nService.Instance}}" />
+                        <Button x:Name="DialogInstall" Style="{StaticResource FluidPrimaryButtonStyle}" Click="OnUpdateClicked" Margin="8,0,0,0"
+                                Content="{Binding [update.now], Source={x:Static svc:L10nService.Instance}}" />
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+        </Grid>
     </Grid>
 </Window>

@@ -1,3 +1,4 @@
+import base64
 import json
 import plistlib
 import sys
@@ -104,7 +105,7 @@ class SyncEndpointsTests(unittest.TestCase):
             repo = self._make_repo(Path(td))
             out = repo / "bundle"
             plist = repo / "Info.plist"
-            feed = "https://updates.example.test/feed.xml"
+            feed = "https://github.com/daQzi/tally-meeting/releases/latest/download/appcast.xml"
             plist.write_bytes(plistlib.dumps({"SUFeedURL": feed}))
             ca = repo / "test.pem"
             ca.write_text("-----BEGIN CERTIFICATE-----\nTEST\n-----END CERTIFICATE-----\n", encoding="utf-8")
@@ -116,6 +117,7 @@ class SyncEndpointsTests(unittest.TestCase):
                     path = sync_endpoints.emit_meeting_bundle(out, repo, environ={
                         "TALLY_BUILD_FLAVOR": flavor, "TALLY_CLOUD_URL": origin,
                         "TALLY_CUSTOM_CA_PEM": str(ca), "TALLY_SU_FEED_URL": feed,
+                        "TALLY_SPARKLE_PUBLIC_KEY": base64.b64encode(bytes(range(32))).decode(),
                     }, macos_info_plist=plist)
                     info = plistlib.loads(plist.read_bytes())
                     payload = json.loads(path.read_text(encoding="utf-8"))
@@ -130,7 +132,23 @@ class SyncEndpointsTests(unittest.TestCase):
                     self.assertEqual(list(domains), [host] if cloud else [])
                     self.assertEqual((out / "custom-ca.pem").exists(), cloud)
                     self.assertEqual(info.get("SUFeedURL"), feed if flavor == "official" else None)
+                    self.assertEqual("SUPublicEDKey" in info, flavor == "official")
+                    self.assertEqual(info.get("SUVerifyUpdateBeforeExtraction"), True if flavor == "official" else None)
                     self.assertEqual(any(payload["releases"].values()), flavor == "official")
+
+    def test_official_macos_rejects_missing_key_and_wrong_product_feed(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            repo = self._make_repo(Path(td))
+            plist = repo / "Info.plist"
+            plist.write_bytes(plistlib.dumps({}))
+            for overrides in ({}, {"TALLY_SPARKLE_PUBLIC_KEY": "AA=="}, {
+                "TALLY_SPARKLE_PUBLIC_KEY": base64.b64encode(bytes(range(32))).decode(),
+                "TALLY_SU_FEED_URL": "https://github.com/daQzi/tally-agent/releases/latest/download/appcast.xml",
+            }):
+                with self.subTest(fields=list(overrides)), self.assertRaises(ValueError):
+                    sync_endpoints.emit_meeting_bundle(repo / "bundle", repo, environ={
+                        "TALLY_BUILD_FLAVOR": "official", "TALLY_CLOUD_URL": "https://cloud.example.test", **overrides
+                    }, macos_info_plist=plist)
 
     def test_pins_and_custom_ca_must_match_meeting_cloud(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -190,6 +208,7 @@ class SyncEndpointsTests(unittest.TestCase):
                 repo,
                 environ={
                     "TALLY_BUILD_FLAVOR": "official",
+                    "TALLY_SPARKLE_PUBLIC_KEY": base64.b64encode(bytes(range(32))).decode(),
                     "TALLY_CLOUD_URL": "https://203.0.113.20:8443",
                     "TALLY_CUSTOM_CA_PEM": str(ca_file),
                 },
@@ -217,6 +236,7 @@ class SyncEndpointsTests(unittest.TestCase):
                 repo,
                 environ={
                     "TALLY_BUILD_FLAVOR": "official",
+                    "TALLY_SPARKLE_PUBLIC_KEY": base64.b64encode(bytes(range(32))).decode(),
                     "TALLY_IGNORE_LOCAL_ENDPOINTS": "1",
                     "TALLY_CLOUD_URL": "https://cloud.example.org",
                 },

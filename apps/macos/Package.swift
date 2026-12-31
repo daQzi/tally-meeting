@@ -27,6 +27,16 @@ if cloudEnabled {
 var edition: [SwiftSetting] = [.define(cloudEnabled ? "TALLY_OFFICIAL" : "TALLY_OPENSOURCE"), .swiftLanguageMode(.v6)]
 if flavor == "dev" { edition.append(.define("TALLY_DEV")) }
 
+// Keep the CLI, Dev and Open Source independent of the official updater.
+let official = flavor == "official"
+let updaterTargets: [Target] = official ? [
+    .binaryTarget(
+        name: "Sparkle",
+        url: "https://github.com/sparkle-project/Sparkle/releases/download/2.10.1/Sparkle-for-Swift-Package-Manager.zip",
+        checksum: "4c2e48a3e50ebcc2c88a58a4c7264a1a99c3c31857ce754357afb9cdb323022a"
+    )
+] : []
+
 let package = Package(
     name: "TallyMeeting",
     defaultLocalization: "en",
@@ -50,7 +60,7 @@ let package = Package(
     dependencies: [
         .package(name: "tally-shared-apple", path: cloudEnabled ? "../../packages/tally-shared-apple" : "../..")
     ],
-    targets: [
+    targets: updaterTargets + [
         .target(
             name: "TallyMeetingCore",
             dependencies: [
@@ -73,7 +83,7 @@ let package = Package(
                 .product(name: "TallySharedCore", package: "tally-shared-apple"),
                 .product(name: "TallySharedUI", package: "tally-shared-apple"),
                 "TallyMeetingCore"
-            ],
+            ] + (official ? ["Sparkle"] : []),
             path: "Sources/TallyMeeting",
             exclude: cloudEnabled ? [] : ["AI/MeetingCloudTransport.swift", "Listen/TallyRealtimeSTTClient.swift", "UI/CreditUsageList.swift"],
             swiftSettings: edition,
@@ -96,7 +106,7 @@ let package = Package(
                 .linkedFramework("Security"),
                 .linkedFramework("OSLog"),
                 .linkedFramework("UserNotifications")
-            ]
+            ] + (official ? [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])] : [])
         ),
         .executableTarget(
             name: "TallyMeetingCLI",

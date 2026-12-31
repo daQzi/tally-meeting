@@ -77,11 +77,15 @@ struct MeetingMainRootView: View {
         .sheet(isPresented: $appState.isShowingPermissionGuide, onDismiss: appState.finishPermissionGuide) {
             MeetingPermissionGuideSheet(appState: appState, palette: palette)
         }
-        .disabled(showCommandPalette)
-        .accessibilityHidden(showCommandPalette)
+        .disabled(showCommandPalette || appState.showUpdatePrompt)
+        .accessibilityHidden(showCommandPalette || appState.showUpdatePrompt)
         .overlay {
             ZStack {
-                if showCommandPalette && !appState.requiresLogin {
+                if appState.showUpdatePrompt {
+                    Color.black.opacity(0.32).ignoresSafeArea()
+                    MeetingUpdateView(appState: appState, palette: palette, dialog: true)
+                        .frame(maxWidth: 460).padding(24)
+                } else if showCommandPalette && !appState.requiresLogin {
                     CommandPaletteOverlay(appState: appState, paper: paper, isPresented: $showCommandPalette)
                         .transition(.opacity)
                 }

@@ -523,7 +523,7 @@ public final class MeetingAppState {
         #endif
         coord.canBeginListening = { [weak self] in
             guard let self else { return false }
-            if self.requiresLogin {
+            if self.requiresLogin || (self.updater.required && self.standaloneListenCoordinator?.isPaused != true) {
                 self.onShowMainWindow?(.meetingAndQA, nil)
                 return false
             }

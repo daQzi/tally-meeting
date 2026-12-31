@@ -26,7 +26,11 @@ Mac 和 Windows 默认打开 1152 × 768 的主窗口，屏幕空间不足时会
 
 在工作台可以选择音源、开始录音或实时解答，也可以新建笔记、导入文件或打开最近五场会议。点「浮窗」可以把主窗口收成可拖动的录音控制条。
 
-正式版在侧栏底部的「关于与更新」中查看版本和检查更新。自动检查默认开启，启动或重新激活时每天最多自动检查一次。仅使用 Meeting 自己的 GitHub 正式发行版，核对版本、架构、文件名、大小和 GitHub 发布资产的 SHA-256。下载完成后，先结束录音并等纪要处理完成，再点「打开安装包」。Mac 打开 DMG 后按提示替换应用，Windows 启动安装向导。开发版和开源版仅显示版本。
+正式版默认在启动并登录后检查更新，发现新版会提示「立即更新」或「稍后提醒」。在侧栏底部的「关于与更新」里可以手动检查、关闭自动检查，或从稳定版切换到测试版。测试版通道也接收更高的稳定版，切回稳定版不会降级。开发版和开源版只显示版本。
+
+- Mac 通过 Sparkle 验证签名、安装并重新启动。使用旧版安装新流程的首个版本时，仍需按旧提示打开 DMG，替换应用一次。
+- Windows 点「下载并安装」后会显示下载进度，校验通过后自动打开安装向导并退出 Meeting。
+- 录音、暂停录音、转写、生成或调整纪要时暂缓安装。若下载时开始了会议，先结束录音并等待处理完成，再点更新。只有当前版本低于发布方指定的最低版本时，才必须更新才能继续使用。
 
 ## 会议提醒
 
@@ -92,6 +96,12 @@ For Dev or official builds, supply a bare HTTPS `TALLY_CLOUD_URL`. Supply `TALLY
 **Permissions & checks** opens on first use after sign-in, or immediately in Open Source. Choose the microphone, system audio or both. System audio alone needs no microphone access. For a dual-track test, play audio in another app first, then speak during the five-second check. Each selected source must produce a signal. The test saves and uploads no audio. You can reopen it from the workspace or Settings.
 
 Edit shared/i18n/meeting.json and run python3 scripts/sync_i18n.py --generate --check to regenerate both desktop catalogs. Use python3 scripts/sync_shared.py --update /path/to/tally-agent COMMIT only when upgrading the pinned desktop sources. Review the diff and run the checks before committing. Release from main via GitHub Actions with release_tag matching the app version and release notes.
+
+### Official desktop updates
+
+Use a Meeting-specific Ed25519 key pair, separate from Remote. Set the GitHub Actions variable `TALLY_SPARKLE_PUBLIC_KEY` to the Base64 public key (32 bytes). Set the repository secret `TALLY_SPARKLE_PRIVATE_KEY` to the Base64 seed (32 bytes) or seed followed by public key (64 bytes). Keep the same pair for future releases. Only the public key is needed to bundle an official Mac app. The publishing job uses OpenSSL 3 or newer to sign both ZIP archives and verify the signatures against the embedded key.
+
+Keep the build number increasing across stable and beta releases. The release contains the two DMGs, two Sparkle ZIPs, Windows installer, license archive, `appcast.xml`, `latest.json` and `SHA256SUMS.txt`. Do not remove DMGs needed by older versions. Each app checks its own Meeting GitHub release, including the tag-specific metadata. The default policy in `shared/release/minimum_supported_versions.json` is empty. Set minimum versions separately under `stable` or `beta` for `macos` and `windows` only when an update is mandatory. Never set a minimum higher than the available release.
 
 ## License
 

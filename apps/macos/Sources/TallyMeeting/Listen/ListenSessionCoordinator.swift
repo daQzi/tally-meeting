@@ -147,7 +147,10 @@ public final class ListenSessionCoordinator {
     public var historyChatMessages: [MeetingChatMessage] = []
     public var historyChatSentHistory: [String] = []
     public var isHistoryChatStreaming: Bool = false
-    public var isTransformingSession: Bool = false
+    // A cancelled task may finish after its replacement has already started.
+    internal var activeTransformCount = 0
+    public var isTransformingSession: Bool { activeTransformCount > 0 }
+    private(set) var pendingHistoryWrites = 0
     public var lastTranscriptPatchBackup: (sessionId: String, entries: [TranscriptEntry], count: Int, replacement: [TranscriptEntry]?)? = nil
     public var requestedNoteSubtab: String? = nil
 
@@ -1095,7 +1098,9 @@ public final class ListenSessionCoordinator {
     }
 
     internal func saveHistory(_ work: @escaping @Sendable (LocalKnowledgeFTSStore) throws -> Void) {
+        pendingHistoryWrites += 1
         historyOperation(work) { [weak self] result in
+            self?.pendingHistoryWrites -= 1
             if case let .failure(error) = result {
                 self?.saveError = "保存失败，请先导出当前记录：\(error.localizedDescription)"
                 self?.exportFeedback = self?.saveError

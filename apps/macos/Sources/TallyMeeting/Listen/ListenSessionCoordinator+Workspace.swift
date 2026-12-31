@@ -221,13 +221,13 @@ extension ListenSessionCoordinator {
         let preMemo = record.preMeetingMemo
 
         sessionTransformTask?.cancel()
-        isTransformingSession = true
+        activeTransformCount += 1
         errorBanner = nil
         exportFeedback = "正在按「\(template.name)」生成会议纪要…"
 
         sessionTransformTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            defer { self.isTransformingSession = false }
+            defer { self.activeTransformCount -= 1 }
 
             let allEntries: [TranscriptEntry] = await withCheckedContinuation { cont in
                 self.historyOperation({ try $0.fetchTranscriptLines(sessionId: sessionId, limit: 4000, offset: 0) }) { res in
@@ -307,13 +307,13 @@ extension ListenSessionCoordinator {
         let (effectiveCfg, apiKey) = resolvedLLMConfigAndKey()
 
         sessionTransformTask?.cancel()
-        isTransformingSession = true
+        activeTransformCount += 1
         errorBanner = nil
         exportFeedback = "正在将纪要调整为「\(adjustment.displayTitle)」…"
 
         sessionTransformTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            defer { self.isTransformingSession = false }
+            defer { self.activeTransformCount -= 1 }
 
             let allEntries = self.selectedPastSessionTranscripts
             let prompt = ListenSessionSummary.makeAdjustSummaryPrompt(
@@ -449,13 +449,13 @@ extension ListenSessionCoordinator {
         let terms = customDictionaryTerms
 
         sessionTransformTask?.cancel()
-        isTransformingSession = true
+        activeTransformCount += 1
         errorBanner = nil
         exportFeedback = "正在按个人术语词典执行保结构纠错…"
 
         sessionTransformTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            defer { self.isTransformingSession = false }
+            defer { self.activeTransformCount -= 1 }
 
             // 按 40 条分批执行，兼顾上下文准确度与输出稳定性
             let batchSize = 40
@@ -518,7 +518,7 @@ extension ListenSessionCoordinator {
         // Re-transcription assigns new database row IDs. A page-level edit cannot restore it.
         if let replacement = backup.replacement {
             guard canModifyRecording(id: backup.sessionId) else { return }
-            isTransformingSession = true
+            activeTransformCount += 1
             historyOperation({ store in
                 let current = try store.fetchTranscriptLines(sessionId: backup.sessionId, limit: .max)
                 guard current.elementsEqual(replacement, by: { lhs, rhs in
@@ -528,7 +528,7 @@ extension ListenSessionCoordinator {
                 try store.replaceSessionTranscripts(sessionId: backup.sessionId, entries: backup.entries)
             }) { [weak self] result in
                 guard let self else { return }
-                self.isTransformingSession = false
+                self.activeTransformCount -= 1
                 if case let .failure(error) = result { self.historyError = error.localizedDescription; return }
                 self.lastTranscriptPatchBackup = nil
                 if self.selectedPastSessionID == backup.sessionId { self.loadLines(id: backup.sessionId, requestedTab: "transcript") }
@@ -887,13 +887,13 @@ extension ListenSessionCoordinator {
         // 音视频导入：先复制到本地 recordings/ 并异步离线转写
         let sttKey = !prefersManagedSpeech() && cfg.sttEngine == .openAICompatibleSTT ? resolvedSTTAPIKey() : ""
         sessionTransformTask?.cancel()
-        isTransformingSession = true
+        activeTransformCount += 1
         errorBanner = nil
         exportFeedback = "正在导入并解码「\(url.lastPathComponent)」…"
 
         sessionTransformTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            defer { self.isTransformingSession = false }
+            defer { self.activeTransformCount -= 1 }
 
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -945,14 +945,15 @@ extension ListenSessionCoordinator {
                     }
                 }
                 try Task.checkCancellation()
-                self.historyOperation({ store in
-                    try store.replaceSessionTranscripts(sessionId: newSessionID, entries: entries)
-                }) { [weak self] _ in
-                    guard let self else { return }
-                    self.requestedNoteSubtab = "transcript"
-                    self.loadLines(id: newSessionID)
-                    self.exportFeedback = "转写完成（\(entries.count) 条），可切换模板生成纪要"
+                try await withCheckedThrowingContinuation { continuation in
+                    self.historyOperation({ store in
+                        try store.replaceSessionTranscripts(sessionId: newSessionID, entries: entries)
+                    }) { continuation.resume(with: $0) }
                 }
+                try Task.checkCancellation()
+                self.requestedNoteSubtab = "transcript"
+                self.loadLines(id: newSessionID)
+                self.exportFeedback = "转写完成（\(entries.count) 条），可切换模板生成纪要"
             } catch {
                 guard !Task.isCancelled else { return }
                 self.errorBanner = "导入音视频失败：\(error.localizedDescription)"
@@ -978,13 +979,13 @@ extension ListenSessionCoordinator {
         let sttKey = !prefersManagedSpeech() && cfg.sttEngine == .openAICompatibleSTT ? resolvedSTTAPIKey() : ""
 
         sessionTransformTask?.cancel()
-        isTransformingSession = true
+        activeTransformCount += 1
         errorBanner = nil
         exportFeedback = "正在使用高精度模型重新转写本地录音…"
 
         sessionTransformTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            defer { self.isTransformingSession = false }
+            defer { self.activeTransformCount -= 1 }
             do {
                 let files = try RecordingSegments.files(path: path, directory: SessionAudioRecorder.recordingsDirectoryURL())
                 self.managedImport = managed != nil
@@ -1044,7 +1045,7 @@ extension ListenSessionCoordinator {
     public func deleteSelectedSessionAudioOnly() {
         guard let record = selectedRecord, canModifyRecording(id: record.id), !record.audioFilePath.isEmpty else { return }
         let sid = record.id
-        isTransformingSession = true
+        activeTransformCount += 1
         historyError = nil
         exportFeedback = L10n.tr("record.working", default: "正在处理…")
         historyOperation({ store in
@@ -1052,7 +1053,7 @@ extension ListenSessionCoordinator {
             try store.updateSessionFields(id: sid, audioFilePath: "")
         }) { [weak self] result in
             guard let self else { return }
-            self.isTransformingSession = false
+            self.activeTransformCount -= 1
             if case let .failure(error) = result {
                 self.exportFeedback = nil
                 self.historyError = L10n.tr("record.deleteFailed", default: "删除失败，请重试") + " " + error.localizedDescription
@@ -1067,7 +1068,7 @@ extension ListenSessionCoordinator {
 
     public func resumeListeningInSelectedSession(id: String? = nil) {
         guard canStartRecording, !isPaused, let sid = id ?? selectedRecord?.id else { return }
-        isTransformingSession = true
+        activeTransformCount += 1
         historyError = nil
         statusBanner = L10n.tr("record.starting", default: "正在准备录音…")
         historyOperation({ store in
@@ -1080,7 +1081,7 @@ extension ListenSessionCoordinator {
             return (record, lines, duration)
         }) { [weak self] result in
             guard let self else { return }
-            self.isTransformingSession = false
+            self.activeTransformCount -= 1
             guard self.canStartRecording else { return }
             do {
                 let (record, lines, duration) = try result.get()

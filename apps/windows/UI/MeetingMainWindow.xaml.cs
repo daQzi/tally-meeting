@@ -264,6 +264,7 @@ public partial class MeetingMainWindow : Window
         CloudLoginGate.Visibility = showGate ? Visibility.Visible : Visibility.Collapsed;
         WorkspaceHeader.IsEnabled = Sidebar.IsEnabled = !showGate;
         MainContent.IsEnabled = !showGate;
+        RefreshUpdateUi();
         RefreshAudioAccess();
 
         var name = _cloudAccount.User?.DisplayName ?? _cloudAccount.User?.Identifier ?? "未登录";
@@ -471,6 +472,7 @@ public partial class MeetingMainWindow : Window
     private void StartListenMode(bool isLiveQa, string? resumeId = null)
     {
         if (_listenEngine.Busy || RequiresLogin || _installing is not null || _audioTest != null) return;
+        if (RequiredUpdate && _listenEngine.PausedSessionId == null) return;
         if (resumeId is not null)
             isLiveQa = _listenEngine.Store.ListSessions(limit: 1, id: resumeId).FirstOrDefault()?.ModeId == "interview";
         _settings.Current.ListenMode = isLiveQa ? "interview" : "meeting";
@@ -1206,6 +1208,7 @@ public partial class MeetingMainWindow : Window
                 MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK || !api.IsCurrent) return;
 
         using var cancel = _transcribing = new CancellationTokenSource();
+        RefreshUpdateUi();
         RetranscribeBtn.SetCurrentValue(ContentControl.ContentProperty, L10nService.Instance["common.cancel"]);
         HistoryStatusText.Text = T("processing");
         var progress = new Progress<int>(value =>
@@ -1287,6 +1290,8 @@ public partial class MeetingMainWindow : Window
         var tpl = (HistoryTemplateCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "auto";
         HistoryStatusText.Text = "正在按所选模板重新生成纪要…";
         RegenSummaryBtn.IsEnabled = false;
+        _pendingAdjustments++;
+        RefreshUpdateUi();
         try
         {
             var md = await _listenEngine.RegenerateSessionSummaryAsync(_selectedSessionId, tpl);
@@ -1295,7 +1300,7 @@ public partial class MeetingMainWindow : Window
             HistoryStatusText.Text = "已按模板更新会议纪要。";
         }
         catch (Exception ex) { HistoryStatusText.Text = $"生成失败：{ex.Message}"; }
-        finally { RegenSummaryBtn.IsEnabled = true; RefreshUpdateUi(); }
+        finally { RegenSummaryBtn.IsEnabled = true; _pendingAdjustments--; RefreshUpdateUi(); }
     }
 
     private async void OnShorterSummaryClicked(object sender, RoutedEventArgs e) => await AdjustSummaryAsync(SummaryAdjustmentKind.Shorter);
@@ -1305,6 +1310,7 @@ public partial class MeetingMainWindow : Window
     {
         if (string.IsNullOrWhiteSpace(_selectedSessionId)) return;
         _pendingAdjustments++;
+        RefreshUpdateUi();
         HistoryStatusText.Text = kind == SummaryAdjustmentKind.Shorter ? "正在压缩精简纪要…" : "正在补充详实细节…";
         try
         {
@@ -1321,6 +1327,8 @@ public partial class MeetingMainWindow : Window
         if (string.IsNullOrWhiteSpace(_selectedSessionId)) return;
         HistoryStatusText.Text = "正在执行 RFC 6902 保结构术语纠错…";
         TermCorrectBtn.IsEnabled = false;
+        _pendingAdjustments++;
+        RefreshUpdateUi();
         try
         {
             var count = await _listenEngine.RunTermCorrectionAsync(_selectedSessionId);
@@ -1328,7 +1336,7 @@ public partial class MeetingMainWindow : Window
             HistoryStatusText.Text = count > 0 ? $"术语纠错完成：共修正 {count} 处。" : "校对完成，未发现需要修改的错词。";
         }
         catch (Exception ex) { HistoryStatusText.Text = $"术语纠错失败：{ex.Message}"; }
-        finally { TermCorrectBtn.IsEnabled = true; RefreshUpdateUi(); }
+        finally { TermCorrectBtn.IsEnabled = true; _pendingAdjustments--; RefreshUpdateUi(); }
     }
 
     private void OnAskHistoryChatClicked(object sender, RoutedEventArgs e)

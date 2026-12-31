@@ -58,6 +58,10 @@ final class TallyMeetingAppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        appState.updater.state == .installing && appState.updateBlocked ? .terminateCancel : .terminateNow
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         appState.shutdown()
     }

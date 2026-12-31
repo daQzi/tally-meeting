@@ -117,6 +117,7 @@ jobs:
     env:
       TALLY_BUILD_FLAVOR: ${{ needs.validate-shared.outputs.flavor }}
       TALLY_IGNORE_LOCAL_ENDPOINTS: "1"
+      TALLY_SPARKLE_PUBLIC_KEY: ${{ vars.TALLY_SPARKLE_PUBLIC_KEY }}
     steps:
       - uses: actions/checkout@v4
 
@@ -207,9 +208,14 @@ jobs:
         if: needs.validate-shared.outputs.tag != ''
         env:
           TARGET_ARCH: ${{ matrix.arch }}
+          TAG: ${{ needs.validate-shared.outputs.tag }}
         run: |
           mkdir -p dist
-          cp "apps/macos/build/Tally-Meeting-v"*"-macOS-${TARGET_ARCH}.dmg" dist/
+          prefix="Tally-Meeting-$TAG-macOS-${TARGET_ARCH}"
+          cp "apps/macos/build/$prefix.dmg" dist/
+          ditto -c -k --sequesterRsrc --keepParent "apps/macos/build/Tally Meeting.app" "dist/$prefix.zip"
+          ditto -x -k "dist/$prefix.zip" "$RUNNER_TEMP/verify"
+          codesign --verify --deep --strict "$RUNNER_TEMP/verify/Tally Meeting.app"
 
       - uses: actions/upload-artifact@v4
         if: needs.validate-shared.outputs.tag != ''
@@ -220,6 +226,7 @@ jobs:
           if-no-files-found: error
           path: |
             dist/Tally-Meeting-v*-macOS-${{ matrix.arch }}.dmg
+            dist/Tally-Meeting-v*-macOS-${{ matrix.arch }}.zip
 
   build-windows:
     name: Windows Meeting (.NET 8 WPF)
@@ -324,19 +331,28 @@ jobs:
           pattern: tally-*
           path: release-packages
           merge-multiple: true
-      - name: Verify all installers and create checksums
+      - name: Verify desktop installers and stage update archives
         run: |
           mac_arm="Tally-Meeting-$TAG-macOS-arm64.dmg"
           mac_x64="Tally-Meeting-$TAG-macOS-x86_64.dmg"
           win="Tally-Meeting-$TAG-Windows-Setup-x64.exe"
           mkdir release
-          for name in "$mac_arm" "$mac_x64" "$win"; do
+          for name in "$mac_arm" "$mac_x64" "${mac_arm%.dmg}.zip" "${mac_x64%.dmg}.zip" "$win"; do
             test -s "release-packages/$name"
             mv "release-packages/$name" release/
           done
           tar -czf "release/Tally-Meeting-$TAG-Licenses.tar.gz" LICENSE NOTICE THIRD_PARTY_LICENSES
+
+      - name: Sign Meeting updates and verify both embedded keys
+        env:
+          TALLY_SPARKLE_PUBLIC_KEY: ${{ vars.TALLY_SPARKLE_PUBLIC_KEY }}
+          TALLY_SPARKLE_PRIVATE_KEY: ${{ secrets.TALLY_SPARKLE_PRIVATE_KEY }}
+        run: python3 scripts/prepare_updates.py release "$TAG"
+
+      - name: Verify checksums
+        run: |
           cd release
-          sha256sum Tally-Meeting-* > SHA256SUMS.txt
+          sha256sum Tally-Meeting-* appcast.xml latest.json > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
 
       - name: Publish only after all assets upload

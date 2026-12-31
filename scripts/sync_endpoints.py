@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -410,8 +411,21 @@ def emit_meeting_bundle(
         name, bundle_id = EDITIONS[cfg["build_flavor"]]
         plist_data.update(CFBundleIdentifier=bundle_id,
                           CFBundleDisplayName=name, CFBundleName=name, TallyBuildFlavor=meeting_payload["build_flavor"])
-        if cfg["build_flavor"] != "official":
-            plist_data.pop("SUFeedURL", None)
+        if cfg["build_flavor"] == "official":
+            env = os.environ if environ is None else environ
+            key = env.get("TALLY_SPARKLE_PUBLIC_KEY", "").strip()
+            if len(base64.b64decode(key, validate=True)) != 32:
+                raise ValueError("Expected a Meeting Sparkle Ed25519 public key")
+            feed = cfg["releases"]["sparkle_feed_url"]
+            if feed != "https://github.com/daQzi/tally-meeting/releases/latest/download/appcast.xml":
+                raise ValueError("Unexpected Meeting Sparkle feed")
+            plist_data.update(SUFeedURL=feed, SUPublicEDKey=key, SUEnableAutomaticChecks=False,
+                              SUAutomaticallyUpdate=False, SUAllowsAutomaticUpdates=False,
+                              SUEnableSystemProfiling=False, SUVerifyUpdateBeforeExtraction=True)
+        else:
+            for name in ("SUFeedURL", "SUPublicEDKey", "SUEnableAutomaticChecks", "SUAutomaticallyUpdate",
+                         "SUAllowsAutomaticUpdates", "SUEnableSystemProfiling", "SUVerifyUpdateBeforeExtraction"):
+                plist_data.pop(name, None)
 
         # macOS App Transport Security (ATS) rejects delegate-validated custom CAs with
         # NSURLErrorSecureConnectionFailed (-1200 / -9802) unless the exact pinned host has

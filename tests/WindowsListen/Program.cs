@@ -38,8 +38,8 @@ static MeetingRelease? UpdateCandidate(string repository = "tally-meeting", bool
         assets = new[] { new { name, size = 3, digest = "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             browser_download_url = $"https://github.com/daQzi/{repository}/releases/download/v0.10.0/{name}" } }
     });
-    Check(MeetingRelease.Parse(body, new Version(0, 10, 0)) == null, "Equal versions should not update");
-    return MeetingRelease.Parse(body, new Version(0, 9, 9));
+    Check(MeetingRelease.Parse(body, "0.10.0") == null, "Equal versions should not update");
+    return MeetingRelease.Parse(body, "0.9.9");
 }
 
 foreach (var invalid in new Func<MeetingRelease?>[] { () => UpdateCandidate("tally-agent"), () => UpdateCandidate(preview: true), () => UpdateCandidate(suffix: "macOS-arm64.dmg") })
@@ -55,11 +55,54 @@ try
     var update = UpdateCandidate() ?? throw new InvalidOperationException("Missed newer release");
     File.WriteAllText(updateFile, "abc");
     await update.VerifyAsync(updateFile, CancellationToken.None);
+    var launched = 0;
+    var probes = 0;
+    Check(!await update.TryInstallAsync(updateFile, () => true, _ => launched++, default), "Busy meeting must block installation");
+    Check(!await update.TryInstallAsync(updateFile, () => ++probes > 1, _ => launched++, default),
+        "Meeting began during verification");
+    Check(launched == 0 && probes == 2, "Should recheck before launching the installer");
+    Check(await update.TryInstallAsync(updateFile, () => false, _ => launched++, default) && launched == 1, "Install when idle");
+    using var cancelled = new CancellationTokenSource();
+    cancelled.Cancel();
+    try { await update.TryInstallAsync(updateFile, () => false, _ => launched++, cancelled.Token); }
+    catch (OperationCanceledException) { }
     File.WriteAllText(updateFile, "xyz");
+    try { await update.TryInstallAsync(updateFile, () => false, _ => launched++, default); }
+    catch (InvalidDataException) { }
+    Check(launched == 1, "Cancelled or modified package launched");
     try { await update.VerifyAsync(updateFile, CancellationToken.None); throw new InvalidOperationException("Invalid digest accepted"); }
     catch (InvalidDataException) { }
 }
 finally { File.Delete(updateFile); }
+
+var betaList = System.Text.Json.JsonSerializer.SerializeToElement(new[]
+{
+    new { tag_name = "v0.11.0-beta.10", draft = false },
+    new { tag_name = "v0.11.0-beta.2", draft = false },
+    new { tag_name = "v0.11.0-beta.012", draft = false },
+    new { tag_name = "v0.11.0", draft = true },
+});
+Check(MeetingRelease.Newest(betaList, "0.10.0")?.GetProperty("tag_name").GetString() == "v0.11.0-beta.10", "Beta ordering");
+Check(MeetingRelease.Newest(betaList, "0.11.0") == null, "Do not downgrade a stable installation");
+var policyRelease = UpdateCandidate()!;
+var policy = System.Text.Json.JsonSerializer.SerializeToElement(new
+{
+    tag_name = "v0.10.0", minimum_supported_versions = new { stable = new { windows = "0.9.0" }, beta = new { macos = "0.10.0" } }
+});
+Check(policyRelease.ApplyPolicy(policy, "0.8.9", false).Minimum == "0.9.0", "Required Windows update");
+Check(policyRelease.ApplyPolicy(policy, "0.9.0", false).Minimum == null, "Equal to minimum");
+Check(policyRelease.ApplyPolicy(policy, "0.8.9", true).Minimum == null, "Isolate platform and channel");
+Check(MeetingRelease.RequiresUpdate("0.10.0-beta.1", "0.10.0"), "Required stable upgrade from prerelease");
+foreach (var floor in new[] { "0.11.0", "0.9.0-beta", "invalid" })
+{
+    var invalidPolicy = System.Text.Json.JsonSerializer.SerializeToElement(new
+    {
+        tag_name = "v0.10.0", minimum_supported_versions = new { stable = new { windows = floor } }
+    });
+    try { policyRelease.ApplyPolicy(invalidPolicy, "0.8.0", false); throw new InvalidOperationException("Invalid update policy accepted"); }
+    catch (InvalidDataException) { }
+}
+Console.WriteLine("Meeting updates: versions, channels, policy, concurrent recording, cancellation and integrity passed.");
 
 var recordings = Directory.CreateTempSubdirectory("meeting-segments-");
 try

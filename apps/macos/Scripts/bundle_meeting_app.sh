@@ -17,7 +17,9 @@ export TALLY_BUILD_FLAVOR="$FLAVOR"
 python3 "$PROJECT_DIR/../../scripts/sync_endpoints.py" --validate-build
 APP_NAME="Tally Meeting"
 BUNDLE_ID="app.tally.meeting"
-if [[ "$FLAVOR" == opensource ]]; then
+if [[ "$FLAVOR" == official ]]; then
+  : "${TALLY_SPARKLE_PUBLIC_KEY:?Missing Meeting Sparkle public key}"
+elif [[ "$FLAVOR" == opensource ]]; then
   APP_NAME="Tally Meeting Open Source"
   BUNDLE_ID="app.tally.meeting.opensource"
 elif [[ "$FLAVOR" == dev ]]; then
@@ -152,6 +154,19 @@ python3 "$PROJECT_DIR/../../scripts/sync_endpoints.py" \
   --macos-info-plist "$CONTENTS_DIR/Info.plist"
 [[ -f "$RESOURCES_DIR/cloud_endpoints.json" ]] || { echo "ERROR: Missing cloud_endpoints.json in Meeting bundle" >&2; exit 1; }
 
+if [[ "$FLAVOR" == official ]]; then
+  SPARKLE_SRC="$BIN_DIR/Sparkle.framework"
+  if [[ ! -d "$SPARKLE_SRC" ]]; then
+    SPARKLE_SRC="$(find "$PROJECT_DIR/.build/artifacts" -path '*/Sparkle.xcframework/macos-*/Sparkle.framework' -type d -print -quit)"
+  fi
+  [[ -d "$SPARKLE_SRC" ]] || { echo "Missing Sparkle.framework" >&2; exit 1; }
+  FRAMEWORK="$CONTENTS_DIR/Frameworks/Sparkle.framework"
+  mkdir -p "$CONTENTS_DIR/Frameworks"
+  ditto "$SPARKLE_SRC" "$FRAMEWORK"
+  cp "$PROJECT_DIR/../../THIRD_PARTY_LICENSES/SPARKLE_LICENSE" "$RESOURCES_DIR/"
+  otool -L "$MACOS_DIR/TallyMeeting" | grep -F '@rpath/Sparkle.framework/'
+  otool -l "$MACOS_DIR/TallyMeeting" | grep -F '@executable_path/../Frameworks'
+fi
 plutil -lint "$CONTENTS_DIR/Info.plist"
 
 VALID_CODESIGN_IDENTITIES="$(security find-identity -v -p codesigning 2>/dev/null || true)"
@@ -161,6 +176,21 @@ elif [[ -z "${CI:-}" ]] && grep -Fq "\"$DEFAULT_LOCAL_SIGN_IDENTITY\"" <<<"$VALI
   SIGN_IDENTITY="$DEFAULT_LOCAL_SIGN_IDENTITY"
 else
   SIGN_IDENTITY="-"
+fi
+
+if [[ "$FLAVOR" == official ]]; then
+  nested_flags=()
+  case "$SIGN_IDENTITY" in
+    "-") ;;
+    "Developer ID Application"*|"Apple Development"*|"Mac Developer"*|"3rd Party Mac Developer"*)
+      nested_flags=(--options runtime --timestamp) ;;
+    *) nested_flags=(--timestamp=none) ;;
+  esac
+  version="$FRAMEWORK/Versions/Current"
+  for part in "$version/XPCServices/Installer.xpc" "$version/XPCServices/Downloader.xpc" \
+              "$version/Autoupdate" "$version/Updater.app" "$FRAMEWORK"; do
+    codesign --force --sign "$SIGN_IDENTITY" ${nested_flags[@]+"${nested_flags[@]}"} "$part"
+  done
 fi
 
 echo "[bundle_meeting_app] Signing $APP_DIR with '$SIGN_IDENTITY' (identifier=$BUNDLE_ID)..."
