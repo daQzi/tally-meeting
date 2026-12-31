@@ -244,7 +244,7 @@ struct MeetingUpdateView: View {
                 if !dialog {
                     Divider()
                     Picker(L10n.tr("update.channel_title", default: "Update channel"),
-                           selection: Binding(get: { update.beta }, set: update.setBeta)) {
+                           selection: Binding(get: { update.beta }, set: { update.setBeta($0) })) {
                         Text(L10n.tr("update.channel_stable", default: "Stable")).tag(false)
                         Text(L10n.tr("update.channel_beta", default: "Beta")).tag(true)
                     }.disabled(update.busy || update.required)
