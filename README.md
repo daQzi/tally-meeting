@@ -105,4 +105,8 @@ Keep the build number increasing across stable and beta releases. The release co
 
 ## License
 
-[Apache-2.0](LICENSE). Third-party notices: [NOTICE](NOTICE).
+原创代码采用 [AGPL-3.0-only](LICENSE) 或[单独签署的商业许可](COMMERCIAL_LICENSE.md)。遵守 AGPL 即可商用。Pro 会员只提供服务权益。已发布的 Apache-2.0 版本保留原许可。详见 [NOTICE](NOTICE)、[第三方许可](THIRD_PARTY_LICENSES/)和[贡献协议](CLA.md)。
+
+Original code is available under [AGPL-3.0-only](LICENSE) or a [separate commercial agreement](COMMERCIAL_LICENSE.md). Commercial use is allowed under the AGPL. Pro subscriptions cover hosted services. Earlier Apache-2.0 releases keep their terms. See [NOTICE](NOTICE), [third-party licenses](THIRD_PARTY_LICENSES/) and [contribution terms](CLA.md).
+
+[v0.10.0 · 第三方补充声明 / Supplemental third-party notices](HISTORICAL_NOTICES.md)

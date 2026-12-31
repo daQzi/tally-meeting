@@ -1275,6 +1275,9 @@ struct MeetingSettingsView: View {
                     .buttonStyle(DingPinButtonStyle(.subtle, size: .compact, palette: palette))
             }
 
+            MeetingLicensesButton(models: true)
+                .font(.caption)
+
             if manager.isBusy {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {

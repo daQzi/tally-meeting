@@ -239,6 +239,9 @@
 "lang.title" = "表示言語";
 "lang.zh_hans" = "简体中文";
 "lang.zh_hant" = "繁體中文";
+"legal.models" = "モデルの出典とライセンス";
+"legal.sources" = "ライセンスとソースコード";
+"legal.unavailable" = "ライセンスファイルを開けません。";
 "listen.mode.live_qa" = "リアルタイム回答";
 "listen.mode.summary" = "会議サマリー";
 "listen.mode_live_qa" = "リアルタイム回答";

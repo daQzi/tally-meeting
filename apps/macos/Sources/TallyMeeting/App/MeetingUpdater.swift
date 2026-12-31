@@ -172,6 +172,24 @@ extension MeetingAppState {
     }
 }
 
+struct MeetingLicensesButton: View {
+    var models = false
+
+    var body: some View {
+        Button {
+            if let url = Bundle.main.url(forResource: "Tally-Licenses", withExtension: "txt"),
+               NSWorkspace.shared.open(url) { return }
+            let alert = NSAlert()
+            alert.messageText = L10n.tr("legal.unavailable", default: "Could not open the license file.")
+            alert.runModal()
+        } label: {
+            Label(models ? L10n.tr("legal.models", default: "Model credits and licenses")
+                         : L10n.tr("legal.sources", default: "Licenses and source code"), systemImage: "doc.text")
+        }
+        .buttonStyle(.link)
+    }
+}
+
 struct MeetingUpdateView: View {
     @Bindable var appState: MeetingAppState
     let palette: PrismPalette
@@ -183,6 +201,7 @@ struct MeetingUpdateView: View {
             Image(nsImage: NSApplication.shared.applicationIconImage).resizable().frame(width: 54, height: 54)
             Text(MeetingEdition.appName).font(.headline)
             Text(MeetingUpdater.versionLabel).foregroundStyle(palette.homeMuted)
+            MeetingLicensesButton()
             if MeetingUpdater.enabled {
                 if update.required { Text(L10n.tr("update.required_title", default: "Update required")).font(.headline) }
                 if let release = update.release {

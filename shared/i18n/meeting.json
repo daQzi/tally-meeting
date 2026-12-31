@@ -5194,5 +5194,41 @@
     "fr": "Parlez pendant le test de 5 s. Aucun enregistrement ni envoi.",
     "pt-BR": "Fale durante o teste de 5 s. Nada é salvo ou enviado.",
     "ru": "Говорите во время 5-секундного теста. Данные не сохраняются и не передаются."
+  },
+  "legal.sources": {
+    "en": "Licenses and source code",
+    "zh-Hans": "许可与源代码",
+    "zh-Hant": "授權與原始碼",
+    "ja": "ライセンスとソースコード",
+    "ko": "라이선스 및 소스 코드",
+    "de": "Lizenzen und Quellcode",
+    "es": "Licencias y código fuente",
+    "fr": "Licences et code source",
+    "pt-BR": "Licenças e código-fonte",
+    "ru": "Лицензии и исходный код"
+  },
+  "legal.unavailable": {
+    "en": "Could not open the license file.",
+    "zh-Hans": "无法打开许可文件。",
+    "zh-Hant": "無法開啟授權檔案。",
+    "ja": "ライセンスファイルを開けません。",
+    "ko": "라이선스 파일을 열 수 없습니다.",
+    "de": "Die Lizenzdatei konnte nicht geöffnet werden.",
+    "es": "No se pudo abrir el archivo de licencias.",
+    "fr": "Impossible d’ouvrir le fichier des licences.",
+    "pt-BR": "Não foi possível abrir o arquivo de licenças.",
+    "ru": "Не удалось открыть файл лицензий."
+  },
+  "legal.models": {
+    "en": "Model credits and licenses",
+    "zh-Hans": "模型来源与许可",
+    "zh-Hant": "模型來源與授權",
+    "ja": "モデルの出典とライセンス",
+    "ko": "모델 출처 및 라이선스",
+    "de": "Modellquellen und Lizenzen",
+    "es": "Créditos y licencias de los modelos",
+    "fr": "Sources et licences des modèles",
+    "pt-BR": "Créditos e licenças dos modelos",
+    "ru": "Источники и лицензии моделей"
   }
 }

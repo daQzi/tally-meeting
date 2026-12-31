@@ -1,11 +1,12 @@
 Tally Meeting
 Copyright 2026 Tally Contributors
 
-Original Tally code is licensed under the Apache License, Version 2.0.
-Third-party components retain their respective licenses.
-
-This product includes or incorporates third-party open-source software,
-whose license texts are retained in THIRD_PARTY_LICENSES/:
+Original Tally code is offered under AGPL-3.0-only or a separate written
+commercial license from the rights holder (COMMERCIAL_LICENSE.md).
+The public grant permits redistribution under the GNU AGPL version 3.
+No warranty is provided to the extent permitted by law. See LICENSE.
+Third-party materials remain under their respective licenses.
+The references below are relative to THIRD_PARTY_LICENSES/.
 
 1. Lucide Icons (and Feather Icons derivations)
    Copyright (c) 2026 Lucide Icons and Contributors — ISC License
@@ -23,3 +24,20 @@ whose license texts are retained in THIRD_PARTY_LICENSES/:
 4. Sparkle 2.10.1 (macOS official edition)
    Copyright (c) Andy Matuschak and contributors — MIT License
    See THIRD_PARTY_LICENSES/SPARKLE_LICENSE for all notices and included components.
+
+Meeting-specific notices
+- NAudio.Core and NAudio.Wasapi 2.2.1, Mark Heath (MIT, NAUDIO_LICENSE).
+- sherpa-onnx 2.0.3, copyright 2019-2023 Xiaomi Corporation, and
+  SQLitePCLRaw 2.1.6, Eric Sink (Apache-2.0, APACHE-2.0.txt).
+- ONNX Runtime 1.28.2, Microsoft Corporation (MIT, ONNX_RUNTIME_LICENSE
+  and ONNX_RUNTIME_NOTICES.txt). See also MODEL_NOTICES.md for the separate
+  terms of optional downloads. Model weights are not part of this license.
+- Shared desktop sources are pinned by shared.lock.json. The imported
+  Apache-2.0 snapshot retains its original terms and attribution.
+  Tally, Copyright 2026 Tally Contributors (APACHE-2.0.txt).
+
+Windows self-contained distributions include Microsoft .NET 8 and Windows
+Desktop runtime components (MIT). See DOTNET_LICENSE, WINDOWS_DESKTOP_LICENSE,
+DOTNET_NOTICES.txt, WPF_NOTICES.txt and WINFORMS_NOTICES.txt. The distribution
+inventory covers multiple platforms and editions. Only the components used
+by a particular build apply to it.

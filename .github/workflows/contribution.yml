@@ -1,0 +1,20 @@
+name: Contributor permission
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+permissions: {}
+jobs:
+  consent:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the author's explicit agreement
+        run: |
+          python3 - <<'PY'
+          import json, os
+          with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as event:
+              pr = json.load(event)["pull_request"]
+          statement = "I agree to the Tally CLA v1 for my contributions in this pull request."
+          if pr["user"]["login"] != "daQzi" and statement not in (pr["body"] or "").splitlines():
+              raise SystemExit("Read CLA.md and add its acceptance line to the PR description if you agree.")
+          print("Maintainer review of co-authors and third-party permissions is still required.")
+          PY

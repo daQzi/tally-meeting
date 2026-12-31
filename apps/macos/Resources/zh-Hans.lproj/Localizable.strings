@@ -239,6 +239,9 @@
 "lang.title" = "界面语言";
 "lang.zh_hans" = "简体中文";
 "lang.zh_hant" = "繁體中文";
+"legal.models" = "模型来源与许可";
+"legal.sources" = "许可与源代码";
+"legal.unavailable" = "无法打开许可文件。";
 "listen.mode.live_qa" = "实时解答";
 "listen.mode.summary" = "会议总结";
 "listen.mode_live_qa" = "实时解答";

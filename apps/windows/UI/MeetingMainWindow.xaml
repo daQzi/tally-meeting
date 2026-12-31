@@ -288,6 +288,9 @@
                                     <TextBlock x:Name="VersionText" Foreground="{DynamicResource DpMutedBrush}" />
                                 </StackPanel>
                             </DockPanel>
+                            <Button Content="{Binding [legal.sources], Source={x:Static svc:L10nService.Instance}}"
+                                    Style="{StaticResource FluidGhostButtonStyle}" HorizontalAlignment="Left"
+                                    Click="OnOpenLicenses" Margin="0,6,0,4" />
                             <TextBlock x:Name="UpdateStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                             <ProgressBar x:Name="UpdateProgress" Height="5" Visibility="Collapsed" Margin="0,12,0,0" />
                             <StackPanel x:Name="UpdateChannelRow" Orientation="Horizontal" Visibility="Collapsed" Margin="0,12,0,0">
@@ -783,6 +786,9 @@
                                 <Button x:Name="DownloadModelBtn" Content="下载模型" Click="OnInstallModelClicked" Style="{StaticResource FluidPrimaryButtonStyle}" Margin="0,0,8,4" />
                                 <Button x:Name="ImportModelBtn" Content="导入本地包" Click="OnInstallModelClicked" Style="{StaticResource FluidGhostButtonStyle}" Margin="0,0,0,4" />
                             </WrapPanel>
+                            <Button Content="{Binding [legal.models], Source={x:Static svc:L10nService.Instance}}"
+                                    Style="{StaticResource FluidGhostButtonStyle}" HorizontalAlignment="Left"
+                                    Click="OnOpenLicenses" Margin="0,0,0,8" />
                             <TextBlock x:Name="ModelStatusText" Foreground="{DynamicResource DpMutedBrush}" TextWrapping="Wrap" FontSize="12.5" Margin="0,0,0,12" />
                         </StackPanel>
                     </Border>

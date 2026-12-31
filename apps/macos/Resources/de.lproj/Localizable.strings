@@ -239,6 +239,9 @@
 "lang.title" = "Sprache";
 "lang.zh_hans" = "简体中文";
 "lang.zh_hant" = "繁體中文";
+"legal.models" = "Modellquellen und Lizenzen";
+"legal.sources" = "Lizenzen und Quellcode";
+"legal.unavailable" = "Die Lizenzdatei konnte nicht geöffnet werden.";
 "listen.mode.live_qa" = "Live-Antworten";
 "listen.mode.summary" = "Meeting-Zusammenfassung";
 "listen.mode_live_qa" = "Live-Antworten";

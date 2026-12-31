@@ -112,8 +112,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
     parser.add_argument("tag")
+    parser.add_argument("--notes", type=Path)
     args = parser.parse_args()
-    prepare(args.folder, args.tag, (ROOT / f".github/releases/{args.tag}.md").read_text(encoding="utf-8"),
+    notes = args.notes or ROOT / f".github/releases/{args.tag}.md"
+    prepare(args.folder, args.tag, notes.read_text(encoding="utf-8"),
             plistlib.loads((ROOT / "apps/macos/Resources/Info.plist").read_bytes()),
             json.loads((ROOT / "shared/release/minimum_supported_versions.json").read_text(encoding="utf-8")),
             os.environ.pop("TALLY_SPARKLE_PRIVATE_KEY"), os.environ["TALLY_SPARKLE_PUBLIC_KEY"])

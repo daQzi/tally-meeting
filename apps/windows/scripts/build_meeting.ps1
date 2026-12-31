@@ -21,6 +21,8 @@ $OutputName = if ($Flavor -eq "official") { "publish-meeting-$Runtime" } else { 
 $PublishDir = Join-Path $WinDir "build\$OutputName"
 dotnet publish (Join-Path $WinDir "TallyMeeting.csproj") -c $Configuration -r $Runtime --self-contained true -o $PublishDir
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish TallyMeeting failed with exit code $LASTEXITCODE" }
+python "$RootDir\scripts\package_licenses.py" --output $PublishDir
+if ($LASTEXITCODE -ne 0) { throw "License packaging failed" }
 
 Write-Host "==> 3. Emitting minimal Tally Cloud endpoint bundle..."
 python "$RootDir\scripts\sync_endpoints.py" --emit-meeting-bundle (Join-Path $PublishDir "network")

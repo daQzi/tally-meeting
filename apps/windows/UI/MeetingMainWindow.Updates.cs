@@ -19,6 +19,19 @@ public partial class MeetingMainWindow
     private bool _checking, _updateFailed, _checked, _closed, _showLaunchUpdate, _updatesInitialized;
     private DateTimeOffset? _lastCheck;
 
+    private void OnOpenLicenses(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var file = Path.Combine(AppContext.BaseDirectory, "Tally-Licenses.txt");
+            Process.Start(new ProcessStartInfo(file) { UseShellExecute = true });
+        }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
+        {
+            MessageBox.Show(this, L10nService.Instance["legal.unavailable"], Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
     private static bool OfficialUpdates
     {
 #if TALLY_OFFICIAL && !TALLY_DEV

@@ -135,6 +135,7 @@ if otool -L "$MACOS_DIR/TallyMeeting" "$MACOS_DIR/tally-meeting-cli" | grep -iq 
   exit 1
 fi
 
+python3 "$PROJECT_DIR/../../scripts/package_licenses.py" --output "$RESOURCES_DIR"
 cp "$PROJECT_DIR/Resources/Info.plist" "$CONTENTS_DIR/Info.plist"
 if [[ -f "$PROJECT_DIR/Resources/AppIcon.icns" ]]; then
   cp "$PROJECT_DIR/Resources/AppIcon.icns" "$RESOURCES_DIR/AppIcon.icns"

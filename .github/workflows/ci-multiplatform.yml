@@ -97,6 +97,7 @@ jobs:
           python3 scripts/sync_i18n.py --check
           python3 scripts/sync_shared.py --check
           python3 scripts/sync_version.py --check
+          python3 scripts/package_licenses.py --check
           python3 scripts/sync_brushed_reel.py --check
           python3 -c 'import json; json.load(open("shared/brand/theme_tokens.json"))'
 
@@ -193,6 +194,7 @@ jobs:
               exit 1
             fi
             codesign --verify --deep --strict "$BUNDLE"
+            python3 ../../scripts/package_licenses.py --verify "$BUNDLE/Contents/Resources"
             if otool -arch "$TARGET_ARCH" -L "$BUNDLE/Contents/MacOS/TallyMeeting" | grep -qi openuu; then
               echo "ERROR: Tally Meeting must not link openuu" >&2
               exit 1
@@ -275,6 +277,8 @@ jobs:
         run: |
           & .\apps\windows\scripts\build_meeting.ps1 -Configuration Release -Runtime win-x64
           $dir = if ($env:TALLY_BUILD_FLAVOR -eq 'official') { 'publish-meeting-win-x64' } else { 'publish-meeting-opensource-win-x64' }
+          python scripts/package_licenses.py --verify "apps/windows/build/$dir"
+          if ($LASTEXITCODE -ne 0) { throw 'Invalid Windows license bundle' }
           $cfg = Get-Content -Raw "apps\windows\build\$dir\network\cloud_endpoints.json" | ConvertFrom-Json
           if ($cfg.build_flavor -ne $env:TALLY_BUILD_FLAVOR) { throw 'Mismatched Meeting build' }
           $hasCloud = -not [string]::IsNullOrWhiteSpace($cfg.cloud_url)
@@ -341,13 +345,15 @@ jobs:
             test -s "release-packages/$name"
             mv "release-packages/$name" release/
           done
-          tar -czf "release/Tally-Meeting-$TAG-Licenses.tar.gz" LICENSE NOTICE THIRD_PARTY_LICENSES
+          tar -czf "release/Tally-Meeting-$TAG-Licenses.tar.gz" LICENSE NOTICE COMMERCIAL_LICENSE.md CLA.md THIRD_PARTY_LICENSES scripts/license_review.json
 
+      - name: Link the corresponding source in the update feed and release
+        run: python3 scripts/package_licenses.py --release-notes ".github/releases/$TAG.md" > "$RUNNER_TEMP/tally-release-notes.md"
       - name: Sign Meeting updates and verify both embedded keys
         env:
           TALLY_SPARKLE_PUBLIC_KEY: ${{ vars.TALLY_SPARKLE_PUBLIC_KEY }}
           TALLY_SPARKLE_PRIVATE_KEY: ${{ secrets.TALLY_SPARKLE_PRIVATE_KEY }}
-        run: python3 scripts/prepare_updates.py release "$TAG"
+        run: python3 scripts/prepare_updates.py release "$TAG" --notes "$RUNNER_TEMP/tally-release-notes.md"
 
       - name: Verify checksums
         run: |
@@ -371,5 +377,5 @@ jobs:
             flags+=(--target "$GITHUB_SHA")
           fi
           if [[ "$TAG" == *-* ]]; then flags+=(--prerelease); fi
-          gh release create "$TAG" --title "Tally Meeting $TAG" --notes-file ".github/releases/$TAG.md" \
+          gh release create "$TAG" --title "Tally Meeting $TAG" --notes-file "$RUNNER_TEMP/tally-release-notes.md" \
             "${flags[@]}" "release/"*
