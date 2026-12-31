@@ -91,6 +91,9 @@ if [[ -n "${APPLE_NOTARY_PROFILE:-}" && "${CODESIGN_IDENTITY:--}" != "-" ]]; the
   codesign --force --sign "$CODESIGN_IDENTITY" --timestamp "$DMG_PATH"
   xcrun notarytool submit "$DMG_PATH" --keychain-profile "$APPLE_NOTARY_PROFILE" --wait
   xcrun stapler staple "$DMG_PATH"
+elif [[ "${CODESIGN_IDENTITY:--}" != "-" ]]; then
+  # A fixed self-signed identity also signs the disk image, without Apple notarization.
+  codesign --force --sign "$CODESIGN_IDENTITY" --timestamp=none "$DMG_PATH"
 fi
 
 APP_SIZE="$(du -sh "$APP_DIR" | awk '{print $1}')"
