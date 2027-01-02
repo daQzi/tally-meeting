@@ -41,7 +41,12 @@ verify_app() {
   fi
 }
 
-verify_signer "$PREFIX.dmg"
+if [[ -n "${APPLE_NOTARY_PROFILE:-}" ]]; then
+  verify_signer "$PREFIX.dmg"
+elif codesign --verify "$PREFIX.dmg" 2>/dev/null; then
+  echo "Unnotarized DMG should remain unsigned to avoid blocking disk image mount on macOS." >&2
+  exit 1
+fi
 ditto -x -k "$PREFIX.zip" "$WORK/update"
 verify_app "$WORK/update/$APP"
 hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$WORK/image" "$PREFIX.dmg" >/dev/null

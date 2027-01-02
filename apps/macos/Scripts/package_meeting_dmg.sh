@@ -92,8 +92,10 @@ if [[ -n "${APPLE_NOTARY_PROFILE:-}" && "${CODESIGN_IDENTITY:--}" != "-" ]]; the
   xcrun notarytool submit "$DMG_PATH" --keychain-profile "$APPLE_NOTARY_PROFILE" --wait
   xcrun stapler staple "$DMG_PATH"
 elif [[ "${CODESIGN_IDENTITY:--}" != "-" ]]; then
-  # A fixed self-signed identity also signs the disk image, without Apple notarization.
-  codesign --force --sign "$CODESIGN_IDENTITY" --timestamp=none "$DMG_PATH"
+  # Without Apple notarization, leave the DMG container unsigned so macOS 15+
+  # Gatekeeper does not block mounting before users drag the fixed-signed .app
+  # into /Applications. The inner .app and CLI helper keep the fixed signing identity.
+  echo "[package_meeting_dmg] Leaving unnotarized DMG unsigned (inner $APP_NAME.app keeps fixed signing identity)."
 fi
 
 APP_SIZE="$(du -sh "$APP_DIR" | awk '{print $1}')"
