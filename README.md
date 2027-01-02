@@ -1,6 +1,6 @@
 # Tally Meeting
 
-Free native meeting transcription, summaries and live Q&A for macOS and Windows. [Download](https://github.com/daQzi/tally-meeting/releases/latest) · [Website](https://tally.code1024.cc) · [Tally Remote](https://github.com/daQzi/tally-agent)
+Free native meeting transcription, summaries and live Q&A for macOS and Windows. [Download](https://github.com/daQzi/tally-meeting/releases/latest) · [Website](https://tally.code1024.cc) · [Tally Remote](https://github.com/daQzi/tally-remote)
 
 Tally Meeting 是独立的桌面会议助手。分别采集麦克风和系统声音，支持本机离线语音识别、单会议三视图（速记 / 模板增强纪要 / 音频回放与重转写）、隐身实时问答、跨会议声纹复用、防碰撞 Markdown 自动归档，以及面向外部编程助手 的本地 CLI 与零端口 Stdio MCP（`docs/skills/tally-meeting/SKILL.md`）。
 
@@ -95,7 +95,7 @@ For Dev or official builds, supply a bare HTTPS `TALLY_CLOUD_URL`. Supply `TALLY
 
 **Permissions & checks** opens on first use after sign-in, or immediately in Open Source. Choose the microphone, system audio or both. System audio alone needs no microphone access. For a dual-track test, play audio in another app first, then speak during the five-second check. Each selected source must produce a signal. The test saves and uploads no audio. You can reopen it from the workspace or Settings.
 
-Edit shared/i18n/meeting.json and run python3 scripts/sync_i18n.py --generate --check to regenerate both desktop catalogs. Use python3 scripts/sync_shared.py --update /path/to/tally-agent COMMIT only when upgrading the pinned desktop sources. Review the diff and run the checks before committing. Release from main via GitHub Actions with release_tag matching the app version and release notes.
+Edit shared/i18n/meeting.json and run python3 scripts/sync_i18n.py --generate --check to regenerate both desktop catalogs. Use python3 scripts/sync_shared.py --update /path/to/tally-remote COMMIT only when upgrading the pinned desktop sources. Review the diff and run the checks before committing. Release from main via GitHub Actions with release_tag matching the app version and release notes.
 
 ### Official desktop updates
 

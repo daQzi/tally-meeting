@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pin Tally desktop sources from a local Agent clone. Normal builds are offline."""
+"""Pin Tally desktop sources from a local Remote clone. Normal builds are offline."""
 import argparse
 import hashlib
 import json
@@ -39,7 +39,7 @@ def update(source, revision, old):
         new[name] = git("cat-file", "blob", oid)
     if not all(any(p == key or p.startswith(key + "/") for p in new) for key in PATHS):
         raise ValueError("Missing shared packages or assets")
-    lock = {"source": "daQzi/tally-agent", "commit": commit, "files": hashes(new)}
+    lock = {"source": "daQzi/tally-remote", "commit": commit, "files": hashes(new)}
     changed = sorted(p for p in old.keys() | new.keys() if old.get(p) != new.get(p))
     with TemporaryDirectory(dir=ROOT) as tmp:
         stage = Path(tmp)
@@ -71,7 +71,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--check", action="store_true")
-    mode.add_argument("--update", nargs=2, metavar=("AGENT_REPO", "REVISION"))
+    mode.add_argument("--update", nargs=2, metavar=("REMOTE_REPO", "REVISION"))
     args = parser.parse_args()
     current = files()
     if json.loads(LOCK.read_text(encoding="utf-8"))["files"] != hashes(current):
